@@ -127,6 +127,26 @@ def get_state_at(partition: str, time: str, timezone: str = "",
             "next_running": timeutil.describe(nxt) if nxt else None, **src}
 
 
+MAX_LISTED = 100
+
+
+@tool
+def get_state_transitions(partition: str, start: str, end: str, timezone: str = "") -> dict:
+    """Changes of run-control state between two times (at most 2 hours apart).
+
+    A null state means the controller was not published, so its state was unknown.
+    """
+    a, b = _window(start, end, timezone)
+    segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    ch = series.changes(segs, a, b)
+    return {"partition": partition, "available": bool(segs), "total": len(ch),
+            "transitions": [{"time": timeutil.describe(t), "from_state": o, "to_state": n}
+                            for t, o, n in ch[:MAX_LISTED]],
+            "truncated": len(ch) > MAX_LISTED,
+            **({} if segs else {"reason": "no_data", "detail": "no archived state in this window"}),
+            **src}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)

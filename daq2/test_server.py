@@ -130,3 +130,21 @@ def test_look_ahead_cannot_exceed_the_window_limit(server):
     server(body=[])
     assert call("get_state_at", **PDF, look_ahead_minutes=600)["reason"] == "window_too_large"
     assert server.seen == []
+
+
+WIN = dict(partition="ATLAS", start="2025-10-20T08:00", end="2025-10-20T09:00", timezone="CERN")
+
+
+def test_transitions(server):
+    server(body=body((-5.5, "INITIAL"), (60, "CONFIGURED"), (120, "RUNNING")))
+    r = call("get_state_transitions", **WIN)
+    assert [(x["from_state"], x["to_state"]) for x in r["transitions"]] == \
+        [("INITIAL", "CONFIGURED"), ("CONFIGURED", "RUNNING")]
+
+
+def test_no_transitions_differs_from_no_data(server):
+    server(body=body((0.5, "RUNNING"), (3000, "RUNNING")))
+    r = call("get_state_transitions", **WIN)
+    assert r["available"] is True and r["total"] == 0
+    server(body=[])
+    assert call("get_state_transitions", **WIN)["reason"] == "no_data"
