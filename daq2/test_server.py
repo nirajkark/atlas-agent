@@ -51,3 +51,17 @@ def test_truncated_listing_is_flagged(server):
     server(body={"list": [f"C{i}" for i in range(500)]})
     r = call("list_classes", partition="ATLAS")
     assert len(r["names"]) == 100 and r["truncated"] is True
+
+
+def test_list_objects_window_is_labelled(server):
+    server(body={"list": ["RunCtrl.RootController"]})
+    r = call("list_objects", partition="ATLAS", is_class="RCStateInfo", attribute="state",
+             start="2025-10-20T08:00", end="2025-10-20T09:00", timezone="CERN")
+    assert r["from"]["cern_local"] == "2025-10-20 08:00:00 CEST"
+
+
+def test_list_objects_refuses_a_day(server):
+    server(body={"list": []})
+    r = call("list_objects", partition="A", is_class="C", attribute="a",
+             start="2025-10-20T00:00Z", end="2025-10-21T00:00Z")
+    assert r["reason"] == "window_too_large" and server.seen == []   # nothing was queried

@@ -64,6 +64,29 @@ def list_classes(partition: str, name_contains: str = "") -> dict:
     return _filtered(pbeast.classes(partition), name_contains)
 
 
+@tool
+def list_attributes(partition: str, is_class: str, name_contains: str = "") -> dict:
+    """Attributes archived for an IS class."""
+    return _filtered(pbeast.attributes(partition, is_class), name_contains)
+
+
+def _window(start: str, end: str, tz: str | None):
+    a, b = timeutil.parse(start, tz), timeutil.parse(end, tz)
+    timeutil.check_window(a, b)
+    return a, min(b, timeutil.now())
+
+
+@tool
+def list_objects(partition: str, is_class: str, attribute: str, start: str, end: str,
+                 timezone: str = "", name_contains: str = "") -> dict:
+    """Objects whose attribute was archived between two times (at most 2 hours apart)."""
+    a, b = _window(start, end, timezone)
+    names = pbeast.objects(partition, is_class, attribute, timeutil.to_seconds(a),
+                           timeutil.to_seconds(b))
+    return {**_filtered(names, name_contains), "from": timeutil.describe(a),
+            "to": timeutil.describe(b)}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)
