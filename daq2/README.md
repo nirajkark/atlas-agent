@@ -4,7 +4,7 @@ Read-only FastMCP server answering questions about the **past**, e.g. "Was the p
 running around 08:00 CERN local time on 20 October 2025?"
 
 ```
-question -> agent.py (LLM) -MCP/stdio-> server.py (13 tools) -> pbeast.py -HTTPS-> P-BEAST
+question -> agent.py (LLM) -MCP/stdio-> server.py (16 tools) -> pbeast.py -HTTPS-> P-BEAST
                                            timeutil.py  series.py  catalog.py
 ```
 
@@ -68,5 +68,7 @@ Demo without network: `uv run python sim_pbeast.py`, then
 
 ## Open points
 
-- The Grafana "Basic dashboard" has not been compared with the catalogue yet.
+- Grafana "Basic Dashboard for ATLAS" (18 panels): 14 are readable by name or with a
+  dedicated tool; storage bandwidth only as the total, not per stream; the three ROS panels
+  (patterns over many objects) are not supported. Series names were compared, not plots.
 - Run type and recording are unknown when set more than 2 h before the requested time.
