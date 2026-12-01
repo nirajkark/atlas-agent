@@ -8,6 +8,8 @@ from errors import PBeastError
 CERN = ZoneInfo("Europe/Zurich")
 ALIASES = {"cern": "Europe/Zurich", "geneva": "Europe/Zurich", "utc": "UTC", "z": "UTC"}
 
+FIXED = {"CET": timezone(timedelta(hours=1)), "CEST": timezone(timedelta(hours=2))}
+
 
 def zone(name: str) -> ZoneInfo:
     key = ALIASES.get(name.strip().lower(), name.strip())
@@ -44,7 +46,14 @@ def parse(text: str, tz: str | None = None) -> datetime:
         if not tz:
             raise PBeastError("timezone_required", f"time {text!r} has no time zone; pass "
                               "timezone='CERN' or 'UTC' (they differ by 1-2 hours)")
-        t = _localise(t, zone(tz), text)
+        short = tz.strip().upper()
+        if short in FIXED:
+            t = t.replace(tzinfo=FIXED[short])
+            if t.astimezone(CERN).utcoffset() != t.utcoffset():
+                raise PBeastError("ambiguous_time", f"{short} was not in use at CERN at {text!r}: "
+                                  "did you mean CERN local time? Use 'CERN' or a UTC offset")
+        else:
+            t = _localise(t, zone(tz), text)
     return t.astimezone(timezone.utc)
 
 

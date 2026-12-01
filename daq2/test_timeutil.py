@@ -95,3 +95,18 @@ def test_future_window():
 @pytest.mark.parametrize("name", ["EST", "MET", "WET", "CST6CDT"])
 def test_abbreviations_are_refused(name):
     assert code(timeutil.zone, name) == "bad_timezone"
+
+
+def test_cet_in_summer_is_refused():
+    # 08:00 CET would be 09:00 on CERN clocks that day; the user may mean either
+    assert code(timeutil.parse, "2025-10-20T08:00", "CET") == "ambiguous_time"
+
+
+def test_right_abbreviations():
+    assert timeutil.parse("2025-10-20T08:00", "CEST").hour == 6
+    assert timeutil.parse("2025-12-20T08:00", "cet").hour == 7
+
+
+def test_abbreviation_resolves_the_repeated_hour():
+    assert timeutil.parse("2025-10-26T02:30", "CEST").hour == 0
+    assert timeutil.parse("2025-10-26T02:30", "CET").hour == 1
