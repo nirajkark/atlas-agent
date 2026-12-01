@@ -110,3 +110,23 @@ def test_time_without_zone_is_refused_before_any_query(server):
     assert call("get_state_at", partition="ATLAS", time="2025-10-20T08:00")["reason"] == \
         "timezone_required"
     assert server.seen == []
+
+
+@pytest.mark.parametrize("kw", [dict(status=500, text="x"), dict(status=404, text="x"),
+                                dict(status=302, text=""), dict(text="not json")])
+def test_failures_carry_no_state(server, kw):
+    server(**kw)
+    r = call("get_state_at", **PDF)
+    assert r["available"] is False and "state" not in r and "running" not in r
+
+
+def test_future_time(server):
+    server(body=[])
+    t = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    assert call("get_state_at", partition="ATLAS", time=t)["reason"] == "future_time"
+
+
+def test_look_ahead_cannot_exceed_the_window_limit(server):
+    server(body=[])
+    assert call("get_state_at", **PDF, look_ahead_minutes=600)["reason"] == "window_too_large"
+    assert server.seen == []
