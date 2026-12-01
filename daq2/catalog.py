@@ -7,7 +7,7 @@ They have NOT yet been checked against P-BEAST itself; use the discovery tools t
 SERIES = {
     "rc_state": ("RCStateInfo", "state", "RunCtrl.RootController"),
     "rc_fault": ("RCStateInfo", "fault", "RunCtrl.RootController"),
-    "run_number": ("RunParams", "run_number", "RunParams.RunParams"),
+    "run_number": ("LumiBlock", "RunNumber", "RunParams.LumiBlock"),
     "run_type": ("RunParams", "run_type", "RunParams.RunParams"),
     "recording_enabled": ("RunParams", "recording_enabled", "RunParams.RunParams"),
     "lumiblock": ("LumiBlock", "LumiBlockNumber", "RunParams.LumiBlock"),

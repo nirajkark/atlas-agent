@@ -166,14 +166,14 @@ def test_run_at(server):
     server(body=body((-10.5, 160902)))
     r = call("get_run_at", **PDF)
     n = r["run_number"]
-    assert n["value"] == 160902 and n["series"] == "ATLAS.RunParams.run_number.RunParams.RunParams"
+    assert n["value"] == 160902 and n["series"] == "ATLAS.LumiBlock.RunNumber.RunParams.LumiBlock"
     assert n["last_seen"]["cern_local"] == "2025-10-20 07:59:49 CEST"
 
 
 def test_one_failing_value_does_not_hide_the_others(server, monkeypatch):
     real = pbeast.read_series
     def flaky(sid, *a, **k):
-        if "LumiBlock" in sid:
+        if "LumiBlockNumber" in sid:
             raise PBeastError("not_found", "no such class")
         return real(sid, *a, **k)
     monkeypatch.setattr(pbeast, "read_series", flaky)
