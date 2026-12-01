@@ -103,3 +103,11 @@ def durations(segs: list[Segment], start: datetime, end: datetime) -> dict:
     if unknown > 0.001:
         total["unknown"] = unknown
     return total
+
+
+def maybe_downsampled(pts: list[Point]) -> bool:
+    """Raw times have sub-second digits; downsampled ones are whole seconds.
+
+    readRawData is requested, but the server still downsamples very long series.
+    """
+    return len(pts) >= 100 and all(p.time.microsecond == 0 for p in pts)

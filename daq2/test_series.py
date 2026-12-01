@@ -132,3 +132,9 @@ def test_no_data_is_all_unknown():
 
 def test_stale_tail_is_unknown():
     assert series.durations(segs((0, "A")), at(0), at(600)) == {"A": 300.0, "unknown": 300.0}
+
+
+def test_whole_second_times_suggest_downsampling():
+    assert series.maybe_downsampled(series.points(reply(*((i, i) for i in range(200)))))
+    assert not series.maybe_downsampled(series.points(reply(*((i + .25, i) for i in range(200)))))
+    assert not series.maybe_downsampled(series.points(reply((0, 1), (1, 2))))
