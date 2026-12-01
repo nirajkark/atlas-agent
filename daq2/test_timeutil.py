@@ -114,3 +114,12 @@ def test_abbreviation_resolves_the_repeated_hour():
 
 def test_date_only_is_not_midnight():
     assert code(timeutil.parse, "2025-10-20", "CERN") == "bad_time"
+
+
+def test_conflicting_zone():
+    assert code(timeutil.parse, "2025-10-20T08:00Z", "CERN") == "conflicting_timezone"
+
+
+def test_matching_offset_and_zone():
+    assert timeutil.parse("2025-10-20T08:00+02:00", "CERN").hour == 6
+    assert timeutil.parse("2025-10-20T06:00Z", "UTC").hour == 6

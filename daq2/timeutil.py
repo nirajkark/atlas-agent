@@ -56,6 +56,11 @@ def parse(text: str, tz: str | None = None) -> datetime:
                                   "did you mean CERN local time? Use 'CERN' or a UTC offset")
         else:
             t = _localise(t, zone(tz), text)
+    elif tz:
+        z = FIXED.get(tz.strip().upper()) or zone(tz)
+        if t.astimezone(z).utcoffset() != t.utcoffset():
+            raise PBeastError("conflicting_timezone", f"{text!r} has an offset that does not "
+                              f"match time zone {tz!r}")
     return t.astimezone(timezone.utc)
 
 
