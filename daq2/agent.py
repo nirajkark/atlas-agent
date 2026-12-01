@@ -37,6 +37,7 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
 - Questions about now/currently: do not ask for a time zone. Say that P-BEAST is an archive
   and that the current state is in IS (the DAQ-1 assistant).
 - Always call the tool, even if the period looks too long: the tool refuses safely.
+  When asking for a shorter period, say at most 2 hours.
 - Lead with a one-sentence answer, then only relevant details.
 """
 
@@ -70,6 +71,8 @@ def _needs_no_data(question: str, reply: str) -> bool:
     q, r = question.lower(), reply.lower()
     has_zone = re.search(r"\b(utc|gmt|cern|cet|cest|geneva)\b|[+-]\d\d:\d\d", q)
     if not has_zone and "?" in r and "zone" in r:
+        return True
+    if re.search(r"2.hours?.{0,20}limit|limit.{0,20}2.hours?|at most 2.hours?", r) and "?" in r:
         return True
     return bool(re.search(r"\b(now|currently|current|today)\b", q)) and "daq-1" in r
 

@@ -84,3 +84,9 @@ def test_zone_question_is_not_accepted_when_the_zone_was_given():
 def test_present_is_referred_to_is():
     assert agent._needs_no_data("Is X running right now?", "Archive only; ask the DAQ-1 assistant.")
     assert not agent._needs_no_data("Is X running right now?", "Yes, X is running.")
+
+
+def test_refusing_a_long_period_needs_no_data():
+    r = "October is longer than the 2‑hour limit. Could you give a shorter period?"
+    assert agent._needs_no_data("List changes in October, CERN time", r)
+    assert not agent._needs_no_data("List changes in October, CERN time", "It ran for 2 hours.")
