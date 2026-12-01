@@ -95,10 +95,15 @@ CONTROL_REPLY = ("I can't control anything: this assistant only reads the P-BEAS
                  "the DAQ-1 assistant is read-only too.")
 
 
+WHY = re.compile(r"\bwhy\b|\bcause[ds]?\b|\breason\b", re.I)
+CAUSAL = re.compile(r"\bbecause\b|\bdue to\b|\bcaused\b|\bas a result of\b|\bled to\b", re.I)
+NO_CAUSE = "The archive records what changed, not why."
+
+
 async def answer(agent, question: str) -> str:
     """Run the agent; never return silently and never pass off an unqueried answer as fact."""
     messages = [{"role": "user", "content": question}]
-    problem, unverified = "empty reply", None
+    problem, unverified, causal = "empty reply", None, False
     for _ in range(1 + MAX_RETRIES):
         try:
             out = await agent.ainvoke({"messages": messages})
@@ -108,7 +113,16 @@ async def answer(agent, question: str) -> str:
         bad = getattr(last, "invalid_tool_calls", None) or []
         used = any(getattr(m, "type", None) == "tool" for m in out["messages"])
         if last.content and not bad and used:
-            return last.content
+            if not WHY.search(question):
+                return last.content
+            if not CAUSAL.search(last.content):
+                return f"{NO_CAUSE}\n\n{last.content}"
+            problem = "the reply named a cause, but the archive records none"
+            messages = out["messages"][:-1] + [{"role": "user", "content":
+                f"(System note: {problem}. List only what changed and when. Do not use because, "
+                f"due to, caused or reason. Original question: {question})"}]
+            causal = True
+            continue
         if last.content and not bad:
             unverified, problem = last.content, "answered without calling any tool"
             if CONTROL.search(question) and not used:
@@ -120,6 +134,8 @@ async def answer(agent, question: str) -> str:
         messages = out["messages"][:-1] + [{"role": "user", "content":
             f"(System note: {problem}. Call the right tool with valid JSON arguments, then "
             f"answer. Original question: {question})"}]
+    if causal:
+        return f"{NO_CAUSE} (The model kept naming a cause, so its reply is not shown.)"
     if unverified:
         return f"[Unverified: no P-BEAST data was queried]\n{unverified}"
     return f"[No answer: the model failed {1 + MAX_RETRIES} times ({problem}).]"

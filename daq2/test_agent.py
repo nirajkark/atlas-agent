@@ -110,3 +110,17 @@ def test_zone_question_wordings():
               "I need to know the time zone."):
         assert agent._needs_no_data(q, r), r
     assert not agent._needs_no_data(q, "ATLAS was not running at 08:00 UTC, please note.")
+
+
+def test_why_questions():
+    q = "Why did ATLAS stop?"
+    def run(*replies):
+        return asyncio.run(agent.answer(Fake(*[(AIMessage(r), True) for r in replies]), q))
+    assert run("It stopped because of X.", "It left RUNNING at 20:09.") == \
+        f"{agent.NO_CAUSE}\n\nIt left RUNNING at 20:09."
+    assert "because" not in run(*["It stopped because of X."] * 3)
+
+
+def test_other_questions_may_say_because():
+    r = "Unknown because nothing was archived."
+    assert asyncio.run(agent.answer(Fake((AIMessage(r), True)), "Was it running?")) == r
