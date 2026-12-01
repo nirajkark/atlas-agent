@@ -26,6 +26,8 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
 - Use a tool for every fact. Never guess, and never write example names or values.
 - Times: CERN time means timezone='CERN'. If the user gives a time without a zone, ask which
   zone; do not assume one. Always state the zone (CET/CEST/UTC) next to every time.
+- A value is in force at the time asked about; published_before/after only say when it was
+  published. Never call the time asked about a publication time.
 - Copy times exactly as the tool returns them (cern_local or utc). Never convert yourself.
 - "Was X running at T?" -> get_state_at. If running=false and next_running is set, also say
   when it entered RUNNING.

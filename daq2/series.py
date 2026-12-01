@@ -61,7 +61,8 @@ class At:
     known: bool
     value: object
     reason: str
-    seen: datetime | None      # last publication at or before the instant
+    seen: datetime | None      # last certain publication at or before the instant
+    after: datetime | None = None      # next publication of the same value, if any
 
 
 def value_at(segs: list[Segment], t: datetime, max_staleness: timedelta = MAX_STALENESS) -> At:
@@ -73,7 +74,9 @@ def value_at(segs: list[Segment], t: datetime, max_staleness: timedelta = MAX_ST
         return At(False, None, "the object was not published at this time", s.start)
     if t - s.end > max_staleness:
         return At(False, None, f"the last archived value is {t - s.end} old", s.end)
-    return At(True, s.value, "archived value", min(s.end, t))
+    if s.end <= t:
+        return At(True, s.value, "archived value", s.end)
+    return At(True, s.value, "same value archived before and after", s.start, s.end)
 
 
 def changes(segs: list[Segment], start: datetime, end: datetime) -> list[tuple]:

@@ -167,7 +167,7 @@ def test_run_at(server):
     r = call("get_run_at", **PDF)
     n = r["run_number"]
     assert n["value"] == 160902 and n["series"] == "ATLAS.LumiBlock.RunNumber.RunParams.LumiBlock"
-    assert n["last_seen"]["cern_local"] == "2025-10-20 07:59:49 CEST"
+    assert n["published_before"]["cern_local"] == "2025-10-20 07:59:49 CEST"
 
 
 def test_one_failing_value_does_not_hide_the_others(server, monkeypatch):

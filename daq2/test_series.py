@@ -178,3 +178,10 @@ def test_no_numeric_values():
 
 def test_entry_at_the_instant_itself_is_not_next():
     assert series.next_entry(segs((0, "A"), (10, "RUNNING")), at(10), "RUNNING") is None
+
+
+def test_publication_times_around_the_instant():
+    a = series.value_at(segs((0, "NONE"), (9000, "NONE")), at(5000))
+    assert (a.seen, a.after) == (at(0), at(9000)) and "before and after" in a.reason
+    b = series.value_at(segs((0, "A"), (10, "A")), at(60))
+    assert (b.seen, b.after) == (at(10), None)
