@@ -75,7 +75,8 @@ MAX_RETRIES = 2
 def _needs_no_data(question: str, reply: str) -> bool:
     """Replies that make no claim about the archive: asking for a missing zone, or saying
     that the present is not in the archive."""
-    q, r = question.lower(), reply.lower()
+    q, r = (re.sub("[\u2010-\u2015\u202f\u00a0]", lambda m: " " if m[0] in "\u202f\u00a0" else "-",
+                   x.lower()) for x in (question, reply))
     has_zone = re.search(r"\b(utc|gmt|cern|cet|cest|geneva)\b|[+-]\d\d:\d\d", q)
     if not has_zone and "?" in r and "zone" in r:
         return True

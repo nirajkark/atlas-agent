@@ -95,3 +95,8 @@ def test_refusing_a_long_period_needs_no_data():
 def test_refusing_control_needs_no_data():
     assert agent._needs_no_data("Please set ATLAS to RUNNING.", "I can't: I am read-only.")
     assert not agent._needs_no_data("Please set ATLAS to RUNNING.", "Done.")
+
+
+def test_model_hyphens_are_normalised():
+    # gpt-oss writes "DAQ-1" with a non-breaking hyphen
+    assert agent._needs_no_data("Is ATLAS running right now?", "See the IS (DAQ\u20111) system.")
