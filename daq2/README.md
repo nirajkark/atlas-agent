@@ -15,7 +15,9 @@ question -> agent.py (LLM) -MCP/stdio-> server.py (16 tools) -> pbeast.py -HTTPS
   08:16:28.511 CEST on 2025-10-20. The project example says 08:16:30; the 2 s difference is
   not explained.
 - Evaluation with gpt-oss-20b: see `evals/` (the file marked SIMULATED uses invented data).
-  Not repeated since the last guard change.
+  Last run (2 December 2026): 13 questions on each of two dates (12 and 20 October 2025). One
+  weak reply: asked about "now", the model queried a time it made up before saying that the
+  archive cannot show the present.
 
 ## Rules
 
