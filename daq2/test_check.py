@@ -25,3 +25,9 @@ def test_state_wording():
     assert not c.check_state("It was not running.", "RUNNING")
     assert c.check_state("It is unknown whether it was running.", None)
     assert not c.check_state("It was not running.", None)
+
+
+def test_only_the_first_sentence_counts():
+    assert c.check_state("ATLAS was running at 06:40 CEST. No later entry was found.", "RUNNING")
+    assert not c.check_state("ATLAS was running at 08:00 CEST. It was not running later.", "NONE")
+    assert not c.check_state("It was not running. The cause is unknown.", None)
