@@ -12,6 +12,9 @@ from errors import PBeastError
 
 DEFAULT_URL = "https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api"
 
+_STATUS = {400: "bad_request", 401: "auth_required", 403: "forbidden", 404: "not_found",
+           500: "server_error", 503: "unavailable"}
+
 
 def base_url() -> str:
     return os.environ.get("PBEAST_URL", DEFAULT_URL).rstrip("/")
@@ -31,4 +34,6 @@ def get_json(method: str, params: dict | None = None):
                           "a shorter period", url) from e
     except httpx.HTTPError as e:
         raise PBeastError("unreachable", f"cannot reach P-BEAST: {e}", url) from e
+    if r.status_code != 200:
+        raise PBeastError(_STATUS.get(r.status_code, f"http_{r.status_code}"), r.text[:200], url)
     return r.json()

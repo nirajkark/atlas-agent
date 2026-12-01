@@ -32,3 +32,11 @@ def test_unreachable(server):
 def test_timeout(server):
     server(exc=httpx.ConnectTimeout("slow"))
     assert code(pbeast.get_json, "health") == "timeout"
+
+
+@pytest.mark.parametrize("status,expected", [(400, "bad_request"), (404, "not_found"),
+                                             (500, "server_error"), (503, "unavailable"),
+                                             (418, "http_418")])
+def test_status_codes(server, status, expected):
+    server(status=status, text="x")
+    assert code(pbeast.get_json, "readSeries") == expected
