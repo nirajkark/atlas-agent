@@ -75,3 +75,21 @@ def test_missing_ca_bundle_is_an_error_not_a_downgrade(monkeypatch):
 def test_health(server):
     server(body={"healthy": True, "servers": [{"name": "s1"}]})
     assert pbeast.health()["healthy"] is True
+
+
+def test_names_ask_for_more_than_the_default(server):
+    server(body={"list": ["ATLAS", "initial"]})
+    assert pbeast.partitions() == ["ATLAS", "initial"]
+    assert server.seen[0].url.params["maxDataPoints"] == "500"
+
+
+def test_object_names_are_limited_to_the_window(server):
+    server(body={"list": []})
+    pbeast.objects("ATLAS", "RCStateInfo", "state", 10, 20)
+    p = server.seen[0].url.params
+    assert (p["class"], p["attribute"], p["from"], p["to"]) == ("RCStateInfo", "state", "10", "20")
+
+
+def test_unexpected_name_reply(server):
+    server(body=["x"])
+    assert code(pbeast.partitions) == "bad_response"

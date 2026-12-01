@@ -66,3 +66,31 @@ def get_json(method: str, params: dict | None = None):
 
 def health() -> dict:
     return get_json("health")
+
+
+MAX_NAMES = 500   # the server default is 64 and it truncates silently
+
+
+def _names(method: str, **params) -> list[str]:
+    r = get_json(method, {**params, "maxDataPoints": MAX_NAMES})
+    if not isinstance(r, dict) or not isinstance(r.get("list"), list):
+        raise PBeastError("bad_response", f"{method}: expected {{'list': [...]}}")
+    return r["list"]
+
+
+def partitions() -> list[str]:
+    return _names("getPartitionNames")
+
+
+def classes(partition: str) -> list[str]:
+    return _names("getClassNames", partition=partition)
+
+
+def attributes(partition: str, cls: str) -> list[str]:
+    return _names("getAttributeNames", partition=partition, **{"class": cls})
+
+
+def objects(partition: str, cls: str, attribute: str, start: int, end: int) -> list[str]:
+    """Objects updated in the window (seconds since the epoch)."""
+    return _names("getObjectNames", partition=partition, attribute=attribute,
+                  **{"class": cls, "from": start, "to": end})
