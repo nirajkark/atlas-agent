@@ -16,3 +16,15 @@ def zone(name: str) -> ZoneInfo:
     except (ZoneInfoNotFoundError, ValueError, OSError):
         raise PBeastError("bad_timezone", f"unknown time zone {name!r}; use e.g. 'CERN', "
                           "'UTC' or an IANA name like 'Europe/Zurich'") from None
+
+
+def parse(text: str, tz: str | None = None) -> datetime:
+    """Parse an ISO time to an aware UTC datetime."""
+    try:
+        t = datetime.fromisoformat(text.strip())
+    except ValueError:
+        raise PBeastError("bad_time", f"cannot read time {text!r}; use ISO format, "
+                          "e.g. '2025-10-20T08:00'") from None
+    if t.tzinfo is None:
+        raise PBeastError("timezone_required", f"time {text!r} has no time zone")
+    return t.astimezone(timezone.utc)

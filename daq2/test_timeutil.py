@@ -20,3 +20,15 @@ def test_cern_aliases(name):
 @pytest.mark.parametrize("name", ["", "Mars/Base", "../etc/passwd"])
 def test_unknown_zone_is_rejected(name):
     assert code(timeutil.zone, name) == "bad_timezone"
+
+
+def test_offset_time():
+    assert timeutil.parse("2025-10-20T08:00+02:00") == datetime(2025, 10, 20, 6, tzinfo=timezone.utc)
+
+
+def test_zulu_time():
+    assert timeutil.parse("2025-10-20T06:00Z") == datetime(2025, 10, 20, 6, tzinfo=timezone.utc)
+
+
+def test_garbage_time():
+    assert code(timeutil.parse, "yesterday") == "bad_time"
