@@ -180,3 +180,10 @@ def test_one_failing_value_does_not_hide_the_others(server, monkeypatch):
     r = call("get_run_at", **PDF)
     assert r["available"] is True and r["run_type"]["available"] is True
     assert r["lumiblock"]["reason"] == "not_found"
+
+
+def test_run_number_published_hours_ago_is_found(server):
+    server(body=body((-6 * 3600, 160902)))
+    r = call("get_run_at", **PDF)
+    assert r["run_number"]["value"] == 160902
+    assert server.seen[0].url.params["prevInterval"] == "86400"

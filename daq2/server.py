@@ -87,10 +87,11 @@ def list_objects(partition: str, is_class: str, attribute: str, start: str, end:
             "to": timeutil.describe(b)}
 
 
-def _load(partition: str, cls: str, attr: str, obj: str, a, b):
+def _load(partition: str, cls: str, attr: str, obj: str, a, b, prev: int = 60):
     """(segments, provenance) for one series in a window."""
     sid = pbeast.series_id(partition, cls, attr, obj)
-    pts = series.points(pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b)))
+    pts = series.points(pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b),
+                                           prev_seconds=prev))
     return series.segments(pts), {
         "series": sid, "points": len(pts), "source": f"{pbeast.base_url()}/tdaq/pbeast/readSeries",
         "queried_from": timeutil.describe(a), "queried_to": timeutil.describe(b),
@@ -159,6 +160,12 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
             "seconds_per_state": series.durations(segs, a, b), **src}
 
 
+# Run parameters are published once per run (seen live in DAQ-1), not every few seconds, so
+# the last update may be hours old and still be in force.
+RUN_STALENESS = timedelta(hours=24)
+RUN_PREV = int(RUN_STALENESS.total_seconds())
+
+
 @tool
 def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
     """Run number, run type, recording flag and lumiblock archived at a time.
@@ -174,8 +181,8 @@ def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
     items = {}
     for key in ("run_number", "run_type", "recording_enabled", "lumiblock"):
         try:
-            segs, src = _load(partition, *catalog.SERIES[key], a, b)
-            at = series.value_at(segs, t)
+            segs, src = _load(partition, *catalog.SERIES[key], a, b, prev=RUN_PREV)
+            at = series.value_at(segs, t, RUN_STALENESS)
             items[key] = {"available": at.known, "value": at.value, "basis": at.reason,
                           "series": src["series"]}
         except PBeastError as e:

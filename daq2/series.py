@@ -64,14 +64,14 @@ class At:
     seen: datetime | None      # last publication at or before the instant
 
 
-def value_at(segs: list[Segment], t: datetime) -> At:
+def value_at(segs: list[Segment], t: datetime, max_staleness: timedelta = MAX_STALENESS) -> At:
     before = [s for s in segs if s.start <= t]
     if not before:
         return At(False, None, "no archived value at or before this time", None)
     s = before[-1]
     if s.value is None:
         return At(False, None, "the object was not published at this time", s.start)
-    if t - s.end > MAX_STALENESS:
+    if t - s.end > max_staleness:
         return At(False, None, f"the last archived value is {t - s.end} old", s.end)
     return At(True, s.value, "archived value", min(s.end, t))
 
