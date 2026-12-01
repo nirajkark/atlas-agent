@@ -200,6 +200,32 @@ def list_known_series(name_contains: str = "") -> dict:
         for k, (c, a, o) in catalog.SERIES.items() if name_contains.lower() in k}}
 
 
+MAX_SEGMENTS = 50
+
+
+def _series_reply(partition, cls, attr, obj, start, end, tz) -> dict:
+    a, b = _window(start, end, tz)
+    segs, src = _load(partition, cls, attr, obj, a, b)
+    r = {"partition": partition, "available": bool(segs), "total_segments": len(segs),
+         "truncated": len(segs) > MAX_SEGMENTS,
+         "segments": [{"value": s.value, "first_seen": timeutil.describe(s.start),
+                       "last_seen": timeutil.describe(s.end)} for s in segs[:MAX_SEGMENTS]], **src}
+    if not segs:
+        r.update(reason="no_data", detail="no archived values in this window")
+    return r
+
+
+@tool
+def get_series(partition: str, is_class: str, attribute: str, object_name: str, start: str,
+               end: str, timezone: str = "") -> dict:
+    """Archived values of any attribute between two times (at most 2 hours apart).
+
+    Consecutive equal values are merged; a null value means "not published". Use the list_*
+    tools to find names. `is_class` is the IS type (RCStateInfo), not the IS server (RunCtrl).
+    """
+    return _series_reply(partition, is_class, attribute, object_name, start, end, timezone)
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)

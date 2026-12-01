@@ -192,3 +192,18 @@ def test_run_number_published_hours_ago_is_found(server):
 
 def test_known_series():
     assert "rc_state" in call("list_known_series", name_contains="state")["series"]
+
+
+SER = dict(is_class="RCStateInfo", attribute="state", object_name="RunCtrl.RootController")
+
+
+def test_get_series(server):
+    server(body=body((0.5, "A"), (10, "A"), (20, None)))
+    r = call("get_series", **WIN, **SER)
+    assert [s["value"] for s in r["segments"]] == ["A", None]
+
+
+def test_long_series_is_cut_and_flagged(server):
+    server(body=body(*((i + .5, i) for i in range(80))))
+    r = call("get_series", **WIN, **SER)
+    assert len(r["segments"]) == 50 and r["total_segments"] == 80 and r["truncated"] is True
