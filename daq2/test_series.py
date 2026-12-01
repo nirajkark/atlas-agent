@@ -185,3 +185,10 @@ def test_publication_times_around_the_instant():
     assert (a.seen, a.after) == (at(0), at(9000)) and "before and after" in a.reason
     b = series.value_at(segs((0, "A"), (10, "A")), at(60))
     assert (b.seen, b.after) == (at(10), None)
+
+
+def test_silent_gaps():
+    u = [at(x) for x in (10, 20, 700, 710)]
+    assert series.silent_gaps(u, at(0), at(720)) == [(at(20), at(700))]
+    assert series.silent_gaps([], at(0), at(400)) == [(at(0), at(400))]
+    assert series.silent_gaps(u, at(0), at(30)) == []

@@ -132,3 +132,10 @@ def statistics(segs: list[Segment], start: datetime, end: datetime) -> dict | No
         return None
     return {"min": min(seen), "max": max(seen), "mean": total / weight,
             "known_seconds": weight, "unknown_seconds": round(max(0.0, (end - start).total_seconds() - weight), 3)}
+
+
+def silent_gaps(updates: list[datetime], start: datetime, end: datetime,
+                limit: timedelta = MAX_STALENESS) -> list[tuple[datetime, datetime]]:
+    """Parts of [start, end] without any publication for longer than `limit`."""
+    marks = [start, *(u for u in updates if start < u < end), end]
+    return [(a, b) for a, b in zip(marks, marks[1:]) if b - a > limit]
