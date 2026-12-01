@@ -90,3 +90,8 @@ def test_reversed_or_empty_window():
 def test_future_window():
     s = timeutil.now() + timedelta(days=1)
     assert code(timeutil.check_window, s, s + timedelta(minutes=5)) == "future_time"
+
+
+@pytest.mark.parametrize("name", ["EST", "MET", "WET", "CST6CDT"])
+def test_abbreviations_are_refused(name):
+    assert code(timeutil.zone, name) == "bad_timezone"

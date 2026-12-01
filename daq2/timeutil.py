@@ -11,6 +11,9 @@ ALIASES = {"cern": "Europe/Zurich", "geneva": "Europe/Zurich", "utc": "UTC", "z"
 
 def zone(name: str) -> ZoneInfo:
     key = ALIASES.get(name.strip().lower(), name.strip())
+    if key != "UTC" and "/" not in key:      # zoneinfo's 'CET' silently means CEST in summer
+        raise PBeastError("bad_timezone", f"time zone {name!r} is not accepted; use 'CERN', "
+                          "'UTC', an IANA name like 'Europe/Zurich' or a UTC offset")
     try:
         return ZoneInfo(key)
     except (ZoneInfoNotFoundError, ValueError, OSError):
