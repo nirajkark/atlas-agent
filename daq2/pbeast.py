@@ -62,3 +62,7 @@ def get_json(method: str, params: dict | None = None):
         return r.json()
     except ValueError as e:
         raise PBeastError("bad_response", "P-BEAST reply is not JSON", url) from e
+
+
+def health() -> dict:
+    return get_json("health")

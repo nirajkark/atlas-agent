@@ -70,3 +70,8 @@ def test_certificates_are_checked_by_default(monkeypatch):
 def test_missing_ca_bundle_is_an_error_not_a_downgrade(monkeypatch):
     monkeypatch.setenv("PBEAST_CA_BUNDLE", "/no/such/file.pem")
     assert code(pbeast._verify) == "bad_ca_bundle"
+
+
+def test_health(server):
+    server(body={"healthy": True, "servers": [{"name": "s1"}]})
+    assert pbeast.health()["healthy"] is True
