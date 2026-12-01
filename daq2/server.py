@@ -184,6 +184,7 @@ def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
             segs, src = _load(partition, *catalog.SERIES[key], a, b, prev=RUN_PREV)
             at = series.value_at(segs, t, RUN_STALENESS)
             items[key] = {"available": at.known, "value": at.value, "basis": at.reason,
+                          "last_seen": timeutil.describe(at.seen) if at.seen else None,
                           "series": src["series"]}
         except PBeastError as e:
             items[key] = e.as_dict()
