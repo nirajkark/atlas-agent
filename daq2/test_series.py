@@ -62,3 +62,18 @@ def test_false_and_zero_are_values_not_gaps():
 
 def test_true_is_not_one():
     assert [x.value for x in segs((0, 1), (1, True))] == [1, True]
+
+
+def test_value_inside_a_segment():
+    a = series.value_at(segs((0, "A"), (100, "A")), at(50))
+    assert a.known and a.value == "A"
+
+
+def test_value_changes_at_the_first_publication():
+    s = segs((0, "A"), (10, "A"), (20, "B"))
+    assert series.value_at(s, at(19)).value == "A"
+    assert series.value_at(s, at(20)).value == "B"
+
+
+def test_nothing_before_is_unknown():
+    assert series.value_at(segs((10, "A")), at(0)).known is False

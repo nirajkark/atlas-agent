@@ -50,3 +50,19 @@ def segments(pts: list[Point]) -> list[Segment]:
         else:
             out.append(Segment(p.value, p.time, p.time))
     return out
+
+
+@dataclass(frozen=True)
+class At:
+    known: bool
+    value: object
+    reason: str
+    seen: datetime | None      # last publication at or before the instant
+
+
+def value_at(segs: list[Segment], t: datetime) -> At:
+    before = [s for s in segs if s.start <= t]
+    if not before:
+        return At(False, None, "no archived value at or before this time", None)
+    s = before[-1]
+    return At(True, s.value, "archived value", min(s.end, t))
