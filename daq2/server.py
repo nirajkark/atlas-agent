@@ -131,6 +131,14 @@ def get_state_at(partition: str, time: str, timezone: str = "",
     b = min(b, timeutil.now())
     segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
     at = series.value_at(segs, t)
+    if at.known and at.value == "RUNNING":
+        # A running controller publishes about every 20 s (checked on real data); an idle one
+        # may be silent for hours, so this applies to RUNNING only.
+        near = pbeast.read_updates(src["series"], timeutil.to_seconds(t - series.MAX_STALENESS),
+                                   timeutil.to_seconds(t + series.MAX_STALENESS) + 1)
+        if not near and timeutil.now() - t > series.MAX_STALENESS:
+            at = series.At(False, None, "RUNNING was archived before and after, but nothing was "
+                           "published within 5 minutes of this time", at.seen, at.after)
     nxt = series.next_entry(segs, t, "RUNNING")
     when = timeutil.describe(t)["cern_local"]
     if not at.known:

@@ -93,7 +93,24 @@ def test_reference_example(server):
     assert r["next_running"]["cern_local"] == "2025-10-20 08:16:30 CEST"
 
 
-def test_was_running(server):
+def test_running_without_publications_is_unknown(server, monkeypatch):
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: [])
+    server(body=body((-600, "RUNNING"), (600, "RUNNING")))
+    r = call("get_state_at", **PDF)
+    assert r["running"] is None and "nothing was published" in r["conclusion"]
+
+
+def test_idle_state_may_be_silent(server, monkeypatch):
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: [])
+    server(body=body((-20000, "NONE"), (600, "NONE")))
+    r = call("get_state_at", **PDF)
+    assert r["running"] is False
+    assert r["published_before"]["cern_local"] == "2025-10-20 02:26:40 CEST"
+    assert r["published_after"]["cern_local"] == "2025-10-20 08:10:00 CEST"
+
+
+def test_was_running(server, monkeypatch):
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: [MS0])
     server(body=body((-600, "RUNNING"), (600, "RUNNING")))
     r = call("get_state_at", **PDF)
     assert r["running"] is True and r["next_running"] is None
