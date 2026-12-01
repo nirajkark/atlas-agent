@@ -80,3 +80,11 @@ def changes(segs: list[Segment], start: datetime, end: datetime) -> list[tuple]:
     """(time, old value, new value) for every change with start <= time <= end."""
     return [(b.start, a.value, b.value) for a, b in zip(segs, segs[1:])
             if start <= b.start <= end]
+
+
+def next_entry(segs: list[Segment], t: datetime, value) -> datetime | None:
+    """First CHANGE into `value` after t; a first point (unknown past) does not count."""
+    for when, _, new in changes(segs, t, datetime.max.replace(tzinfo=t.tzinfo)):
+        if when > t and _same(new, value):
+            return when
+    return None

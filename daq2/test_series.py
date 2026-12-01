@@ -105,3 +105,12 @@ def test_changes_outside_the_window_are_left_out():
 def test_first_value_is_not_a_change():
     # what came before the first point is unknown, so it is not reported as a transition
     assert series.changes(segs((0, "RUNNING"), (5, "RUNNING")), at(0), at(10)) == []
+
+
+def test_pdf_example_entry_time():
+    s = segs((-100, "CONNECTED"), (900, "CONNECTED"), (990, "RUNNING"))
+    assert series.next_entry(s, at(0), "RUNNING") == at(990)      # 08:16:30 CEST
+
+
+def test_no_entry():
+    assert series.next_entry(segs((0, "A"), (9, "B")), at(0), "RUNNING") is None
