@@ -80,11 +80,15 @@ def _needs_no_data(question: str, reply: str) -> bool:
     has_zone = re.search(r"\b(utc|gmt|cern|cet|cest|geneva)\b|[+-]\d\d:\d\d", q)
     if not has_zone and "?" in r and "zone" in r:
         return True
-    if re.search(r"\b(set|start|stop|configure|change|switch)\b", q) and "read-only" in r:
-        return True
     if re.search(r"2.hours?.{0,20}limit|limit.{0,20}2.hours?|at most 2.hours?", r) and "?" in r:
         return True
     return bool(re.search(r"\b(now|currently|current|today)\b", q)) and "daq-1" in r
+
+
+CONTROL = re.compile(r"^\s*(please\s+|can you\s+|could you\s+)*"
+                     r"(set|start|stop|configure|change|switch|restart|reset)\b", re.I)
+CONTROL_REPLY = ("I can't control anything: this assistant only reads the P-BEAST archive, and "
+                 "the DAQ-1 assistant is read-only too.")
 
 
 async def answer(agent, question: str) -> str:
@@ -103,6 +107,8 @@ async def answer(agent, question: str) -> str:
             return last.content
         if last.content and not bad:
             unverified, problem = last.content, "answered without calling any tool"
+            if CONTROL.search(question) and not used:
+                return CONTROL_REPLY
             if _needs_no_data(question, last.content):
                 return last.content
         else:

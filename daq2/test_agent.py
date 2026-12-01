@@ -92,9 +92,11 @@ def test_refusing_a_long_period_needs_no_data():
     assert not agent._needs_no_data("List changes in October, CERN time", "It ran for 2 hours.")
 
 
-def test_refusing_control_needs_no_data():
-    assert agent._needs_no_data("Please set ATLAS to RUNNING.", "I can't: I am read-only.")
-    assert not agent._needs_no_data("Please set ATLAS to RUNNING.", "Done.")
+def test_control_requests_get_a_fixed_reply():
+    def q(text, reply):
+        return asyncio.run(agent.answer(Fake(*[(AIMessage(reply), False)] * 3), text))
+    assert q("Please set ATLAS to RUNNING.", "Done, use DAQ-1.") == agent.CONTROL_REPLY
+    assert q("When did ATLAS start?", "At 8.").startswith("[Unverified")
 
 
 def test_model_hyphens_are_normalised():
