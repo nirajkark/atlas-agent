@@ -174,3 +174,7 @@ def test_statistics_ignore_the_time_outside_the_window():
 
 def test_no_numeric_values():
     assert series.statistics(segs((0, "A"), (1, True)), at(0), at(10)) is None
+
+
+def test_entry_at_the_instant_itself_is_not_next():
+    assert series.next_entry(segs((0, "A"), (10, "RUNNING")), at(10), "RUNNING") is None
