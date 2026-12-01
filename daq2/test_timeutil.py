@@ -58,3 +58,12 @@ def test_skipped_hour_is_rejected():
 
 def test_explicit_offset_resolves_repeated_hour():
     assert timeutil.parse("2025-10-26T02:30+01:00").hour == 1
+
+
+def test_describe_names_both_zones():
+    d = timeutil.describe(datetime(2025, 10, 20, 6, 16, 30, tzinfo=timezone.utc))
+    assert d == {"cern_local": "2025-10-20 08:16:30 CEST", "utc": "2025-10-20 06:16:30 UTC"}
+
+
+def test_describe_winter():
+    assert timeutil.describe(datetime(2025, 12, 1, tzinfo=timezone.utc))["cern_local"].endswith("CET")

@@ -43,3 +43,10 @@ def parse(text: str, tz: str | None = None) -> datetime:
                               "timezone='CERN' or 'UTC' (they differ by 1-2 hours)")
         t = _localise(t, zone(tz), text)
     return t.astimezone(timezone.utc)
+
+
+def describe(t: datetime) -> dict:
+    """An instant, always labelled with its zone."""
+    local, utc = t.astimezone(CERN), t.astimezone(timezone.utc)
+    return {"cern_local": local.strftime("%Y-%m-%d %H:%M:%S ") + local.tzname(),
+            "utc": utc.strftime("%Y-%m-%d %H:%M:%S UTC")}
