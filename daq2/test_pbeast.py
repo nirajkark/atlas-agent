@@ -55,3 +55,8 @@ def test_html_error_message(server):
 def test_login_redirect(server):
     server(status=302, text="", headers={"location": "https://auth.cern.ch/x"})
     assert code(pbeast.get_json, "health") == "auth_required"
+
+
+def test_non_json_reply(server):
+    server(text="<html>hello</html>")
+    assert code(pbeast.get_json, "health") == "bad_response"

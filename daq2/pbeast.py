@@ -46,4 +46,7 @@ def get_json(method: str, params: dict | None = None):
         raise PBeastError("auth_required", "P-BEAST redirected to a login page", url)
     if r.status_code != 200:
         raise PBeastError(_STATUS.get(r.status_code, f"http_{r.status_code}"), _message(r.text), url)
-    return r.json()
+    try:
+        return r.json()
+    except ValueError as e:
+        raise PBeastError("bad_response", "P-BEAST reply is not JSON", url) from e
