@@ -93,3 +93,14 @@ def test_object_names_are_limited_to_the_window(server):
 def test_unexpected_name_reply(server):
     server(body=["x"])
     assert code(pbeast.partitions) == "bad_response"
+
+
+def test_series_id_keeps_dots_in_the_object():
+    assert pbeast.series_id("ATLAS", "RCStateInfo", "state", "RunCtrl.RootController") == \
+        "ATLAS.RCStateInfo.state.RunCtrl.RootController"
+
+
+@pytest.mark.parametrize("bad", [("A.B", "c", "a", "o"), ("A", "", "a", "o"),
+                                 ("A", "c", "a", ""), ("A", "c", "a", "o;B.c.a.o")])
+def test_bad_series_names(bad):
+    assert code(pbeast.series_id, *bad) == "bad_name"

@@ -94,3 +94,20 @@ def objects(partition: str, cls: str, attribute: str, start: int, end: int) -> l
     """Objects updated in the window (seconds since the epoch)."""
     return _names("getObjectNames", partition=partition, attribute=attribute,
                   **{"class": cls, "from": start, "to": end})
+
+
+def series_id(partition: str, cls: str, attribute: str, obj: str) -> str:
+    """partition.class.attribute.object - the IS CLASS, not the IS server as in Webis.
+
+    The server splits on the first three dots, so only the object may contain dots; a
+    ';' would start a second query.
+    """
+    for what, v in (("partition", partition), ("class", cls), ("attribute", attribute)):
+        if not v or "." in v:
+            raise PBeastError("bad_name", f"{what} must be a name without dots, got {v!r}")
+    if not obj:
+        raise PBeastError("bad_name", "object name is required")
+    name = f"{partition}.{cls}.{attribute}.{obj}"
+    if ";" in name:
+        raise PBeastError("bad_name", "names must not contain ';'")
+    return name
