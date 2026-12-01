@@ -6,6 +6,7 @@ bin/server_web.cpp). Any failure raises PBeastError; nothing is defaulted.
 
 import html
 import os
+import pathlib
 import re
 import ssl
 
@@ -14,6 +15,7 @@ import httpx
 from errors import PBeastError
 
 DEFAULT_URL = "https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api"
+CERN_CA = str(pathlib.Path(__file__).with_name("certs") / "cern-ca.pem")
 
 _STATUS = {400: "bad_request", 401: "auth_required", 403: "forbidden", 404: "not_found",
            500: "server_error", 503: "unavailable"}
@@ -24,12 +26,15 @@ def base_url() -> str:
 
 
 def _verify():
-    """CERN hosts use a CERN CA. Add it with PBEAST_CA_BUNDLE; never disable checking."""
-    bundle = os.environ.get("PBEAST_CA_BUNDLE")
-    if not bundle:
-        return True
+    """System CAs plus the CERN chain (CERN Root CA 2 + CERN CA, from cafiles.cern.ch).
+
+    Checking is never disabled; PBEAST_CA_BUNDLE replaces the bundled file.
+    """
+    bundle = os.environ.get("PBEAST_CA_BUNDLE") or CERN_CA
     try:
-        return ssl.create_default_context(cafile=bundle)
+        ctx = ssl.create_default_context()
+        ctx.load_verify_locations(cafile=bundle)
+        return ctx
     except (OSError, ssl.SSLError) as e:
         raise PBeastError("bad_ca_bundle", f"cannot load PBEAST_CA_BUNDLE: {e}") from e
 

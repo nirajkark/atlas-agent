@@ -1,3 +1,5 @@
+import ssl
+
 import httpx
 import pytest
 
@@ -64,7 +66,10 @@ def test_non_json_reply(server):
 
 def test_certificates_are_checked_by_default(monkeypatch):
     monkeypatch.delenv("PBEAST_CA_BUNDLE", raising=False)
-    assert pbeast._verify() is True
+    ctx = pbeast._verify()
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname is True
+    names = {dict(x[0] for x in c["subject"]).get("commonName") for c in ctx.get_ca_certs()}
+    assert "CERN Root Certification Authority 2" in names
 
 
 def test_missing_ca_bundle_is_an_error_not_a_downgrade(monkeypatch):
