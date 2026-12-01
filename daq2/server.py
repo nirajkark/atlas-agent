@@ -1,0 +1,276 @@
+"""DAQ-2: read-only MCP server for archived ATLAS TDAQ data in P-BEAST.
+
+Run (stdio):  uv run python server.py
+Environment:  PBEAST_URL, PBEAST_CA_BUNDLE
+"""
+
+import functools
+import logging
+from datetime import timedelta
+
+from fastmcp import FastMCP
+
+import catalog
+import pbeast
+import series
+import timeutil
+from errors import PBeastError
+
+mcp = FastMCP("atlas-pbeast", instructions=(
+    "Read-only access to ARCHIVED ATLAS TDAQ data (P-BEAST). Answer only from tool results. "
+    "Every time needs a time zone; always state the zone in your answer. If available=false "
+    "or a value is unknown, say so and why; missing data never means 'not running'."))
+
+READ_ONLY = {"readOnlyHint": True, "openWorldHint": True}
+
+
+def tool(fn):
+    """Register a read-only tool; failures become available=false with the reason."""
+    @functools.wraps(fn)
+    def safe(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except PBeastError as e:
+            return e.as_dict()
+    mcp.tool(annotations=READ_ONLY)(safe)
+    return safe
+
+
+@tool
+def pbeast_health(list_servers: bool = False) -> dict:
+    """Is the P-BEAST archive service reachable and healthy?"""
+    h = pbeast.health()
+    r = {"available": True, "healthy": h.get("healthy")}
+    if list_servers:
+        r["servers"] = [s.get("name") for s in h.get("servers", [])]
+    return r
+
+
+def _filtered(names: list[str], contains: str, limit: int = 100) -> dict:
+    hit = [n for n in names if contains.lower() in n.lower()]
+    return {"available": True, "total": len(hit), "names": hit[:limit],
+            "truncated": len(hit) > limit or len(names) >= pbeast.MAX_NAMES}
+
+
+@tool
+def list_partitions(name_contains: str = "") -> dict:
+    """Partitions that have archived data. Being listed does not mean it was running."""
+    return _filtered(pbeast.partitions(), name_contains)
+
+
+@tool
+def list_classes(partition: str, name_contains: str = "") -> dict:
+    """IS classes (types) archived for a partition, e.g. RCStateInfo."""
+    return _filtered(pbeast.classes(partition), name_contains)
+
+
+@tool
+def list_attributes(partition: str, is_class: str, name_contains: str = "") -> dict:
+    """Attributes archived for an IS class."""
+    return _filtered(pbeast.attributes(partition, is_class), name_contains)
+
+
+def _window(start: str, end: str, tz: str | None):
+    a, b = timeutil.parse(start, tz), timeutil.parse(end, tz)
+    timeutil.check_window(a, b)
+    return a, min(b, timeutil.now())
+
+
+@tool
+def list_objects(partition: str, is_class: str, attribute: str, start: str, end: str,
+                 timezone: str = "", name_contains: str = "") -> dict:
+    """Objects whose attribute was archived between two times (at most 2 hours apart)."""
+    a, b = _window(start, end, timezone)
+    names = pbeast.objects(partition, is_class, attribute, timeutil.to_seconds(a),
+                           timeutil.to_seconds(b))
+    return {**_filtered(names, name_contains), "from": timeutil.describe(a),
+            "to": timeutil.describe(b)}
+
+
+def _load(partition: str, cls: str, attr: str, obj: str, a, b, prev: int = 60):
+    """(segments, provenance) for one series in a window."""
+    sid = pbeast.series_id(partition, cls, attr, obj)
+    pts = series.points(pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b),
+                                           prev_seconds=prev))
+    return series.segments(pts), {
+        "series": sid, "points": len(pts), "source": f"{pbeast.base_url()}/tdaq/pbeast/readSeries",
+        "queried_from": timeutil.describe(a), "queried_to": timeutil.describe(b),
+        **({"warning": "the server may have downsampled this series; exact change times are "
+                       "approximate"} if series.maybe_downsampled(pts) else {})}
+
+
+LOOK_BACK = timedelta(minutes=15)
+
+
+@tool
+def get_state_at(partition: str, time: str, timezone: str = "",
+                 look_ahead_minutes: int = 60) -> dict:
+    """Was a partition running at (or around) a time? Archived run-control state then, and
+    when it next entered RUNNING.
+
+    `time` is ISO; give an offset or `timezone` ('CERN' or 'UTC'). `running` is true only for
+    state RUNNING, and null when the state is unknown: no archived data does NOT mean "not
+    running". `next_running` is null if RUNNING was not entered in the part searched.
+    """
+    t = timeutil.parse(time, timezone)
+    a, b = t - LOOK_BACK, t + timedelta(minutes=look_ahead_minutes)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    timeutil.check_window(a, b)
+    b = min(b, timeutil.now())
+    segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    at = series.value_at(segs, t)
+    nxt = series.next_entry(segs, t, "RUNNING")
+    when = timeutil.describe(t)["cern_local"]
+    if not at.known:
+        text = f"It is unknown whether {partition} was running at {when}: {at.reason}."
+    elif at.value == "RUNNING":
+        text = f"{partition} was running at {when}."
+    else:
+        text = f"{partition} was not running at {when} (state {at.value})."
+    if nxt:
+        text += f" It entered RUNNING at {timeutil.describe(nxt)['cern_local']}."
+    return {"conclusion": text,
+            "partition": partition, "available": at.known, "time": timeutil.describe(t),
+            "state": at.value, "running": at.value == "RUNNING" if at.known else None,
+            "basis": at.reason,
+            "last_seen": timeutil.describe(at.seen) if at.seen else None,
+            "next_running": timeutil.describe(nxt) if nxt else None, **src}
+
+
+MAX_LISTED = 100
+
+
+@tool
+def get_state_transitions(partition: str, start: str, end: str, timezone: str = "") -> dict:
+    """Changes of run-control state between two times (at most 2 hours apart).
+
+    A null state means the controller was not published, so its state was unknown.
+    """
+    a, b = _window(start, end, timezone)
+    segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    ch = series.changes(segs, a, b)
+    return {"partition": partition, "available": bool(segs), "total": len(ch),
+            "transitions": [{"time": timeutil.describe(t), "from_state": o, "to_state": n}
+                            for t, o, n in ch[:MAX_LISTED]],
+            "truncated": len(ch) > MAX_LISTED,
+            **({} if segs else {"reason": "no_data", "detail": "no archived state in this window"}),
+            **src}
+
+
+@tool
+def get_state_durations(partition: str, start: str, end: str, timezone: str = "") -> dict:
+    """Seconds spent in each run-control state between two times (at most 2 hours apart).
+
+    'unknown' is time without archived information; do not count it as stopped.
+    """
+    a, b = _window(start, end, timezone)
+    segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    return {"partition": partition, "available": bool(segs),
+            "seconds_per_state": series.durations(segs, a, b), **src}
+
+
+# Run type and recording are published once per run, so an older update may still be in force.
+# The search stays within the query limit: for a longer run they are reported as unknown
+# rather than fetched with a massive query.
+RUN_STALENESS = timeutil.MAX_WINDOW
+RUN_PREV = int(RUN_STALENESS.total_seconds())
+
+
+@tool
+def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
+    """Run number, run type, recording flag and lumiblock archived at a time.
+
+    Run parameters persist after a run ends, so they may describe the previous run; use
+    get_state_at to know whether a run was active. Each value has its own availability.
+    """
+    t = timeutil.parse(time, timezone)
+    a, b = t - LOOK_BACK, t + timedelta(seconds=1)
+    timeutil.check_window(a, b)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    items = {}
+    for key in ("run_number", "run_type", "recording_enabled", "lumiblock"):
+        try:
+            segs, src = _load(partition, *catalog.SERIES[key], a, b, prev=RUN_PREV)
+            at = series.value_at(segs, t, RUN_STALENESS)
+            items[key] = {"available": at.known, "value": at.value, "basis": at.reason,
+                          "last_seen": timeutil.describe(at.seen) if at.seen else None,
+                          "series": src["series"]}
+        except PBeastError as e:
+            items[key] = e.as_dict()
+    return {"partition": partition, "time": timeutil.describe(t),
+            "available": any(i["available"] for i in items.values()), **items}
+
+
+@tool
+def list_known_series(name_contains: str = "") -> dict:
+    """Series that get_known_series accepts by name, with their IS class/attribute/object."""
+    return {"available": True, "series": {
+        k: {"is_class": c, "attribute": a, "object": o}
+        for k, (c, a, o) in catalog.SERIES.items() if name_contains.lower() in k}}
+
+
+MAX_SEGMENTS = 50
+
+
+def _series_reply(partition, cls, attr, obj, start, end, tz) -> dict:
+    a, b = _window(start, end, tz)
+    segs, src = _load(partition, cls, attr, obj, a, b)
+    r = {"partition": partition, "available": bool(segs), "total_segments": len(segs),
+         "truncated": len(segs) > MAX_SEGMENTS,
+         "segments": [{"value": s.value, "first_seen": timeutil.describe(s.start),
+                       "last_seen": timeutil.describe(s.end)} for s in segs[:MAX_SEGMENTS]], **src}
+    if not segs:
+        r.update(reason="no_data", detail="no archived values in this window")
+    return r
+
+
+@tool
+def get_series(partition: str, is_class: str, attribute: str, object_name: str, start: str,
+               end: str, timezone: str = "") -> dict:
+    """Archived values of any attribute between two times (at most 2 hours apart).
+
+    Consecutive equal values are merged; a null value means "not published". Use the list_*
+    tools to find names. `is_class` is the IS type (RCStateInfo), not the IS server (RunCtrl).
+    """
+    return _series_reply(partition, is_class, attribute, object_name, start, end, timezone)
+
+
+@tool
+def get_known_series(name: str, partition: str, start: str, end: str, timezone: str = "") -> dict:
+    """Like get_series, for a name from list_known_series (e.g. 'lumiblock')."""
+    if name not in catalog.SERIES:
+        raise PBeastError("unknown_series", f"{name!r} is not one of {sorted(catalog.SERIES)}")
+    return _series_reply(partition, *catalog.SERIES[name], start, end, timezone)
+
+
+COUNTERS = ("l1_triggers", "accepted_events", "recorded_events")
+
+
+@tool
+def get_counter_change(counter: str, partition: str, start: str, end: str,
+                       timezone: str = "") -> dict:
+    """First and last archived value of an event counter in a window (at most 2 hours).
+
+    counter: l1_triggers, accepted_events or recorded_events. Counters restart with a run:
+    if the value dropped, `change` is null because the difference would be meaningless.
+    """
+    if counter not in COUNTERS:
+        raise PBeastError("unknown_counter", f"{counter!r} is not one of {list(COUNTERS)}")
+    a, b = _window(start, end, timezone)
+    segs, src = _load(partition, *catalog.SERIES[counter], a, b)
+    known = [s for s in segs if s.value is not None and s.end >= a]
+    if not known:
+        raise PBeastError("no_data", "no archived values in this window", src["source"])
+    values = [s.value for s in known]
+    reset = any(y < x for x, y in zip(values, values[1:]))
+    return {"partition": partition, "available": True, "counter": counter,
+            "first": {"value": values[0], "time": timeutil.describe(known[0].start)},
+            "last": {"value": values[-1], "time": timeutil.describe(known[-1].end)},
+            "reset_seen": reset, "change": None if reset else values[-1] - values[0], **src}
+
+
+if __name__ == "__main__":
+    logging.getLogger("fastmcp").setLevel(logging.WARNING)
+    mcp.run(show_banner=False)

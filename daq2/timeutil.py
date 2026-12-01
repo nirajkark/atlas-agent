@@ -1,0 +1,80 @@
+"""Time handling: every input needs a time zone, every output names one."""
+
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from errors import PBeastError
+
+CERN = ZoneInfo("Europe/Zurich")
+ALIASES = {"cern": "Europe/Zurich", "geneva": "Europe/Zurich", "utc": "UTC", "z": "UTC"}
+
+
+def zone(name: str) -> ZoneInfo:
+    key = ALIASES.get(name.strip().lower(), name.strip())
+    try:
+        return ZoneInfo(key)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        raise PBeastError("bad_timezone", f"unknown time zone {name!r}; use e.g. 'CERN', "
+                          "'UTC' or an IANA name like 'Europe/Zurich'") from None
+
+
+def _localise(t: datetime, z: ZoneInfo, text: str) -> datetime:
+    """Attach a zone; refuse wall-clock times that do not name exactly one instant."""
+    first, second = t.replace(tzinfo=z, fold=0), t.replace(tzinfo=z, fold=1)
+    if first.utcoffset() != second.utcoffset():
+        # A skipped time does not survive a round trip through UTC; a repeated one does.
+        back = first.astimezone(timezone.utc).astimezone(z).replace(tzinfo=None)
+        kind = "occurs twice" if back == t else "does not exist"
+        raise PBeastError("ambiguous_time", f"{text!r} {kind} in {z.key} (clock change); "
+                          "give an explicit UTC offset")
+    return first
+
+
+def parse(text: str, tz: str | None = None) -> datetime:
+    """Parse an ISO time to an aware UTC datetime."""
+    try:
+        t = datetime.fromisoformat(text.strip())
+    except ValueError:
+        raise PBeastError("bad_time", f"cannot read time {text!r}; use ISO format, "
+                          "e.g. '2025-10-20T08:00'") from None
+    if t.tzinfo is None:
+        if not tz:
+            raise PBeastError("timezone_required", f"time {text!r} has no time zone; pass "
+                              "timezone='CERN' or 'UTC' (they differ by 1-2 hours)")
+        t = _localise(t, zone(tz), text)
+    return t.astimezone(timezone.utc)
+
+
+def describe(t: datetime) -> dict:
+    """An instant, always labelled with its zone."""
+    local, utc = t.astimezone(CERN), t.astimezone(timezone.utc)
+    return {"cern_local": local.strftime("%Y-%m-%d %H:%M:%S ") + local.tzname(),
+            "utc": utc.strftime("%Y-%m-%d %H:%M:%S UTC")}
+
+
+# P-BEAST units (bin/server_web.cpp, pbeast/series-data.h): request parameters `from`/`to`
+# are SECONDS since the epoch; data points in the reply are MILLISECONDS.
+def to_seconds(t: datetime) -> int:
+    return int(t.timestamp())
+
+
+def from_millis(ms: int) -> datetime:
+    return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=ms)
+
+
+MAX_WINDOW = timedelta(hours=2)   # project rule: no massive queries
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def check_window(start: datetime, end: datetime) -> None:
+    if end <= start:
+        raise PBeastError("bad_window", "the end of the window must be after its start")
+    if start > now():
+        raise PBeastError("future_time", "the window starts in the future; the archive only "
+                          "holds past data")
+    if end - start > MAX_WINDOW:
+        raise PBeastError("window_too_large", f"window of {end - start} exceeds the limit of "
+                          f"{MAX_WINDOW}; ask for a shorter period")

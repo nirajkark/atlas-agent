@@ -1,0 +1,92 @@
+import asyncio
+import json
+
+from fastmcp import Client
+
+import agent
+import server as srv
+
+
+def test_bridge_calls_the_server_tools():
+    async def go():
+        async with Client(srv.mcp) as c:
+            tools = {t.name: t for t in await agent.mcp_tools(c, False)}
+            return len(tools), await tools["list_known_series"].ainvoke({"name_contains": "lumi"})
+    n, out = asyncio.run(go())
+    assert n == 13 and "lumiblock" in json.loads(out)["series"]
+
+
+def test_environment_reaches_the_server(monkeypatch):
+    monkeypatch.setenv("PBEAST_URL", "http://localhost:1")
+    monkeypatch.setenv("AIGW_API_KEY", "secret")
+    env = agent.server_transport().env
+    assert env["PBEAST_URL"] == "http://localhost:1"
+    assert "AIGW_API_KEY" not in env       # the server does not need the LLM key
+
+
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa: E402
+
+BAD = AIMessage(content="", invalid_tool_calls=[{"type": "invalid_tool_call", "id": "x",
+                "name": "x<|channel|>commentary", "args": "{", "error": "bad"}])
+
+
+class Fake:
+    def __init__(self, *replies):          # (message, tool used?)
+        self.replies = list(replies)
+
+    async def ainvoke(self, state):
+        msg, used = self.replies.pop(0)
+        mid = [ToolMessage(content="{}", tool_call_id="t")] if used else []
+        return {"messages": [HumanMessage("q"), *mid, msg]}
+
+
+def ask(*replies):
+    return asyncio.run(agent.answer(Fake(*replies), "q"))
+
+
+def test_retry_after_bad_call():
+    assert ask((BAD, False), (AIMessage("ok"), True)) == "ok"
+
+
+def test_unqueried_answer_is_flagged():
+    assert ask(*[(AIMessage("It ran."), False)] * 3).startswith("[Unverified")
+
+
+def test_gives_up_explicitly():
+    assert ask(*[(BAD, False)] * 3).startswith("[No answer")
+
+
+def test_asking_for_the_zone_is_allowed_without_data():
+    q = "Which time zone do you mean, CERN local time or UTC?"
+    assert ask((AIMessage(q), False)) == q
+
+
+def test_key_from_environment(monkeypatch):
+    monkeypatch.setenv("AIGW_API_KEY", "k")
+    assert agent.load_key() == "k"
+
+
+def test_gateway_down_is_explained():
+    import httpx
+    import openai
+
+    class Down:
+        async def ainvoke(self, state):
+            raise openai.APIConnectionError(request=httpx.Request("POST", "http://x"))
+    assert "cannot reach the LLM gateway" in asyncio.run(agent.answer(Down(), "q"))
+
+
+def test_zone_question_is_not_accepted_when_the_zone_was_given():
+    r = agent._needs_no_data("Was it running at 08:00 CERN time?", "Which time zone?")
+    assert r is False
+
+
+def test_present_is_referred_to_is():
+    assert agent._needs_no_data("Is X running right now?", "Archive only; ask the DAQ-1 assistant.")
+    assert not agent._needs_no_data("Is X running right now?", "Yes, X is running.")
+
+
+def test_refusing_a_long_period_needs_no_data():
+    r = "October is longer than the 2‑hour limit. Could you give a shorter period?"
+    assert agent._needs_no_data("List changes in October, CERN time", r)
+    assert not agent._needs_no_data("List changes in October, CERN time", "It ran for 2 hours.")

@@ -1,0 +1,158 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import series
+from errors import PBeastError
+
+T0 = datetime(2025, 10, 20, 6, 0, tzinfo=timezone.utc)     # 08:00 CEST
+MS0 = 1760940000000
+
+
+def reply(*pts):
+    """pts: (seconds after T0, value)"""
+    return [{"label": "o", "tags": {}, "datapoints": [[MS0 + int(s * 1000), v] for s, v in pts]}]
+
+
+def at(s):
+    return T0 + timedelta(seconds=s)
+
+
+def test_points_are_milliseconds():
+    assert series.points(reply((0, "A")))[0].time == T0
+
+
+def test_no_series_is_empty():
+    assert series.points([]) == []
+
+
+def test_several_series_are_refused():
+    with pytest.raises(PBeastError, match="expected one series"):
+        series.points(reply((0, 1)) + reply((0, 2)))
+
+
+def test_malformed_points():
+    with pytest.raises(PBeastError) as e:
+        series.points([{"datapoints": [[1]]}])
+    assert e.value.code == "bad_response"
+
+
+def segs(*pts):
+    return series.segments(series.points(reply(*pts)))
+
+
+def test_equal_values_merge():
+    s = segs((0, "A"), (10, "A"), (20, "B"))
+    assert [(x.value, x.start, x.end) for x in s] == [("A", at(0), at(10)), ("B", at(20), at(20))]
+
+
+def test_return_to_a_value_is_a_new_segment():
+    assert [x.value for x in segs((0, "A"), (1, "B"), (2, "A"))] == ["A", "B", "A"]
+
+
+def test_null_separates_equal_values():
+    # RUNNING, object removed, RUNNING again: the middle is unknown, not RUNNING
+    s = segs((0, "RUNNING"), (10, "RUNNING"), (20, None), (30, "RUNNING"))
+    assert [x.value for x in s] == ["RUNNING", None, "RUNNING"]
+
+
+def test_false_and_zero_are_values_not_gaps():
+    assert [x.value for x in segs((0, 0), (1, None), (2, False))] == [0, None, False]
+
+
+def test_true_is_not_one():
+    assert [x.value for x in segs((0, 1), (1, True))] == [1, True]
+
+
+def test_value_inside_a_segment():
+    a = series.value_at(segs((0, "A"), (100, "A")), at(50))
+    assert a.known and a.value == "A"
+
+
+def test_value_changes_at_the_first_publication():
+    s = segs((0, "A"), (10, "A"), (20, "B"))
+    assert series.value_at(s, at(19)).value == "A"
+    assert series.value_at(s, at(20)).value == "B"
+
+
+def test_nothing_before_is_unknown():
+    assert series.value_at(segs((10, "A")), at(0)).known is False
+
+
+def test_unknown_after_end_of_validity():
+    a = series.value_at(segs((0, "RUNNING"), (10, "RUNNING"), (20, None)), at(30))
+    assert a.known is False and "not published" in a.reason
+
+
+def test_recent_value_still_counts():
+    assert series.value_at(segs((0, "A")), at(299)).known
+
+
+def test_stale_value_is_unknown():
+    a = series.value_at(segs((0, "RUNNING")), at(301))
+    assert a.known is False and a.value is None and a.seen == at(0)
+
+
+def test_changes():
+    s = segs((0, "CONNECTED"), (990, "RUNNING"))
+    assert series.changes(s, at(0), at(2000)) == [(at(990), "CONNECTED", "RUNNING")]
+
+
+def test_changes_outside_the_window_are_left_out():
+    assert series.changes(segs((0, "A"), (10, "B")), at(11), at(20)) == []
+
+
+def test_first_value_is_not_a_change():
+    # what came before the first point is unknown, so it is not reported as a transition
+    assert series.changes(segs((0, "RUNNING"), (5, "RUNNING")), at(0), at(10)) == []
+
+
+def test_pdf_example_entry_time():
+    s = segs((-100, "CONNECTED"), (900, "CONNECTED"), (990, "RUNNING"))
+    assert series.next_entry(s, at(0), "RUNNING") == at(990)      # 08:16:30 CEST
+
+
+def test_no_entry():
+    assert series.next_entry(segs((0, "A"), (9, "B")), at(0), "RUNNING") is None
+
+
+def test_durations():
+    s = segs((0, "A"), (60, "A"), (60.5, "B"), (120, "B"))
+    assert series.durations(s, at(0), at(120)) == {"A": 60.5, "B": 59.5}
+
+
+def test_unpublished_time_is_unknown_not_a_state():
+    s = segs((0, "RUNNING"), (60, "RUNNING"), (70, None), (100, "RUNNING"), (120, "RUNNING"))
+    assert series.durations(s, at(0), at(120)) == {"RUNNING": 90.0, "unknown": 30.0}
+
+
+def test_no_data_is_all_unknown():
+    assert series.durations([], at(0), at(60)) == {"unknown": 60.0}
+
+
+def test_stale_tail_is_unknown():
+    assert series.durations(segs((0, "A")), at(0), at(600)) == {"A": 300.0, "unknown": 300.0}
+
+
+def test_whole_second_times_suggest_downsampling():
+    assert series.maybe_downsampled(series.points(reply(*((i, i) for i in range(200)))))
+    assert not series.maybe_downsampled(series.points(reply(*((i + .25, i) for i in range(200)))))
+    assert not series.maybe_downsampled(series.points(reply((0, 1), (1, 2))))
+
+
+# Real reply for ATLAS.RCStateInfo.state.RunCtrl.RootController, 2025-10-20 07:45-09:00 CEST.
+# Held values reach beyond the window on both sides.
+REAL = [{"label": "RunCtrl.RootController", "isString": True, "datapoints": [
+    [1760917515946, "NONE"], [1760940554573, "NONE"], [1760940582061, "INITIAL"],
+    [1760940585070, "INITIAL"], [1760940807810, "CONFIGURED"], [1760940807824, "CONFIGURED"],
+    [1760940887486, "CONNECTED"], [1760940987493, "CONNECTED"], [1760940988511, "RUNNING"],
+    [1760983790298, "RUNNING"]]}]
+
+
+def test_real_archive_reply():
+    s = series.segments(series.points(REAL))
+    assert series.value_at(s, at(0)).value == "NONE"
+    entered = series.next_entry(s, at(0), "RUNNING")
+    assert (entered - T0).total_seconds() == 988.511              # 08:16:28.511 CEST
+    d = series.durations(s, at(0), at(3600))
+    assert d["RUNNING"] == pytest.approx(2611.489) and "unknown" not in d

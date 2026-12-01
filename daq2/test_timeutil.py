@@ -1,0 +1,92 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import timeutil
+from errors import PBeastError
+
+
+def code(fn, *a, **k):
+    with pytest.raises(PBeastError) as e:
+        fn(*a, **k)
+    return e.value.code
+
+
+@pytest.mark.parametrize("name", ["CERN", "cern", " Geneva ", "Europe/Zurich"])
+def test_cern_aliases(name):
+    assert timeutil.zone(name).key == "Europe/Zurich"
+
+
+@pytest.mark.parametrize("name", ["", "Mars/Base", "../etc/passwd"])
+def test_unknown_zone_is_rejected(name):
+    assert code(timeutil.zone, name) == "bad_timezone"
+
+
+def test_offset_time():
+    assert timeutil.parse("2025-10-20T08:00+02:00") == datetime(2025, 10, 20, 6, tzinfo=timezone.utc)
+
+
+def test_zulu_time():
+    assert timeutil.parse("2025-10-20T06:00Z") == datetime(2025, 10, 20, 6, tzinfo=timezone.utc)
+
+
+def test_garbage_time():
+    assert code(timeutil.parse, "yesterday") == "bad_time"
+
+
+def test_naive_time_needs_zone():
+    assert code(timeutil.parse, "2025-10-20T08:00") == "timezone_required"
+
+
+def test_pdf_example_time_is_summer_time():
+    # 20 Oct 2025 is still CEST (UTC+2)
+    assert timeutil.parse("2025-10-20T08:00", "CERN").hour == 6
+
+
+def test_winter_time():
+    assert timeutil.parse("2025-11-20T08:00", "CERN").hour == 7
+
+
+def test_repeated_hour_is_rejected():
+    assert code(timeutil.parse, "2025-10-26T02:30", "CERN") == "ambiguous_time"
+
+
+def test_skipped_hour_is_rejected():
+    with pytest.raises(PBeastError, match="does not exist"):
+        timeutil.parse("2025-03-30T02:30", "CERN")
+
+
+def test_explicit_offset_resolves_repeated_hour():
+    assert timeutil.parse("2025-10-26T02:30+01:00").hour == 1
+
+
+def test_describe_names_both_zones():
+    d = timeutil.describe(datetime(2025, 10, 20, 6, 16, 30, tzinfo=timezone.utc))
+    assert d == {"cern_local": "2025-10-20 08:16:30 CEST", "utc": "2025-10-20 06:16:30 UTC"}
+
+
+def test_describe_winter():
+    assert timeutil.describe(datetime(2025, 12, 1, tzinfo=timezone.utc))["cern_local"].endswith("CET")
+
+
+def test_request_seconds_and_reply_milliseconds():
+    t = datetime(2025, 10, 20, 6, tzinfo=timezone.utc)
+    assert timeutil.to_seconds(t) == 1760940000
+    assert timeutil.from_millis(1760940000250) == t + timedelta(milliseconds=250)
+
+
+T0 = datetime(2025, 10, 20, 6, tzinfo=timezone.utc)
+
+
+def test_window_limit_is_inclusive():
+    timeutil.check_window(T0, T0 + timedelta(hours=2))
+    assert code(timeutil.check_window, T0, T0 + timedelta(hours=2, seconds=1)) == "window_too_large"
+
+
+def test_reversed_or_empty_window():
+    assert code(timeutil.check_window, T0, T0) == "bad_window"
+
+
+def test_future_window():
+    s = timeutil.now() + timedelta(days=1)
+    assert code(timeutil.check_window, s, s + timedelta(minutes=5)) == "future_time"
