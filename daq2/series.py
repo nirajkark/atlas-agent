@@ -29,3 +29,20 @@ def points(reply: list) -> list[Point]:
                       key=lambda p: p.time)
     except (KeyError, TypeError, ValueError) as e:
         raise PBeastError("bad_response", f"unexpected data points: {e}") from e
+
+
+@dataclass(frozen=True)
+class Segment:
+    value: object
+    start: datetime        # first time this value was seen
+    end: datetime          # last time this value was seen
+
+
+def segments(pts: list[Point]) -> list[Segment]:
+    out: list[Segment] = []
+    for p in pts:
+        if out and out[-1].value == p.value:
+            out[-1] = Segment(p.value, out[-1].start, p.time)
+        else:
+            out.append(Segment(p.value, p.time, p.time))
+    return out

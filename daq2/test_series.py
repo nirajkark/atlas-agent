@@ -35,3 +35,16 @@ def test_malformed_points():
     with pytest.raises(PBeastError) as e:
         series.points([{"datapoints": [[1]]}])
     assert e.value.code == "bad_response"
+
+
+def segs(*pts):
+    return series.segments(series.points(reply(*pts)))
+
+
+def test_equal_values_merge():
+    s = segs((0, "A"), (10, "A"), (20, "B"))
+    assert [(x.value, x.start, x.end) for x in s] == [("A", at(0), at(10)), ("B", at(20), at(20))]
+
+
+def test_return_to_a_value_is_a_new_segment():
+    assert [x.value for x in segs((0, "A"), (1, "B"), (2, "A"))] == ["A", "B", "A"]
