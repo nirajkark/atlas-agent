@@ -78,7 +78,9 @@ def _needs_no_data(question: str, reply: str) -> bool:
     q, r = (re.sub("[\u2010-\u2015\u202f\u00a0]", lambda m: " " if m[0] in "\u202f\u00a0" else "-",
                    x.lower()) for x in (question, reply))
     has_zone = re.search(r"\b(utc|gmt|cern|cet|cest|geneva)\b|[+-]\d\d:\d\d", q)
-    if not has_zone and "?" in r and "zone" in r:
+    asks = "?" in r or re.search(r"\b(please|need to know|specify|clarify)\b", r)
+    claims = re.search(r"\b(was|were) (not )?(\*+)?(not )?running\b", r)
+    if not has_zone and asks and not claims and re.search(r"time ?zone|\bzone\b|\butc\b", r):
         return True
     if re.search(r"2.hours?.{0,20}limit|limit.{0,20}2.hours?|at most 2.hours?", r) and "?" in r:
         return True

@@ -102,3 +102,11 @@ def test_control_requests_get_a_fixed_reply():
 def test_model_hyphens_are_normalised():
     # gpt-oss writes "DAQ-1" with a non-breaking hyphen
     assert agent._needs_no_data("Is ATLAS running right now?", "See the IS (DAQ\u20111) system.")
+
+
+def test_zone_question_wordings():
+    q = "Was ATLAS running at 08:00 on 20 October 2025?"
+    for r in ("Please specify CERN time or UTC.", "Which timezone should I use?",
+              "I need to know the time zone."):
+        assert agent._needs_no_data(q, r), r
+    assert not agent._needs_no_data(q, "ATLAS was not running at 08:00 UTC, please note.")
