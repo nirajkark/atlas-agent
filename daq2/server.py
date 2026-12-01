@@ -87,6 +87,17 @@ def list_objects(partition: str, is_class: str, attribute: str, start: str, end:
             "to": timeutil.describe(b)}
 
 
+def _load(partition: str, cls: str, attr: str, obj: str, a, b):
+    """(segments, provenance) for one series in a window."""
+    sid = pbeast.series_id(partition, cls, attr, obj)
+    pts = series.points(pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b)))
+    return series.segments(pts), {
+        "series": sid, "points": len(pts), "source": f"{pbeast.base_url()}/tdaq/pbeast/readSeries",
+        "queried_from": timeutil.describe(a), "queried_to": timeutil.describe(b),
+        **({"warning": "the server may have downsampled this series; exact change times are "
+                       "approximate"} if series.maybe_downsampled(pts) else {})}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)

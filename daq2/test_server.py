@@ -65,3 +65,16 @@ def test_list_objects_refuses_a_day(server):
     r = call("list_objects", partition="A", is_class="C", attribute="a",
              start="2025-10-20T00:00Z", end="2025-10-21T00:00Z")
     assert r["reason"] == "window_too_large" and server.seen == []   # nothing was queried
+
+
+def body(*pts):
+    return [{"label": "o", "tags": {}, "datapoints": [[MS0 + int(s * 1000), v] for s, v in pts]}]
+
+
+def test_loader_records_provenance(server):
+    server(body=body((0.5, "RUNNING")))
+    t = datetime(2025, 10, 20, 6, tzinfo=timezone.utc)
+    segs, src = srv._load("ATLAS", "RCStateInfo", "state", "RunCtrl.RootController", t,
+                          t + timedelta(hours=1))
+    assert segs[0].value == "RUNNING" and src["points"] == 1
+    assert src["series"] == "ATLAS.RCStateInfo.state.RunCtrl.RootController"
