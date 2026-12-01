@@ -138,3 +138,21 @@ def test_whole_second_times_suggest_downsampling():
     assert series.maybe_downsampled(series.points(reply(*((i, i) for i in range(200)))))
     assert not series.maybe_downsampled(series.points(reply(*((i + .25, i) for i in range(200)))))
     assert not series.maybe_downsampled(series.points(reply((0, 1), (1, 2))))
+
+
+# Real reply for ATLAS.RCStateInfo.state.RunCtrl.RootController, 2025-10-20 07:45-09:00 CEST.
+# Held values reach beyond the window on both sides.
+REAL = [{"label": "RunCtrl.RootController", "isString": True, "datapoints": [
+    [1760917515946, "NONE"], [1760940554573, "NONE"], [1760940582061, "INITIAL"],
+    [1760940585070, "INITIAL"], [1760940807810, "CONFIGURED"], [1760940807824, "CONFIGURED"],
+    [1760940887486, "CONNECTED"], [1760940987493, "CONNECTED"], [1760940988511, "RUNNING"],
+    [1760983790298, "RUNNING"]]}]
+
+
+def test_real_archive_reply():
+    s = series.segments(series.points(REAL))
+    assert series.value_at(s, at(0)).value == "NONE"
+    entered = series.next_entry(s, at(0), "RUNNING")
+    assert (entered - T0).total_seconds() == 988.511              # 08:16:28.511 CEST
+    d = series.durations(s, at(0), at(3600))
+    assert d["RUNNING"] == pytest.approx(2611.489) and "unknown" not in d
