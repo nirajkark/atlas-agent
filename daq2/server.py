@@ -271,6 +271,32 @@ def get_counter_change(counter: str, partition: str, start: str, end: str,
             "reset_seen": reset, "change": None if reset else values[-1] - values[0], **src}
 
 
+@tool
+def get_rates_at(partition: str, time: str, timezone: str = "") -> dict:
+    """Trigger, event-building, HLT output and storage rates, and total dead time, at a time.
+
+    Values are the last ones archived at or before the time (see last_seen). dead_time is a
+    fraction: 0.018 means 1.8 %. A rate says nothing about the run state: use get_state_at.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
+    items = {}
+    for key, unit in catalog.RATES.items():
+        try:
+            segs, src = _load(partition, *catalog.SERIES[key], a, b)
+            at = series.value_at(segs, t)
+            items[key] = {"available": at.known, "value": at.value, "unit": unit,
+                          "basis": at.reason,
+                          "last_seen": timeutil.describe(at.seen) if at.seen else None,
+                          "series": src["series"]}
+        except PBeastError as e:
+            items[key] = e.as_dict()
+    return {"partition": partition, "time": timeutil.describe(t),
+            "available": any(i["available"] for i in items.values()), **items}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)

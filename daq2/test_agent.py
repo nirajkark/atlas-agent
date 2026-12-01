@@ -13,7 +13,7 @@ def test_bridge_calls_the_server_tools():
             tools = {t.name: t for t in await agent.mcp_tools(c, False)}
             return len(tools), await tools["list_known_series"].ainvoke({"name_contains": "lumi"})
     n, out = asyncio.run(go())
-    assert n == 13 and "lumiblock" in json.loads(out)["series"]
+    assert n == 14 and "lumiblock" in json.loads(out)["series"]
 
 
 def test_environment_reaches_the_server(monkeypatch):

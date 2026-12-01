@@ -253,7 +253,7 @@ def test_tool_names():
     assert {t.name for t in tools()} == {
         "pbeast_health", "list_partitions", "list_classes", "list_attributes", "list_objects",
         "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
-        "list_known_series", "get_series", "get_known_series", "get_counter_change"}
+        "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at"}
 
 
 def test_simulator_matches_the_documented_scenario(monkeypatch):
@@ -275,3 +275,21 @@ def test_conclusion_sentences(server):
                                "CONNECTED). It entered RUNNING at 2025-10-20 08:16:30 CEST.")
     server(body=[])
     assert call("get_state_at", **PDF)["conclusion"].startswith("It is unknown whether")
+
+
+def test_rates_have_units(server):
+    server(body=body((-3.5, 49939)))
+    r = call("get_rates_at", **PDF)
+    assert r["l1_rate"]["value"] == 49939 and r["l1_rate"]["unit"] == "Hz"
+    assert r["dead_time"]["unit"].startswith("fraction")
+
+
+def test_missing_rate_is_not_zero(server):
+    server(body=[])
+    r = call("get_rates_at", **PDF)
+    assert r["available"] is False and r["l1_rate"]["value"] is None
+
+
+def test_old_rate_is_not_reported_as_current(server):
+    server(body=body((-400, 50000)))
+    assert call("get_rates_at", **PDF)["l1_rate"]["available"] is False
