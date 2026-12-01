@@ -58,3 +58,7 @@ def test_null_separates_equal_values():
 
 def test_false_and_zero_are_values_not_gaps():
     assert [x.value for x in segs((0, 0), (1, None), (2, False))] == [0, None, False]
+
+
+def test_true_is_not_one():
+    assert [x.value for x in segs((0, 1), (1, True))] == [1, True]

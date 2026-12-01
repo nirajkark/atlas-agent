@@ -38,10 +38,14 @@ class Segment:
     end: datetime          # last time this value was seen
 
 
+def _same(a, b) -> bool:
+    return type(a) is type(b) and a == b       # in Python 1 == True and 0 == False
+
+
 def segments(pts: list[Point]) -> list[Segment]:
     out: list[Segment] = []
     for p in pts:
-        if out and out[-1].value == p.value:
+        if out and _same(out[-1].value, p.value):
             out[-1] = Segment(p.value, out[-1].start, p.time)
         else:
             out.append(Segment(p.value, p.time, p.time))
