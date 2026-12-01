@@ -4,7 +4,9 @@ Endpoints and parameters were taken from the server source (atlas-tdaq-software/
 bin/server_web.cpp). Any failure raises PBeastError; nothing is defaulted.
 """
 
+import html
 import os
+import re
 
 import httpx
 
@@ -24,6 +26,12 @@ def _client() -> httpx.Client:
     return httpx.Client(timeout=20.0)
 
 
+def _message(text: str) -> str:
+    """P-BEAST errors are HTML: <html>...<pre>\nmessage</pre>... (report_http_error)."""
+    m = re.search(r"<pre>(.*?)</pre>", text, re.S)
+    return html.unescape(m.group(1) if m else text).strip()[:300]
+
+
 def get_json(method: str, params: dict | None = None):
     url = f"{base_url()}/tdaq/pbeast/{method}"
     try:
@@ -35,5 +43,5 @@ def get_json(method: str, params: dict | None = None):
     except httpx.HTTPError as e:
         raise PBeastError("unreachable", f"cannot reach P-BEAST: {e}", url) from e
     if r.status_code != 200:
-        raise PBeastError(_STATUS.get(r.status_code, f"http_{r.status_code}"), r.text[:200], url)
+        raise PBeastError(_STATUS.get(r.status_code, f"http_{r.status_code}"), _message(r.text), url)
     return r.json()

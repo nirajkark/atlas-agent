@@ -40,3 +40,13 @@ def test_timeout(server):
 def test_status_codes(server, status, expected):
     server(status=status, text="x")
     assert code(pbeast.get_json, "readSeries") == expected
+
+
+HTML_ERROR = ("<html><title>P-BEAST BadRequest</title>\n<body> Bad User Request: <p><pre>\n"
+              "missing &quot;class&quot; parameter</pre></p></body></html>")
+
+
+def test_html_error_message(server):
+    server(status=400, text=HTML_ERROR)
+    with pytest.raises(PBeastError, match='missing "class" parameter'):
+        pbeast.get_json("readSeries")
