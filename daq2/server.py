@@ -121,7 +121,17 @@ def get_state_at(partition: str, time: str, timezone: str = "",
     segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
     at = series.value_at(segs, t)
     nxt = series.next_entry(segs, t, "RUNNING")
-    return {"partition": partition, "available": at.known, "time": timeutil.describe(t),
+    when = timeutil.describe(t)["cern_local"]
+    if not at.known:
+        text = f"It is unknown whether {partition} was running at {when}: {at.reason}."
+    elif at.value == "RUNNING":
+        text = f"{partition} was running at {when}."
+    else:
+        text = f"{partition} was not running at {when} (state {at.value})."
+    if nxt:
+        text += f" It entered RUNNING at {timeutil.describe(nxt)['cern_local']}."
+    return {"conclusion": text,
+            "partition": partition, "available": at.known, "time": timeutil.describe(t),
             "state": at.value, "running": at.value == "RUNNING" if at.known else None,
             "basis": at.reason,
             "last_seen": timeutil.describe(at.seen) if at.seen else None,

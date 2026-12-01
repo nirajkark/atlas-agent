@@ -265,3 +265,13 @@ def test_simulator_matches_the_documented_scenario(monkeypatch):
     assert r["next_running"]["cern_local"] == "2025-10-20 08:16:30 CEST"
     assert call("get_state_at", partition="SIM_ATLAS", time="2025-10-20T08:55",
                 timezone="CERN")["running"] is None       # unpublished: unknown
+
+
+def test_conclusion_sentences(server):
+    server(body=body((-600, "CONNECTED"), (980, "CONNECTED"), (990, "RUNNING")))
+    r = call("get_state_at", **PDF)
+    assert list(r)[0] == "conclusion"
+    assert r["conclusion"] == ("ATLAS was not running at 2025-10-20 08:00:00 CEST (state "
+                               "CONNECTED). It entered RUNNING at 2025-10-20 08:16:30 CEST.")
+    server(body=[])
+    assert call("get_state_at", **PDF)["conclusion"].startswith("It is unknown whether")
