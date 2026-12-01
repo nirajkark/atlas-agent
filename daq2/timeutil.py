@@ -60,3 +60,18 @@ def to_seconds(t: datetime) -> int:
 
 def from_millis(ms: int) -> datetime:
     return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=ms)
+
+
+MAX_WINDOW = timedelta(hours=2)   # project rule: no massive queries
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def check_window(start: datetime, end: datetime) -> None:
+    if end <= start:
+        raise PBeastError("bad_window", "the end of the window must be after its start")
+    if end - start > MAX_WINDOW:
+        raise PBeastError("window_too_large", f"window of {end - start} exceeds the limit of "
+                          f"{MAX_WINDOW}; ask for a shorter period")

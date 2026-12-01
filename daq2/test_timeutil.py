@@ -73,3 +73,15 @@ def test_request_seconds_and_reply_milliseconds():
     t = datetime(2025, 10, 20, 6, tzinfo=timezone.utc)
     assert timeutil.to_seconds(t) == 1760940000
     assert timeutil.from_millis(1760940000250) == t + timedelta(milliseconds=250)
+
+
+T0 = datetime(2025, 10, 20, 6, tzinfo=timezone.utc)
+
+
+def test_window_limit_is_inclusive():
+    timeutil.check_window(T0, T0 + timedelta(hours=2))
+    assert code(timeutil.check_window, T0, T0 + timedelta(hours=2, seconds=1)) == "window_too_large"
+
+
+def test_reversed_or_empty_window():
+    assert code(timeutil.check_window, T0, T0) == "bad_window"
