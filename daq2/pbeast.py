@@ -23,6 +23,12 @@ def _client() -> httpx.Client:
 
 def get_json(method: str, params: dict | None = None):
     url = f"{base_url()}/tdaq/pbeast/{method}"
-    with _client() as c:
-        r = c.get(url, params=params or {})
+    try:
+        with _client() as c:
+            r = c.get(url, params=params or {})
+    except httpx.TimeoutException as e:
+        raise PBeastError("timeout", "P-BEAST did not answer in time; check the VPN or ask for "
+                          "a shorter period", url) from e
+    except httpx.HTTPError as e:
+        raise PBeastError("unreachable", f"cannot reach P-BEAST: {e}", url) from e
     return r.json()

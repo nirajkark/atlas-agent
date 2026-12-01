@@ -22,3 +22,13 @@ def test_base_url_from_environment(server, monkeypatch):
     server(body={})
     pbeast.get_json("about")
     assert str(server.seen[0].url) == "http://localhost:9999/tdaq/pbeast/about"
+
+
+def test_unreachable(server):
+    server(exc=httpx.ConnectError("refused"))
+    assert code(pbeast.get_json, "health") == "unreachable"
+
+
+def test_timeout(server):
+    server(exc=httpx.ConnectTimeout("slow"))
+    assert code(pbeast.get_json, "health") == "timeout"
