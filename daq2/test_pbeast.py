@@ -85,7 +85,7 @@ def test_health(server):
 def test_names_ask_for_more_than_the_default(server):
     server(body={"list": ["ATLAS", "initial"]})
     assert pbeast.partitions() == ["ATLAS", "initial"]
-    assert server.seen[0].url.params["maxDataPoints"] == "500"
+    assert server.seen[0].url.params["maxDataPoints"] == "5000"
 
 
 def test_object_names_are_limited_to_the_window(server):

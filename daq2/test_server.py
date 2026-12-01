@@ -48,7 +48,7 @@ def test_list_partitions_filter(server):
 
 
 def test_truncated_listing_is_flagged(server):
-    server(body={"list": [f"C{i}" for i in range(500)]})
+    server(body={"list": [f"C{i}" for i in range(5000)]})
     r = call("list_classes", partition="ATLAS")
     assert len(r["names"]) == 100 and r["truncated"] is True
 

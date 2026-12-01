@@ -73,7 +73,7 @@ def health() -> dict:
     return get_json("health")
 
 
-MAX_NAMES = 500   # the server default is 64 and it truncates silently
+MAX_NAMES = 5000   # the server default is 64 and it truncates silently
 
 
 def _names(method: str, **params) -> list[str]:
