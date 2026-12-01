@@ -91,3 +91,17 @@ def test_recent_value_still_counts():
 def test_stale_value_is_unknown():
     a = series.value_at(segs((0, "RUNNING")), at(301))
     assert a.known is False and a.value is None and a.seen == at(0)
+
+
+def test_changes():
+    s = segs((0, "CONNECTED"), (990, "RUNNING"))
+    assert series.changes(s, at(0), at(2000)) == [(at(990), "CONNECTED", "RUNNING")]
+
+
+def test_changes_outside_the_window_are_left_out():
+    assert series.changes(segs((0, "A"), (10, "B")), at(11), at(20)) == []
+
+
+def test_first_value_is_not_a_change():
+    # what came before the first point is unknown, so it is not reported as a transition
+    assert series.changes(segs((0, "RUNNING"), (5, "RUNNING")), at(0), at(10)) == []

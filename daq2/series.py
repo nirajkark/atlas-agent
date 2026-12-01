@@ -74,3 +74,9 @@ def value_at(segs: list[Segment], t: datetime) -> At:
     if t - s.end > MAX_STALENESS:
         return At(False, None, f"the last archived value is {t - s.end} old", s.end)
     return At(True, s.value, "archived value", min(s.end, t))
+
+
+def changes(segs: list[Segment], start: datetime, end: datetime) -> list[tuple]:
+    """(time, old value, new value) for every change with start <= time <= end."""
+    return [(b.start, a.value, b.value) for a, b in zip(segs, segs[1:])
+            if start <= b.start <= end]
