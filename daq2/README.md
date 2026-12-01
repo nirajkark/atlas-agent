@@ -68,7 +68,5 @@ Demo without network: `uv run python sim_pbeast.py`, then
 
 ## Open points
 
-- For an unknown partition the model said "does not exist in the archive"; the tool only said
-  that no value is archived.
 - The Grafana "Basic dashboard" has not been compared with the catalogue yet.
 - Run type and recording are unknown when set more than 2 h before the requested time.
