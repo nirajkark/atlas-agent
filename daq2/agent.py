@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import pathlib
+import re
 
 import openai
 from fastmcp import Client
@@ -63,6 +64,16 @@ def server_transport() -> PythonStdioTransport:
 MAX_RETRIES = 2
 
 
+def _needs_no_data(question: str, reply: str) -> bool:
+    """Replies that make no claim about the archive: asking for a missing zone, or saying
+    that the present is not in the archive."""
+    q, r = question.lower(), reply.lower()
+    has_zone = re.search(r"\b(utc|gmt|cern|cet|cest|geneva)\b|[+-]\d\d:\d\d", q)
+    if not has_zone and "?" in r and "zone" in r:
+        return True
+    return bool(re.search(r"\b(now|currently|current|today)\b", q)) and "daq-1" in r
+
+
 async def answer(agent, question: str) -> str:
     """Run the agent; never return silently and never pass off an unqueried answer as fact."""
     messages = [{"role": "user", "content": question}]
@@ -79,8 +90,8 @@ async def answer(agent, question: str) -> str:
             return last.content
         if last.content and not bad:
             unverified, problem = last.content, "answered without calling any tool"
-            if "?" in last.content and "zone" in last.content.lower():
-                return last.content            # asking which time zone is meant needs no data
+            if _needs_no_data(question, last.content):
+                return last.content
         else:
             problem = f"malformed tool call {bad[0].get('name')!r}" if bad else "empty reply"
         messages = out["messages"][:-1] + [{"role": "user", "content":

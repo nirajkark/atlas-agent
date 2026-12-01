@@ -74,3 +74,13 @@ def test_gateway_down_is_explained():
         async def ainvoke(self, state):
             raise openai.APIConnectionError(request=httpx.Request("POST", "http://x"))
     assert "cannot reach the LLM gateway" in asyncio.run(agent.answer(Down(), "q"))
+
+
+def test_zone_question_is_not_accepted_when_the_zone_was_given():
+    r = agent._needs_no_data("Was it running at 08:00 CERN time?", "Which time zone?")
+    assert r is False
+
+
+def test_present_is_referred_to_is():
+    assert agent._needs_no_data("Is X running right now?", "Archive only; ask the DAQ-1 assistant.")
+    assert not agent._needs_no_data("Is X running right now?", "Yes, X is running.")
