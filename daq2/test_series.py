@@ -82,3 +82,12 @@ def test_nothing_before_is_unknown():
 def test_unknown_after_end_of_validity():
     a = series.value_at(segs((0, "RUNNING"), (10, "RUNNING"), (20, None)), at(30))
     assert a.known is False and "not published" in a.reason
+
+
+def test_recent_value_still_counts():
+    assert series.value_at(segs((0, "A")), at(299)).known
+
+
+def test_stale_value_is_unknown():
+    a = series.value_at(segs((0, "RUNNING")), at(301))
+    assert a.known is False and a.value is None and a.seen == at(0)

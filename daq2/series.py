@@ -11,6 +11,10 @@ from datetime import datetime, timedelta
 import timeutil
 from errors import PBeastError
 
+# A value counts as still in force this long after its last publication. The root controller
+# was seen republishing about every 10 s, so minutes of silence mean "unknown".
+MAX_STALENESS = timedelta(minutes=5)
+
 
 @dataclass(frozen=True)
 class Point:
@@ -67,4 +71,6 @@ def value_at(segs: list[Segment], t: datetime) -> At:
     s = before[-1]
     if s.value is None:
         return At(False, None, "the object was not published at this time", s.start)
+    if t - s.end > MAX_STALENESS:
+        return At(False, None, f"the last archived value is {t - s.end} old", s.end)
     return At(True, s.value, "archived value", min(s.end, t))
