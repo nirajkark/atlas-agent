@@ -186,8 +186,19 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
     """
     a, b = _window(start, end, timezone)
     segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    total = series.durations(segs, a, b)
+    silent = 0.0
+    for i, s in enumerate(segs):
+        lo, hi = max(s.start, a), min(segs[i + 1].start if i + 1 < len(segs) else s.end, b)
+        if s.value == "RUNNING" and hi > lo:
+            ups = [timeutil.from_millis(m) for m in pbeast.read_updates(
+                src["series"], timeutil.to_seconds(lo), timeutil.to_seconds(hi) + 1)]
+            silent += sum((y - x).total_seconds() for x, y in series.silent_gaps(ups, lo, hi))
+    if silent:
+        total["RUNNING"] -= silent
+        total["unknown"] = total.get("unknown", 0.0) + silent
     return {"partition": partition, "available": bool(segs),
-            "seconds_per_state": series.durations(segs, a, b), **src}
+            "seconds_per_state": total, **src}
 
 
 # Run type and recording are published once per run, so an older update may still be in force.

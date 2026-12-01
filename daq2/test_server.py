@@ -167,7 +167,16 @@ def test_no_transitions_differs_from_no_data(server):
     assert call("get_state_transitions", **WIN)["reason"] == "no_data"
 
 
-def test_state_durations(server):
+def test_silent_running_time_is_unknown(server, monkeypatch):
+    ups = [MS0 + s * 1000 for s in (*range(0, 1000, 20), *range(2000, 3600, 20))]
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: ups)
+    server(body=body((0, "RUNNING"), (3600, "RUNNING")))
+    assert call("get_state_durations", **WIN)["seconds_per_state"] == \
+        {"RUNNING": 2580.0, "unknown": 1020.0}
+
+
+def test_state_durations(server, monkeypatch):
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: [MS0 + s * 1000 for s in range(0, 3600, 20)])
     server(body=body((0, "RUNNING"), (3000, "RUNNING"), (3000.5, "CONNECTED"), (3600, "CONNECTED")))
     assert call("get_state_durations", **WIN)["seconds_per_state"] == \
         {"RUNNING": 3000.5, "CONNECTED": 599.5}
