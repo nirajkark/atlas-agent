@@ -235,3 +235,16 @@ def test_counter_without_data_is_not_zero(server):
     server(body=[])
     r = call("get_counter_change", counter="recorded_events", **WIN)
     assert r["reason"] == "no_data" and "change" not in r
+
+
+def test_every_tool_has_parameters():
+    """The gateway garbled calls to zero-argument tools in DAQ-1."""
+    for t in tools():
+        assert t.input_schema["properties"], t.name
+
+
+def test_tool_names():
+    assert {t.name for t in tools()} == {
+        "pbeast_health", "list_partitions", "list_classes", "list_attributes", "list_objects",
+        "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
+        "list_known_series", "get_series", "get_known_series", "get_counter_change"}
