@@ -44,6 +44,8 @@ def parse(text: str, tz: str | None = None) -> datetime:
     except ValueError:
         raise PBeastError("bad_time", f"cannot read time {text!r}; use ISO format, "
                           "e.g. '2025-10-20T08:00'") from None
+    if not 2000 <= t.year <= 2100:
+        raise PBeastError("bad_time", f"year {t.year} cannot be in the archive")
     if t.tzinfo is None:
         if not tz:
             raise PBeastError("timezone_required", f"time {text!r} has no time zone; pass "

@@ -123,3 +123,8 @@ def test_conflicting_zone():
 def test_matching_offset_and_zone():
     assert timeutil.parse("2025-10-20T08:00+02:00", "CERN").hour == 6
     assert timeutil.parse("2025-10-20T06:00Z", "UTC").hour == 6
+
+
+@pytest.mark.parametrize("text", ["0001-01-01T00:00Z", "1995-01-01T00:00Z", "9999-12-31T23:59Z"])
+def test_impossible_years(text):
+    assert code(timeutil.parse, text) == "bad_time"
