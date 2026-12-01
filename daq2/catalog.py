@@ -10,6 +10,7 @@ SERIES = {
     "run_number": ("LumiBlock", "RunNumber", "RunParams.LumiBlock"),
     "run_type": ("RunParams", "run_type", "RunParams.RunParams"),
     "recording_enabled": ("RunParams", "recording_enabled", "RunParams.RunParams"),
+    "ready4physics": ("Ready4PhysicsInfo", "ready4physics", "RunParams.Ready4Physics"),
     "lumiblock": ("LumiBlock", "LumiBlockNumber", "RunParams.LumiBlock"),
     "l1_triggers": ("HLTSV", "LVL1Events", "DF.HLTSV.Events"),
     "accepted_events": ("DCM", "OutputDeliveredEvents", "DF.TopMIG-IS:HLT.info"),
