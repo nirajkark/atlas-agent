@@ -37,6 +37,8 @@ def _localise(t: datetime, z: ZoneInfo, text: str) -> datetime:
 
 def parse(text: str, tz: str | None = None) -> datetime:
     """Parse an ISO time to an aware UTC datetime."""
+    if ":" not in text:
+        raise PBeastError("bad_time", f"{text!r} has no time of day; give e.g. '2025-10-20T08:00'")
     try:
         t = datetime.fromisoformat(text.strip())
     except ValueError:

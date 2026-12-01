@@ -110,3 +110,7 @@ def test_right_abbreviations():
 def test_abbreviation_resolves_the_repeated_hour():
     assert timeutil.parse("2025-10-26T02:30", "CEST").hour == 0
     assert timeutil.parse("2025-10-26T02:30", "CET").hour == 1
+
+
+def test_date_only_is_not_midnight():
+    assert code(timeutil.parse, "2025-10-20", "CERN") == "bad_time"
