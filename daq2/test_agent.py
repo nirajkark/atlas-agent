@@ -22,3 +22,40 @@ def test_environment_reaches_the_server(monkeypatch):
     env = agent.server_transport().env
     assert env["PBEAST_URL"] == "http://localhost:1"
     assert "AIGW_API_KEY" not in env       # the server does not need the LLM key
+
+
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa: E402
+
+BAD = AIMessage(content="", invalid_tool_calls=[{"type": "invalid_tool_call", "id": "x",
+                "name": "x<|channel|>commentary", "args": "{", "error": "bad"}])
+
+
+class Fake:
+    def __init__(self, *replies):          # (message, tool used?)
+        self.replies = list(replies)
+
+    async def ainvoke(self, state):
+        msg, used = self.replies.pop(0)
+        mid = [ToolMessage(content="{}", tool_call_id="t")] if used else []
+        return {"messages": [HumanMessage("q"), *mid, msg]}
+
+
+def ask(*replies):
+    return asyncio.run(agent.answer(Fake(*replies), "q"))
+
+
+def test_retry_after_bad_call():
+    assert ask((BAD, False), (AIMessage("ok"), True)) == "ok"
+
+
+def test_unqueried_answer_is_flagged():
+    assert ask(*[(AIMessage("It ran."), False)] * 3).startswith("[Unverified")
+
+
+def test_gives_up_explicitly():
+    assert ask(*[(BAD, False)] * 3).startswith("[No answer")
+
+
+def test_asking_for_the_zone_is_allowed_without_data():
+    q = "Which time zone do you mean, CERN local time or UTC?"
+    assert ask((AIMessage(q), False)) == q

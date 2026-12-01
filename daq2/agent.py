@@ -54,3 +54,31 @@ def server_transport() -> PythonStdioTransport:
     """MCP stdio does not forward the environment (DAQ-1 lesson), so pass what is needed."""
     env = {k: os.environ[k] for k in ("PBEAST_URL", "PBEAST_CA_BUNDLE") if k in os.environ}
     return PythonStdioTransport(HERE / "server.py", env=env)
+
+
+MAX_RETRIES = 2
+
+
+async def answer(agent, question: str) -> str:
+    """Run the agent; never return silently and never pass off an unqueried answer as fact."""
+    messages = [{"role": "user", "content": question}]
+    problem, unverified = "empty reply", None
+    for _ in range(1 + MAX_RETRIES):
+        out = await agent.ainvoke({"messages": messages})
+        last = out["messages"][-1]
+        bad = getattr(last, "invalid_tool_calls", None) or []
+        used = any(getattr(m, "type", None) == "tool" for m in out["messages"])
+        if last.content and not bad and used:
+            return last.content
+        if last.content and not bad:
+            unverified, problem = last.content, "answered without calling any tool"
+            if "?" in last.content and "zone" in last.content.lower():
+                return last.content            # asking which time zone is meant needs no data
+        else:
+            problem = f"malformed tool call {bad[0].get('name')!r}" if bad else "empty reply"
+        messages = out["messages"][:-1] + [{"role": "user", "content":
+            f"(System note: {problem}. Call the right tool with valid JSON arguments, then "
+            f"answer. Original question: {question})"}]
+    if unverified:
+        return f"[Unverified: no P-BEAST data was queried]\n{unverified}"
+    return f"[No answer: the model failed {1 + MAX_RETRIES} times ({problem}).]"
