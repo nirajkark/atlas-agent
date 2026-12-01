@@ -130,3 +130,11 @@ def test_pattern_must_be_requested_explicitly(server):
     server(body=[])
     pbeast.read_series("A.C.a.x.*", 1, 2, regexp=True)
     assert server.seen[0].url.params["isRegexp"] == "true"
+
+
+def test_updates_are_inside_the_window_and_in_milliseconds(server):
+    server(body=[{"datapoints": [[500, "A"], [1500, "A"], [1500, "A"], [1700, None],
+                                 [1760940000000000, "A"], [99000, "A"]]}])
+    assert pbeast.read_updates("A.C.a.o", 1, 5) == [1500]
+    server(body=[{"datapoints": [[1760940000000000, "A"]]}])
+    assert pbeast.read_updates("A.C.a.o", 1760940000, 1760940001) == [1760940000000]

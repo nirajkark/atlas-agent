@@ -136,3 +136,16 @@ def read_series(sid: str, start: int, end: int, prev_seconds: int = 60,
     if not isinstance(r, list):
         raise PBeastError("bad_response", "readSeries: expected a list of series")
     return r
+
+
+def read_updates(sid: str, start: int, end: int) -> list[int]:
+    """Milliseconds at which the object was published inside the window."""
+    r = get_json("readSeries", {
+        "id": sid, "plotType": "line", "from": start, "to": end, "prevInterval": 0,
+        "nextInterval": 0, "isRegexp": "false", "readRawData": "true", "useFQN": "false",
+        "showAllUpdates": "true", "maxDataPoints": 4 * MAX_POINTS})
+    if not isinstance(r, list):
+        raise PBeastError("bad_response", "readSeries: expected a list of series")
+    # In one code path the server forgets to convert microseconds (server_web.cpp).
+    ms = {t // 1000 if t > 10 ** 14 else t for s in r for t, v in s["datapoints"] if v is not None}
+    return sorted(t for t in ms if start * 1000 <= t <= end * 1000)
