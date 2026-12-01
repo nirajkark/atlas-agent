@@ -176,6 +176,8 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
 # The search stays within the query limit: for a longer run they are reported as unknown
 # rather than fetched with a massive query.
 RUN_STALENESS = timeutil.MAX_WINDOW
+# States before a run. The *STOPPED states are a run being stopped, so they are not listed.
+NO_RUN = ("NONE", "INITIAL", "CONFIGURED", "CONNECTED")
 RUN_PREV = int(RUN_STALENESS.total_seconds())
 
 
@@ -183,14 +185,32 @@ RUN_PREV = int(RUN_STALENESS.total_seconds())
 def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
     """Run number, run type, recording flag and lumiblock archived at a time.
 
-    Run parameters persist after a run ends, so they may describe the previous run; use
-    get_state_at to know whether a run was active. Each value has its own availability.
+    The run-control state is checked first: values left over from an earlier run are not
+    reported. `run_active` is null if the state is unknown; the values may then belong to an
+    earlier run. Each value has its own availability.
     """
     t = timeutil.parse(time, timezone)
     a, b = t - LOOK_BACK, t + timedelta(seconds=1)
     timeutil.check_window(a, b)
     if t > timeutil.now():
         raise PBeastError("future_time", "the requested time is in the future")
+    try:
+        segs, _ = _load(partition, *catalog.SERIES["rc_state"], a, b)
+        st = series.value_at(segs, t)
+        state = st.value if st.known else None
+    except PBeastError as e:
+        if e.code != "not_found":
+            raise
+        state = None
+    when = timeutil.describe(t)["cern_local"]
+    if state in NO_RUN:
+        return {"conclusion": f"No run was active in {partition} at {when} (state {state}).",
+                "partition": partition, "time": timeutil.describe(t), "available": False,
+                "run_active": False, "state": state, "reason": "no_active_run"}
+    active = None if state is None else True
+    text = (f"It is unknown whether a run was active in {partition} at {when}; the values may "
+            "belong to an earlier run." if active is None else
+            f"A run was active in {partition} at {when} (state {state}).")
     items = {}
     for key in ("run_number", "run_type", "recording_enabled", "lumiblock"):
         try:
@@ -201,7 +221,8 @@ def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
                           "series": src["series"]}
         except PBeastError as e:
             items[key] = e.as_dict()
-    return {"partition": partition, "time": timeutil.describe(t),
+    return {"conclusion": text, "partition": partition, "time": timeutil.describe(t),
+            "run_active": active, "state": state,
             "available": any(i["available"] for i in items.values()), **items}
 
 

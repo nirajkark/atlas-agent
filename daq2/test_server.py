@@ -330,3 +330,31 @@ def test_no_streams(server):
 def test_negative_look_ahead(server):
     server(body=[])
     assert call("get_state_at", **PDF, look_ahead_minutes=-10)["reason"] == "bad_window"
+
+
+def by_series(monkeypatch, state, value):
+    """Different replies for the state series and for everything else."""
+    def read(sid, *a, **k):
+        return body((-60.5, state if "RCStateInfo" in sid else value))
+    monkeypatch.setattr(pbeast, "read_series", read)
+
+
+def test_left_over_run_values_are_not_reported(monkeypatch):
+    # Seen live: "in a Physics run" at 08:00 although the state was NONE
+    by_series(monkeypatch, "NONE", "Physics")
+    r = call("get_run_at", **PDF)
+    assert r["run_active"] is False and r["reason"] == "no_active_run"
+    assert "run_type" not in r and r["conclusion"].startswith("No run was active")
+
+
+@pytest.mark.parametrize("state", ["RUNNING", "HLTSTOPPED"])
+def test_run_values_during_a_run(monkeypatch, state):
+    by_series(monkeypatch, state, 5)
+    r = call("get_run_at", **PDF)
+    assert r["run_active"] is True and r["run_number"]["value"] == 5
+
+
+def test_unknown_state_is_said_with_the_run_values(monkeypatch):
+    by_series(monkeypatch, None, 5)
+    r = call("get_run_at", **PDF)
+    assert r["run_active"] is None and "unknown whether a run" in r["conclusion"]
