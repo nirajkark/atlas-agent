@@ -114,3 +114,21 @@ def test_pdf_example_entry_time():
 
 def test_no_entry():
     assert series.next_entry(segs((0, "A"), (9, "B")), at(0), "RUNNING") is None
+
+
+def test_durations():
+    s = segs((0, "A"), (60, "A"), (60.5, "B"), (120, "B"))
+    assert series.durations(s, at(0), at(120)) == {"A": 60.5, "B": 59.5}
+
+
+def test_unpublished_time_is_unknown_not_a_state():
+    s = segs((0, "RUNNING"), (60, "RUNNING"), (70, None), (100, "RUNNING"), (120, "RUNNING"))
+    assert series.durations(s, at(0), at(120)) == {"RUNNING": 90.0, "unknown": 30.0}
+
+
+def test_no_data_is_all_unknown():
+    assert series.durations([], at(0), at(60)) == {"unknown": 60.0}
+
+
+def test_stale_tail_is_unknown():
+    assert series.durations(segs((0, "A")), at(0), at(600)) == {"A": 300.0, "unknown": 300.0}

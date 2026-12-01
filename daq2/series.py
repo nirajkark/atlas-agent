@@ -88,3 +88,18 @@ def next_entry(segs: list[Segment], t: datetime, value) -> datetime | None:
         if when > t and _same(new, value):
             return when
     return None
+
+
+def durations(segs: list[Segment], start: datetime, end: datetime) -> dict:
+    """Seconds per value inside the window; time without a known value is 'unknown'."""
+    total: dict = {}
+    for i, s in enumerate(segs):
+        nxt = segs[i + 1].start if i + 1 < len(segs) else end
+        stop = min(nxt, end, nxt if s.value is None else s.end + MAX_STALENESS)
+        sec = (stop - max(s.start, start)).total_seconds()
+        if s.value is not None and sec > 0:
+            total[str(s.value)] = total.get(str(s.value), 0.0) + sec
+    unknown = (end - start).total_seconds() - sum(total.values())
+    if unknown > 0.001:
+        total["unknown"] = unknown
+    return total
