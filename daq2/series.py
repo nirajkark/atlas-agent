@@ -111,3 +111,21 @@ def maybe_downsampled(pts: list[Point]) -> bool:
     readRawData is requested, but the server still downsamples very long series.
     """
     return len(pts) >= 100 and all(p.time.microsecond == 0 for p in pts)
+
+
+def statistics(segs: list[Segment], start: datetime, end: datetime) -> dict | None:
+    """min, max and time-weighted mean inside the window; None without numeric values."""
+    total = weight = 0.0
+    seen = []
+    for i, s in enumerate(segs):
+        if isinstance(s.value, bool) or not isinstance(s.value, (int, float)):
+            continue
+        nxt = segs[i + 1].start if i + 1 < len(segs) else end
+        sec = (min(nxt, end, s.end + MAX_STALENESS) - max(s.start, start)).total_seconds()
+        if sec > 0:
+            seen.append(s.value)
+            total, weight = total + s.value * sec, weight + sec
+    if not seen:
+        return None
+    return {"min": min(seen), "max": max(seen), "mean": total / weight,
+            "known_seconds": weight, "unknown_seconds": (end - start).total_seconds() - weight}

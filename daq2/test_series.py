@@ -156,3 +156,21 @@ def test_real_archive_reply():
     assert (entered - T0).total_seconds() == 988.511              # 08:16:28.511 CEST
     d = series.durations(s, at(0), at(3600))
     assert d["RUNNING"] == pytest.approx(2611.489) and "unknown" not in d
+
+
+def test_statistics_are_weighted_by_time():
+    s = series.statistics(segs((0, 10), (90, 10), (90.5, 110), (100, 110)), at(0), at(100))
+    assert (s["min"], s["max"]) == (10, 110) and s["mean"] == pytest.approx(19.5)
+
+
+def test_statistics_do_not_count_gaps_as_zero():
+    s = series.statistics(segs((0, 50), (60, None), (90, 50), (100, 50)), at(0), at(100))
+    assert s["mean"] == 50 and s["unknown_seconds"] == 30
+
+
+def test_statistics_ignore_the_time_outside_the_window():
+    assert series.statistics(segs((-100, 1), (50, 3)), at(0), at(100))["mean"] == 2
+
+
+def test_no_numeric_values():
+    assert series.statistics(segs((0, "A"), (1, True)), at(0), at(10)) is None
