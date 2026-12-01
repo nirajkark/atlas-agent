@@ -358,3 +358,20 @@ def test_unknown_state_is_said_with_the_run_values(monkeypatch):
     by_series(monkeypatch, None, 5)
     r = call("get_run_at", **PDF)
     assert r["run_active"] is None and "unknown whether a run" in r["conclusion"]
+
+
+def test_query_never_extends_beyond_now(server, monkeypatch):
+    now = datetime(2025, 10, 20, 6, 10, tzinfo=timezone.utc)
+    monkeypatch.setattr(srv.timeutil, "now", lambda: now)
+    server(body=[])
+    call("get_state_at", **PDF)                       # 08:00 CEST, ten minutes ago
+    assert int(server.seen[0].url.params["to"]) == int(now.timestamp())
+
+
+def test_time_a_few_minutes_ahead_is_future(server, monkeypatch):
+    monkeypatch.setattr(srv.timeutil, "now",
+                        lambda: datetime(2025, 10, 20, 5, 55, tzinfo=timezone.utc))
+    server(body=[])
+    for tool in ("get_state_at", "get_run_at", "get_rates_at", "get_stream_rates_at"):
+        assert call(tool, **PDF)["reason"] == "future_time"
+    assert server.seen == []

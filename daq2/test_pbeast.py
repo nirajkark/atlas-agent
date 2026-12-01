@@ -117,6 +117,7 @@ def test_read_series_parameters(server):
     p = server.seen[0].url.params
     assert p["from"] == "100" and p["to"] == "200"
     assert p["isRegexp"] == "false" and p["readRawData"] == "true"
+    assert p["nextInterval"] == "0"
     assert p["plotType"] == "line"      # required by the server
 
 
