@@ -1,0 +1,24 @@
+import httpx
+import pytest
+
+import pbeast
+from errors import PBeastError
+
+
+def code(fn, *a, **k):
+    with pytest.raises(PBeastError) as e:
+        fn(*a, **k)
+    return e.value.code
+
+
+def test_url_has_the_extra_tdaq_pbeast_path(server):
+    server(body={})
+    pbeast.get_json("health")
+    assert server.seen[0].url.path == "/tbed/pbeast/api/tdaq/pbeast/health"
+
+
+def test_base_url_from_environment(server, monkeypatch):
+    monkeypatch.setenv("PBEAST_URL", "http://localhost:9999/")
+    server(body={})
+    pbeast.get_json("about")
+    assert str(server.seen[0].url) == "http://localhost:9999/tdaq/pbeast/about"
