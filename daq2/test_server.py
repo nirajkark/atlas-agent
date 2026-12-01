@@ -396,3 +396,8 @@ def test_run_values_search_two_hours_further_back(monkeypatch):
     monkeypatch.setattr(pbeast, "read_series", read)
     call("get_run_at", **PDF)
     assert prev["run_type"] == 7200 and prev["state"] == 60
+
+
+def test_transitions_say_that_the_cause_is_unknown(server):
+    server(body=body((-5.5, "RUNNING"), (60, "ROIBSTOPPED")))
+    assert call("get_state_transitions", **WIN)["cause"].startswith("not recorded")

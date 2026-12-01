@@ -156,6 +156,7 @@ def get_state_transitions(partition: str, start: str, end: str, timezone: str = 
             "transitions": [{"time": timeutil.describe(t), "from_state": o, "to_state": n}
                             for t, o, n in ch[:MAX_LISTED]],
             "truncated": len(ch) > MAX_LISTED,
+            "cause": "not recorded in the archive; a state change is not the reason for itself",
             **({} if segs else {"reason": "no_data", "detail": "no archived state in this window"}),
             **src}
 
