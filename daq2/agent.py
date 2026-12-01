@@ -48,3 +48,9 @@ async def mcp_tools(client: Client, verbose: bool) -> list[StructuredTool]:
         out.append(StructuredTool.from_function(coroutine=call, name=t.name,
                    description=t.description or "", args_schema=t.input_schema))
     return out
+
+
+def server_transport() -> PythonStdioTransport:
+    """MCP stdio does not forward the environment (DAQ-1 lesson), so pass what is needed."""
+    env = {k: os.environ[k] for k in ("PBEAST_URL", "PBEAST_CA_BUNDLE") if k in os.environ}
+    return PythonStdioTransport(HERE / "server.py", env=env)
