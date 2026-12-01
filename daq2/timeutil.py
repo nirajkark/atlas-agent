@@ -50,3 +50,13 @@ def describe(t: datetime) -> dict:
     local, utc = t.astimezone(CERN), t.astimezone(timezone.utc)
     return {"cern_local": local.strftime("%Y-%m-%d %H:%M:%S ") + local.tzname(),
             "utc": utc.strftime("%Y-%m-%d %H:%M:%S UTC")}
+
+
+# P-BEAST units (bin/server_web.cpp, pbeast/series-data.h): request parameters `from`/`to`
+# are SECONDS since the epoch; data points in the reply are MILLISECONDS.
+def to_seconds(t: datetime) -> int:
+    return int(t.timestamp())
+
+
+def from_millis(ms: int) -> datetime:
+    return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=ms)

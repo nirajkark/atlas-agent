@@ -67,3 +67,9 @@ def test_describe_names_both_zones():
 
 def test_describe_winter():
     assert timeutil.describe(datetime(2025, 12, 1, tzinfo=timezone.utc))["cern_local"].endswith("CET")
+
+
+def test_request_seconds_and_reply_milliseconds():
+    t = datetime(2025, 10, 20, 6, tzinfo=timezone.utc)
+    assert timeutil.to_seconds(t) == 1760940000
+    assert timeutil.from_millis(1760940000250) == t + timedelta(milliseconds=250)
