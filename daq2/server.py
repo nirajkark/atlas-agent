@@ -98,6 +98,35 @@ def _load(partition: str, cls: str, attr: str, obj: str, a, b):
                        "approximate"} if series.maybe_downsampled(pts) else {})}
 
 
+LOOK_BACK = timedelta(minutes=15)
+
+
+@tool
+def get_state_at(partition: str, time: str, timezone: str = "",
+                 look_ahead_minutes: int = 60) -> dict:
+    """Was a partition running at (or around) a time? Archived run-control state then, and
+    when it next entered RUNNING.
+
+    `time` is ISO; give an offset or `timezone` ('CERN' or 'UTC'). `running` is true only for
+    state RUNNING, and null when the state is unknown: no archived data does NOT mean "not
+    running". `next_running` is null if RUNNING was not entered in the part searched.
+    """
+    t = timeutil.parse(time, timezone)
+    a, b = t - LOOK_BACK, t + timedelta(minutes=look_ahead_minutes)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    timeutil.check_window(a, b)
+    b = min(b, timeutil.now())
+    segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    at = series.value_at(segs, t)
+    nxt = series.next_entry(segs, t, "RUNNING")
+    return {"partition": partition, "available": at.known, "time": timeutil.describe(t),
+            "state": at.value, "running": at.value == "RUNNING" if at.known else None,
+            "basis": at.reason,
+            "last_seen": timeutil.describe(at.seen) if at.seen else None,
+            "next_running": timeutil.describe(nxt) if nxt else None, **src}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)

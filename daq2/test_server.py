@@ -78,3 +78,35 @@ def test_loader_records_provenance(server):
                           t + timedelta(hours=1))
     assert segs[0].value == "RUNNING" and src["points"] == 1
     assert src["series"] == "ATLAS.RCStateInfo.state.RunCtrl.RootController"
+
+
+PDF = dict(partition="ATLAS", time="2025-10-20T08:00", timezone="CERN")
+
+
+def test_reference_example(server):
+    """Not running at 08:00; entered RUNNING at 08:16:30 CERN local time (made-up data)."""
+    server(body=body((-600.2, "CONNECTED"), (980.1, "CONNECTED"), (990, "RUNNING"),
+                     (1500, "RUNNING")))
+    r = call("get_state_at", **PDF)
+    assert r["state"] == "CONNECTED" and r["running"] is False
+    assert r["time"]["cern_local"] == "2025-10-20 08:00:00 CEST"
+    assert r["next_running"]["cern_local"] == "2025-10-20 08:16:30 CEST"
+
+
+def test_was_running(server):
+    server(body=body((-600, "RUNNING"), (600, "RUNNING")))
+    r = call("get_state_at", **PDF)
+    assert r["running"] is True and r["next_running"] is None
+
+
+def test_no_archived_data_is_unknown_not_stopped(server):
+    server(body=[])
+    r = call("get_state_at", **PDF)
+    assert r["available"] is False and r["running"] is None and r["state"] is None
+
+
+def test_time_without_zone_is_refused_before_any_query(server):
+    server(body=[])
+    assert call("get_state_at", partition="ATLAS", time="2025-10-20T08:00")["reason"] == \
+        "timezone_required"
+    assert server.seen == []
