@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 
+import openai
 from fastmcp import Client
 from fastmcp.client.transports import PythonStdioTransport
 from langchain.agents import create_agent
@@ -64,7 +65,10 @@ async def answer(agent, question: str) -> str:
     messages = [{"role": "user", "content": question}]
     problem, unverified = "empty reply", None
     for _ in range(1 + MAX_RETRIES):
-        out = await agent.ainvoke({"messages": messages})
+        try:
+            out = await agent.ainvoke({"messages": messages})
+        except openai.APIConnectionError:
+            return "[No answer: cannot reach the LLM gateway; check the VPN.]"
         last = out["messages"][-1]
         bad = getattr(last, "invalid_tool_calls", None) or []
         used = any(getattr(m, "type", None) == "tool" for m in out["messages"])
@@ -96,7 +100,8 @@ def load_key() -> str:
 
 
 def build(model: str, tools):
-    llm = ChatOpenAI(model=model, base_url=AIGW_URL, api_key=load_key(), temperature=0, timeout=120)
+    llm = ChatOpenAI(model=model, base_url=AIGW_URL, api_key=load_key(), temperature=0, timeout=60,
+                     max_retries=1)
     return create_agent(llm, tools, system_prompt=SYSTEM_PROMPT)
 
 

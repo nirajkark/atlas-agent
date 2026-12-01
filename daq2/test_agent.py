@@ -64,3 +64,13 @@ def test_asking_for_the_zone_is_allowed_without_data():
 def test_key_from_environment(monkeypatch):
     monkeypatch.setenv("AIGW_API_KEY", "k")
     assert agent.load_key() == "k"
+
+
+def test_gateway_down_is_explained():
+    import httpx
+    import openai
+
+    class Down:
+        async def ainvoke(self, state):
+            raise openai.APIConnectionError(request=httpx.Request("POST", "http://x"))
+    assert "cannot reach the LLM gateway" in asyncio.run(agent.answer(Down(), "q"))
