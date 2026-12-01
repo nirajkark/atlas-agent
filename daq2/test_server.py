@@ -217,3 +217,21 @@ def test_known_series_by_name(server):
 def test_unknown_series_name_lists_the_valid_ones():
     r = call("get_known_series", name="nope", **WIN)
     assert r["reason"] == "unknown_series" and "rc_state" in r["detail"]
+
+
+def test_counter_change(server):
+    server(body=body((0.5, 100), (60, 250)))
+    r = call("get_counter_change", counter="l1_triggers", **WIN)
+    assert r["change"] == 150 and r["reset_seen"] is False
+
+
+def test_counter_reset_gives_no_difference(server):
+    server(body=body((0.5, 900), (60, 5), (120, 50)))
+    r = call("get_counter_change", counter="l1_triggers", **WIN)
+    assert r["change"] is None and r["reset_seen"] is True
+
+
+def test_counter_without_data_is_not_zero(server):
+    server(body=[])
+    r = call("get_counter_change", counter="recorded_events", **WIN)
+    assert r["reason"] == "no_data" and "change" not in r

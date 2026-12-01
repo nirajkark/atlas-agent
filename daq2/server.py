@@ -234,6 +234,32 @@ def get_known_series(name: str, partition: str, start: str, end: str, timezone: 
     return _series_reply(partition, *catalog.SERIES[name], start, end, timezone)
 
 
+COUNTERS = ("l1_triggers", "accepted_events", "recorded_events")
+
+
+@tool
+def get_counter_change(counter: str, partition: str, start: str, end: str,
+                       timezone: str = "") -> dict:
+    """First and last archived value of an event counter in a window (at most 2 hours).
+
+    counter: l1_triggers, accepted_events or recorded_events. Counters restart with a run:
+    if the value dropped, `change` is null because the difference would be meaningless.
+    """
+    if counter not in COUNTERS:
+        raise PBeastError("unknown_counter", f"{counter!r} is not one of {list(COUNTERS)}")
+    a, b = _window(start, end, timezone)
+    segs, src = _load(partition, *catalog.SERIES[counter], a, b)
+    known = [s for s in segs if s.value is not None and s.end >= a]
+    if not known:
+        raise PBeastError("no_data", "no archived values in this window", src["source"])
+    values = [s.value for s in known]
+    reset = any(y < x for x, y in zip(values, values[1:]))
+    return {"partition": partition, "available": True, "counter": counter,
+            "first": {"value": values[0], "time": timeutil.describe(known[0].start)},
+            "last": {"value": values[-1], "time": timeutil.describe(known[-1].end)},
+            "reset_seen": reset, "change": None if reset else values[-1] - values[0], **src}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)
