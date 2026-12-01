@@ -184,10 +184,16 @@ def test_one_failing_value_does_not_hide_the_others(server, monkeypatch):
 
 
 def test_run_number_published_hours_ago_is_found(server):
-    server(body=body((-6 * 3600, 160902)))
+    server(body=body((-1.5 * 3600, 160902)))
     r = call("get_run_at", **PDF)
     assert r["run_number"]["value"] == 160902
-    assert server.seen[0].url.params["prevInterval"] == "86400"
+
+
+def test_search_for_earlier_values_respects_the_query_limit(server):
+    server(body=body((-6 * 3600, 160902)))
+    r = call("get_run_at", **PDF)
+    assert r["run_number"]["available"] is False
+    assert all(int(q.url.params["prevInterval"]) <= 7200 for q in server.seen)
 
 
 def test_known_series():

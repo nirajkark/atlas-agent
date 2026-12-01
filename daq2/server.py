@@ -160,9 +160,10 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
             "seconds_per_state": series.durations(segs, a, b), **src}
 
 
-# Run parameters are published once per run (seen live in DAQ-1), not every few seconds, so
-# the last update may be hours old and still be in force.
-RUN_STALENESS = timedelta(hours=24)
+# Run type and recording are published once per run, so an older update may still be in force.
+# The search stays within the query limit: for a longer run they are reported as unknown
+# rather than fetched with a massive query.
+RUN_STALENESS = timeutil.MAX_WINDOW
 RUN_PREV = int(RUN_STALENESS.total_seconds())
 
 
