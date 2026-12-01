@@ -375,3 +375,24 @@ def test_time_a_few_minutes_ahead_is_future(server, monkeypatch):
     for tool in ("get_state_at", "get_run_at", "get_rates_at", "get_stream_rates_at"):
         assert call(tool, **PDF)["reason"] == "future_time"
     assert server.seen == []
+
+
+def test_counter_ignores_values_that_ended_before_the_window(server):
+    server(body=body((-50, 1), (-40, 1), (0.5, 100), (60, 150)))
+    assert call("get_counter_change", counter="l1_triggers", **WIN)["change"] == 50
+
+
+def test_rates_search_two_minutes_back(server):
+    server(body=[])
+    call("get_rates_at", **PDF)
+    assert all(int(q.url.params["from"]) == MS0 // 1000 - 120 for q in server.seen)
+
+
+def test_run_values_search_two_hours_further_back(monkeypatch):
+    prev = {}
+    def read(sid, a, b, prev_seconds=60):
+        prev[sid.split(".")[2]] = prev_seconds
+        return body((-60.5, "RUNNING"))
+    monkeypatch.setattr(pbeast, "read_series", read)
+    call("get_run_at", **PDF)
+    assert prev["run_type"] == 7200 and prev["state"] == 60
