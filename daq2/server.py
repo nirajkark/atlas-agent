@@ -113,6 +113,8 @@ def get_state_at(partition: str, time: str, timezone: str = "",
     running". `next_running` is null if RUNNING was not entered in the part searched.
     """
     t = timeutil.parse(time, timezone)
+    if look_ahead_minutes < 0:
+        raise PBeastError("bad_window", "look_ahead_minutes must not be negative")
     a, b = t - LOOK_BACK, t + timedelta(minutes=look_ahead_minutes)
     if t > timeutil.now():
         raise PBeastError("future_time", "the requested time is in the future")

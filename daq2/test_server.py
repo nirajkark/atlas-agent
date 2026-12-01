@@ -325,3 +325,8 @@ def test_streams_are_sorted_and_total_is_separate(server):
 def test_no_streams(server):
     server(body=[])
     assert call("get_stream_rates_at", **PDF)["reason"] == "no_data"
+
+
+def test_negative_look_ahead(server):
+    server(body=[])
+    assert call("get_state_at", **PDF, look_ahead_minutes=-10)["reason"] == "bad_window"
