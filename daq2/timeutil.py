@@ -72,6 +72,9 @@ def now() -> datetime:
 def check_window(start: datetime, end: datetime) -> None:
     if end <= start:
         raise PBeastError("bad_window", "the end of the window must be after its start")
+    if start > now():
+        raise PBeastError("future_time", "the window starts in the future; the archive only "
+                          "holds past data")
     if end - start > MAX_WINDOW:
         raise PBeastError("window_too_large", f"window of {end - start} exceeds the limit of "
                           f"{MAX_WINDOW}; ask for a shorter period")

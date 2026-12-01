@@ -85,3 +85,8 @@ def test_window_limit_is_inclusive():
 
 def test_reversed_or_empty_window():
     assert code(timeutil.check_window, T0, T0) == "bad_window"
+
+
+def test_future_window():
+    s = timeutil.now() + timedelta(days=1)
+    assert code(timeutil.check_window, s, s + timedelta(minutes=5)) == "future_time"
