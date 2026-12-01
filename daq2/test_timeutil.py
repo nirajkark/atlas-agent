@@ -128,3 +128,8 @@ def test_matching_offset_and_zone():
 @pytest.mark.parametrize("text", ["0001-01-01T00:00Z", "1995-01-01T00:00Z", "9999-12-31T23:59Z"])
 def test_impossible_years(text):
     assert code(timeutil.parse, text) == "bad_time"
+
+
+def test_out_of_season_message_gives_the_conversion():
+    with pytest.raises(PBeastError, match="08:00 CET is 09:00 on CERN"):
+        timeutil.parse("2025-10-20T08:00", "CET")

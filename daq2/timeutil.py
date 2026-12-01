@@ -54,8 +54,11 @@ def parse(text: str, tz: str | None = None) -> datetime:
         if short in FIXED:
             t = t.replace(tzinfo=FIXED[short])
             if t.astimezone(CERN).utcoffset() != t.utcoffset():
-                raise PBeastError("ambiguous_time", f"{short} was not in use at CERN at {text!r}: "
-                                  "did you mean CERN local time? Use 'CERN' or a UTC offset")
+                clock = t.astimezone(CERN)
+                raise PBeastError("ambiguous_time", f"CERN clocks showed {clock.tzname()} that day. "
+                                  f"Taken literally, {t:%H:%M} {short} is {clock:%H:%M} on CERN "
+                                  f"clocks; or did you mean {t:%H:%M} CERN local time? Use "
+                                  "'CERN' or a UTC offset")
         else:
             t = _localise(t, zone(tz), text)
     elif tz:
