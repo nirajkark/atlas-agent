@@ -254,7 +254,7 @@ def test_tool_names():
         "pbeast_health", "list_partitions", "list_classes", "list_attributes", "list_objects",
         "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
         "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at",
-        "get_rate_statistics"}
+        "get_rate_statistics", "get_stream_rates_at"}
 
 
 def test_simulator_matches_the_documented_scenario(monkeypatch):
@@ -309,3 +309,19 @@ def test_rate_statistics_without_data(server):
 
 def test_unknown_rate(server):
     assert call("get_rate_statistics", rate="x", **WIN)["reason"] == "unknown_rate"
+
+
+def stream(name, rate):
+    s = body((-5.5, rate))[0]
+    return {**s, "tags": {"object": srv.STREAMS + name}}
+
+
+def test_streams_are_sorted_and_total_is_separate(server):
+    server(body=[stream("Global", 15), stream("debug_x", 1), stream("physics_Main", 14)])
+    r = call("get_stream_rates_at", **PDF)
+    assert r["total"] == 15 and list(r["streams"]) == ["physics_Main", "debug_x"]
+
+
+def test_no_streams(server):
+    server(body=[])
+    assert call("get_stream_rates_at", **PDF)["reason"] == "no_data"

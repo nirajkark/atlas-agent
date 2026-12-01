@@ -317,6 +317,36 @@ def get_rate_statistics(rate: str, partition: str, start: str, end: str,
             "unit": catalog.RATES[rate], **st, **src}
 
 
+STREAMS = "DF.TopMIG-IS:HLT.Counters."
+
+
+@tool
+def get_stream_rates_at(partition: str, time: str, timezone: str = "") -> dict:
+    """Storage event rate (Hz) of each data stream at a time, highest first.
+
+    'Global' is the total of all streams and is given separately. Only streams archived in the
+    two minutes before the time are listed.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
+    sid = pbeast.series_id(partition, "SFOngCounters", "WritingEventRate",
+                           STREAMS.replace(".", "[.]") + ".*")
+    rates = {}
+    for one in pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b), regexp=True):
+        name = one.get("tags", {}).get("object", "").removeprefix(STREAMS)
+        at = series.value_at(series.segments(series.points([one])), t)
+        if at.known:
+            rates[name] = at.value
+    if not rates:
+        raise PBeastError("no_data", "no stream rates archived at this time")
+    total = rates.pop("Global", None)
+    return {"partition": partition, "available": True, "time": timeutil.describe(t), "unit": "Hz",
+            "total": total, "streams": dict(sorted(rates.items(), key=lambda x: -x[1])),
+            "series": sid}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)
