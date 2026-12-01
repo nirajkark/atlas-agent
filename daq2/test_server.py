@@ -160,3 +160,23 @@ def test_durations_without_data(server):
     server(body=[])
     r = call("get_state_durations", **WIN)
     assert r["available"] is False and r["seconds_per_state"] == {"unknown": 3600.0}
+
+
+def test_run_at(server):
+    server(body=body((-10.5, 160902)))
+    r = call("get_run_at", **PDF)
+    assert r["run_number"] == {"available": True, "value": 160902, "basis": "archived value",
+                               "series": "ATLAS.RunParams.run_number.RunParams.RunParams"}
+
+
+def test_one_failing_value_does_not_hide_the_others(server, monkeypatch):
+    real = pbeast.read_series
+    def flaky(sid, *a, **k):
+        if "LumiBlock" in sid:
+            raise PBeastError("not_found", "no such class")
+        return real(sid, *a, **k)
+    monkeypatch.setattr(pbeast, "read_series", flaky)
+    server(body=body((-10.5, 7)))
+    r = call("get_run_at", **PDF)
+    assert r["available"] is True and r["run_type"]["available"] is True
+    assert r["lumiblock"]["reason"] == "not_found"

@@ -159,6 +159,31 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
             "seconds_per_state": series.durations(segs, a, b), **src}
 
 
+@tool
+def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
+    """Run number, run type, recording flag and lumiblock archived at a time.
+
+    Run parameters persist after a run ends, so they may describe the previous run; use
+    get_state_at to know whether a run was active. Each value has its own availability.
+    """
+    t = timeutil.parse(time, timezone)
+    a, b = t - LOOK_BACK, t + timedelta(seconds=1)
+    timeutil.check_window(a, b)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    items = {}
+    for key in ("run_number", "run_type", "recording_enabled", "lumiblock"):
+        try:
+            segs, src = _load(partition, *catalog.SERIES[key], a, b)
+            at = series.value_at(segs, t)
+            items[key] = {"available": at.known, "value": at.value, "basis": at.reason,
+                          "series": src["series"]}
+        except PBeastError as e:
+            items[key] = e.as_dict()
+    return {"partition": partition, "time": timeutil.describe(t),
+            "available": any(i["available"] for i in items.values()), **items}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)
