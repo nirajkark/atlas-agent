@@ -18,6 +18,18 @@ def zone(name: str) -> ZoneInfo:
                           "'UTC' or an IANA name like 'Europe/Zurich'") from None
 
 
+def _localise(t: datetime, z: ZoneInfo, text: str) -> datetime:
+    """Attach a zone; refuse wall-clock times that do not name exactly one instant."""
+    first, second = t.replace(tzinfo=z, fold=0), t.replace(tzinfo=z, fold=1)
+    if first.utcoffset() != second.utcoffset():
+        # A skipped time does not survive a round trip through UTC; a repeated one does.
+        back = first.astimezone(timezone.utc).astimezone(z).replace(tzinfo=None)
+        kind = "occurs twice" if back == t else "does not exist"
+        raise PBeastError("ambiguous_time", f"{text!r} {kind} in {z.key} (clock change); "
+                          "give an explicit UTC offset")
+    return first
+
+
 def parse(text: str, tz: str | None = None) -> datetime:
     """Parse an ISO time to an aware UTC datetime."""
     try:
@@ -29,5 +41,5 @@ def parse(text: str, tz: str | None = None) -> datetime:
         if not tz:
             raise PBeastError("timezone_required", f"time {text!r} has no time zone; pass "
                               "timezone='CERN' or 'UTC' (they differ by 1-2 hours)")
-        t = t.replace(tzinfo=zone(tz))
+        t = _localise(t, zone(tz), text)
     return t.astimezone(timezone.utc)

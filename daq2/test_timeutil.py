@@ -45,3 +45,16 @@ def test_pdf_example_time_is_summer_time():
 
 def test_winter_time():
     assert timeutil.parse("2025-11-20T08:00", "CERN").hour == 7
+
+
+def test_repeated_hour_is_rejected():
+    assert code(timeutil.parse, "2025-10-26T02:30", "CERN") == "ambiguous_time"
+
+
+def test_skipped_hour_is_rejected():
+    with pytest.raises(PBeastError, match="does not exist"):
+        timeutil.parse("2025-03-30T02:30", "CERN")
+
+
+def test_explicit_offset_resolves_repeated_hour():
+    assert timeutil.parse("2025-10-26T02:30+01:00").hour == 1
