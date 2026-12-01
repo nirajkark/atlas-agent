@@ -254,3 +254,14 @@ def test_tool_names():
         "pbeast_health", "list_partitions", "list_classes", "list_attributes", "list_objects",
         "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
         "list_known_series", "get_series", "get_known_series", "get_counter_change"}
+
+
+def test_simulator_matches_the_documented_scenario(monkeypatch):
+    import sim_pbeast
+    monkeypatch.setattr(pbeast, "read_series",
+                        lambda sid, a, b, prev_seconds=60: sim_pbeast.read_series(sid, a, b))
+    r = call("get_state_at", **{**PDF, "partition": "SIM_ATLAS"})
+    assert r["running"] is False
+    assert r["next_running"]["cern_local"] == "2025-10-20 08:16:30 CEST"
+    assert call("get_state_at", partition="SIM_ATLAS", time="2025-10-20T08:55",
+                timezone="CERN")["running"] is None       # unpublished: unknown
