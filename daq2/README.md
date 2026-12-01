@@ -10,11 +10,12 @@ question -> agent.py (LLM) -MCP/stdio-> server.py (13 tools) -> pbeast.py -HTTPS
 
 ## Status (2026-12-01)
 
-- Code and offline tests: done.
-- All tools exercised over MCP stdio and HTTP against `sim_pbeast.py`, which serves
-  **invented** data.
-- **Not yet done:** any query to the real P-BEAST, and any run with an LLM (no CERN network
-  access when this was written). `probe.py` and `eval_agent.py` are ready for that.
+- Works against the real P-BEAST (eduVPN, no login needed); all catalogue names confirmed.
+- Reference question on real data: ATLAS was in state NONE at 08:00 and entered RUNNING at
+  08:16:28.511 CEST on 2025-10-20. The project example says 08:16:30; the 2 s difference is
+  not explained.
+- Evaluation with gpt-oss-20b: see `evals/` (the file marked SIMULATED uses invented data).
+  Not repeated since the last guard change.
 
 ## Rules
 
@@ -45,6 +46,8 @@ The 5 minute limit is a choice based on the ~10 s republishing seen in DAQ-1.
 - `from`/`to`, `prevInterval`/`nextInterval` are **seconds**; reply points are **milliseconds**.
 - `isRegexp` defaults to true; name listings are cut at 64 and series downsampled at 100
   points by default, silently.
+- Downsampled replies cannot be used for transitions: with `sampleInterval` 5-30 s the first
+  RUNNING point came 45 min to 12 h late (checked 2026-12-01). Raw data is always requested.
 - Errors are HTML pages; "no data" is HTTP 200 with `[]`.
 
 ## Use
@@ -56,8 +59,8 @@ uv run python agent.py -v -q "Was ATLAS running around 08:00 CERN time on 20 Oct
 uv run python eval_agent.py
 ```
 
-`PBEAST_CA_BUNDLE=/path/to/cern-ca.pem` is needed where the CERN CA is not trusted
-(certificate checking is never switched off). `PBEAST_URL` selects another server. The LLM
+The public CERN CA chain is in `certs/` and used by this client only (certificate checking is
+never switched off; `PBEAST_CA_BUNDLE` replaces the file). `PBEAST_URL` selects another server. The LLM
 key is read from `AIGW_API_KEY`, `daq2/.env` or `daq1/.env`.
 
 Demo without network: `uv run python sim_pbeast.py`, then
@@ -65,7 +68,7 @@ Demo without network: `uv run python sim_pbeast.py`, then
 
 ## Open points
 
-- Series names in `catalog.py` come from IS, not from P-BEAST; confirm with `probe.py`.
+- For an unknown partition the model said "does not exist in the archive"; the tool only said
+  that no value is archived.
 - The Grafana "Basic dashboard" has not been compared with the catalogue yet.
-- Whether the API needs a login is unknown; a login redirect is reported as `auth_required`.
 - Run type and recording are unknown when set more than 2 h before the requested time.
