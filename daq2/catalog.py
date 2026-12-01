@@ -15,4 +15,16 @@ SERIES = {
     "l1_triggers": ("HLTSV", "LVL1Events", "DF.HLTSV.Events"),
     "accepted_events": ("DCM", "OutputDeliveredEvents", "DF.TopMIG-IS:HLT.info"),
     "recorded_events": ("SFOngCounters", "WritingTotalEvents", "DF.TopMIG-IS:HLT.Counters.Global"),
+    # Rates, as on the Grafana "Basic Dashboard for ATLAS"
+    "l1_rate": ("HLTSV", "Rate", "DF.HLTSV.Events"),
+    "eb_rate": ("DCM", "EbRate", "DF.TopMIG-IS:HLT.info"),
+    "hlt_output_rate": ("DCM", "OutRate", "DF.TopMIG-IS:HLT.info"),
+    "storage_rate": ("SFOngCounters", "WritingEventRate", "DF.TopMIG-IS:HLT.Counters.Global"),
+    "storage_bandwidth": ("SFOngCounters", "WritingDataRate", "DF.TopMIG-IS:HLT.Counters.Global"),
+    "dead_time": ("CtpBusyInfo", "ctpcore_objects/CtpcoreBusyInfoObject/fraction",
+                  "L1CT.CTP.Instantaneous.BusyFractions/ctpcore_objects[9]"),
 }
+
+# Units and meaning as given by the dashboard panel titles.
+RATES = {"l1_rate": "Hz", "eb_rate": "Hz", "hlt_output_rate": "Hz", "storage_rate": "Hz",
+         "storage_bandwidth": "B/s", "dead_time": "fraction (0-1)"}
