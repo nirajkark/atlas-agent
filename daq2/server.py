@@ -297,6 +297,26 @@ def get_rates_at(partition: str, time: str, timezone: str = "") -> dict:
             "available": any(i["available"] for i in items.values()), **items}
 
 
+@tool
+def get_rate_statistics(rate: str, partition: str, start: str, end: str,
+                        timezone: str = "") -> dict:
+    """Minimum, maximum and time-weighted mean of a rate between two times (at most 2 hours).
+
+    rate: l1_rate, eb_rate, hlt_output_rate, storage_rate, storage_bandwidth or dead_time.
+    Time without data is left out of the mean and reported as unknown_seconds. The mean
+    covers the whole period, including any part when no run was active.
+    """
+    if rate not in catalog.RATES:
+        raise PBeastError("unknown_rate", f"{rate!r} is not one of {list(catalog.RATES)}")
+    a, b = _window(start, end, timezone)
+    segs, src = _load(partition, *catalog.SERIES[rate], a, b)
+    st = series.statistics(segs, a, b)
+    if st is None:
+        raise PBeastError("no_data", "no archived values in this window", src["source"])
+    return {"partition": partition, "available": True, "rate": rate,
+            "unit": catalog.RATES[rate], **st, **src}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)

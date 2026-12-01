@@ -253,7 +253,8 @@ def test_tool_names():
     assert {t.name for t in tools()} == {
         "pbeast_health", "list_partitions", "list_classes", "list_attributes", "list_objects",
         "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
-        "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at"}
+        "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at",
+        "get_rate_statistics"}
 
 
 def test_simulator_matches_the_documented_scenario(monkeypatch):
@@ -293,3 +294,18 @@ def test_missing_rate_is_not_zero(server):
 def test_old_rate_is_not_reported_as_current(server):
     server(body=body((-400, 50000)))
     assert call("get_rates_at", **PDF)["l1_rate"]["available"] is False
+
+
+def test_rate_statistics(server):
+    server(body=body((0.5, 10), (1800, 30), (3590, 30)))
+    r = call("get_rate_statistics", rate="l1_rate", **WIN)
+    assert (r["min"], r["max"], r["unit"]) == (10, 30, "Hz") and r["unknown_seconds"] > 0
+
+
+def test_rate_statistics_without_data(server):
+    server(body=[])
+    assert call("get_rate_statistics", rate="dead_time", **WIN)["reason"] == "no_data"
+
+
+def test_unknown_rate(server):
+    assert call("get_rate_statistics", rate="x", **WIN)["reason"] == "unknown_rate"
