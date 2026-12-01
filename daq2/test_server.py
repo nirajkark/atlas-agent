@@ -207,3 +207,13 @@ def test_long_series_is_cut_and_flagged(server):
     server(body=body(*((i + .5, i) for i in range(80))))
     r = call("get_series", **WIN, **SER)
     assert len(r["segments"]) == 50 and r["total_segments"] == 80 and r["truncated"] is True
+
+
+def test_known_series_by_name(server):
+    server(body=body((0.5, 11)))
+    assert call("get_known_series", name="lumiblock", **WIN)["segments"][0]["value"] == 11
+
+
+def test_unknown_series_name_lists_the_valid_ones():
+    r = call("get_known_series", name="nope", **WIN)
+    assert r["reason"] == "unknown_series" and "rc_state" in r["detail"]

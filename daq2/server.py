@@ -226,6 +226,14 @@ def get_series(partition: str, is_class: str, attribute: str, object_name: str, 
     return _series_reply(partition, is_class, attribute, object_name, start, end, timezone)
 
 
+@tool
+def get_known_series(name: str, partition: str, start: str, end: str, timezone: str = "") -> dict:
+    """Like get_series, for a name from list_known_series (e.g. 'lumiblock')."""
+    if name not in catalog.SERIES:
+        raise PBeastError("unknown_series", f"{name!r} is not one of {sorted(catalog.SERIES)}")
+    return _series_reply(partition, *catalog.SERIES[name], start, end, timezone)
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)
