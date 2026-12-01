@@ -128,4 +128,4 @@ def statistics(segs: list[Segment], start: datetime, end: datetime) -> dict | No
     if not seen:
         return None
     return {"min": min(seen), "max": max(seen), "mean": total / weight,
-            "known_seconds": weight, "unknown_seconds": (end - start).total_seconds() - weight}
+            "known_seconds": weight, "unknown_seconds": round(max(0.0, (end - start).total_seconds() - weight), 3)}
