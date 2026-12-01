@@ -27,7 +27,11 @@ question -> agent.py (LLM) -MCP/stdio-> server.py (16 tools) -> pbeast.py -HTTPS
 3. **No massive queries.** Windows are at most 2 h, enforced before any request.
 4. **Exact series.** Regular expressions are off and raw data is requested.
 5. **Traceable.** Replies name the series, the window and the endpoint.
+   A date without a time, an offset contradicting the zone, and CET/CEST out of season are
+   refused too.
 6. **Read-only.**
+7. **No left-over run values.** Run number, type and recording are withheld when the state
+   shows that no run was active.
 
 ## How archived values are read
 
@@ -70,6 +74,8 @@ Demo without network: `uv run python sim_pbeast.py`, then
 
 ## Open points
 
+- Two equal values with an unmarked silent gap between them are read as held throughout. The
+  longest gap seen was 223 s; no error was observed.
 - Grafana "Basic Dashboard for ATLAS" (18 panels): 14 are readable by name or with a
   dedicated tool; storage bandwidth only as the total, not per stream; the three ROS panels
   (patterns over many objects) are not supported. Series names were compared, not plots.
