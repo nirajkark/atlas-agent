@@ -192,6 +192,14 @@ def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
             "available": any(i["available"] for i in items.values()), **items}
 
 
+@tool
+def list_known_series(name_contains: str = "") -> dict:
+    """Series that get_known_series accepts by name, with their IS class/attribute/object."""
+    return {"available": True, "series": {
+        k: {"is_class": c, "attribute": a, "object": o}
+        for k, (c, a, o) in catalog.SERIES.items() if name_contains.lower() in k}}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)

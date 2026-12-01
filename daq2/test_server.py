@@ -188,3 +188,7 @@ def test_run_number_published_hours_ago_is_found(server):
     r = call("get_run_at", **PDF)
     assert r["run_number"]["value"] == 160902
     assert server.seen[0].url.params["prevInterval"] == "86400"
+
+
+def test_known_series():
+    assert "rc_state" in call("list_known_series", name_contains="state")["series"]
