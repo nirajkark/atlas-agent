@@ -7,6 +7,7 @@ bin/server_web.cpp). Any failure raises PBeastError; nothing is defaulted.
 import html
 import os
 import re
+import ssl
 
 import httpx
 
@@ -22,8 +23,19 @@ def base_url() -> str:
     return os.environ.get("PBEAST_URL", DEFAULT_URL).rstrip("/")
 
 
+def _verify():
+    """CERN hosts use a CERN CA. Add it with PBEAST_CA_BUNDLE; never disable checking."""
+    bundle = os.environ.get("PBEAST_CA_BUNDLE")
+    if not bundle:
+        return True
+    try:
+        return ssl.create_default_context(cafile=bundle)
+    except (OSError, ssl.SSLError) as e:
+        raise PBeastError("bad_ca_bundle", f"cannot load PBEAST_CA_BUNDLE: {e}") from e
+
+
 def _client() -> httpx.Client:
-    return httpx.Client(timeout=20.0)
+    return httpx.Client(timeout=20.0, verify=_verify())
 
 
 def _message(text: str) -> str:

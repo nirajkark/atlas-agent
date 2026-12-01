@@ -60,3 +60,13 @@ def test_login_redirect(server):
 def test_non_json_reply(server):
     server(text="<html>hello</html>")
     assert code(pbeast.get_json, "health") == "bad_response"
+
+
+def test_certificates_are_checked_by_default(monkeypatch):
+    monkeypatch.delenv("PBEAST_CA_BUNDLE", raising=False)
+    assert pbeast._verify() is True
+
+
+def test_missing_ca_bundle_is_an_error_not_a_downgrade(monkeypatch):
+    monkeypatch.setenv("PBEAST_CA_BUNDLE", "/no/such/file.pem")
+    assert code(pbeast._verify) == "bad_ca_bundle"
