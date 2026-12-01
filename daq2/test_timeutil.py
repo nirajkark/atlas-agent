@@ -32,3 +32,16 @@ def test_zulu_time():
 
 def test_garbage_time():
     assert code(timeutil.parse, "yesterday") == "bad_time"
+
+
+def test_naive_time_needs_zone():
+    assert code(timeutil.parse, "2025-10-20T08:00") == "timezone_required"
+
+
+def test_pdf_example_time_is_summer_time():
+    # 20 Oct 2025 is still CEST (UTC+2)
+    assert timeutil.parse("2025-10-20T08:00", "CERN").hour == 6
+
+
+def test_winter_time():
+    assert timeutil.parse("2025-11-20T08:00", "CERN").hour == 7
