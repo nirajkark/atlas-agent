@@ -50,3 +50,8 @@ def test_html_error_message(server):
     server(status=400, text=HTML_ERROR)
     with pytest.raises(PBeastError, match='missing "class" parameter'):
         pbeast.get_json("readSeries")
+
+
+def test_login_redirect(server):
+    server(status=302, text="", headers={"location": "https://auth.cern.ch/x"})
+    assert code(pbeast.get_json, "health") == "auth_required"

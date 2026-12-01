@@ -42,6 +42,8 @@ def get_json(method: str, params: dict | None = None):
                           "a shorter period", url) from e
     except httpx.HTTPError as e:
         raise PBeastError("unreachable", f"cannot reach P-BEAST: {e}", url) from e
+    if r.is_redirect:
+        raise PBeastError("auth_required", "P-BEAST redirected to a login page", url)
     if r.status_code != 200:
         raise PBeastError(_STATUS.get(r.status_code, f"http_{r.status_code}"), _message(r.text), url)
     return r.json()
