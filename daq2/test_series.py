@@ -77,3 +77,8 @@ def test_value_changes_at_the_first_publication():
 
 def test_nothing_before_is_unknown():
     assert series.value_at(segs((10, "A")), at(0)).known is False
+
+
+def test_unknown_after_end_of_validity():
+    a = series.value_at(segs((0, "RUNNING"), (10, "RUNNING"), (20, None)), at(30))
+    assert a.known is False and "not published" in a.reason

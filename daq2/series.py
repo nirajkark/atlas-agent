@@ -65,4 +65,6 @@ def value_at(segs: list[Segment], t: datetime) -> At:
     if not before:
         return At(False, None, "no archived value at or before this time", None)
     s = before[-1]
+    if s.value is None:
+        return At(False, None, "the object was not published at this time", s.start)
     return At(True, s.value, "archived value", min(s.end, t))
