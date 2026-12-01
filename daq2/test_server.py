@@ -40,3 +40,14 @@ def test_health_login_redirect(server):
     server(status=302, text="", headers={"location": "https://auth.cern.ch"})
     r = call("pbeast_health")
     assert r["available"] is False and r["reason"] == "auth_required"
+
+
+def test_list_partitions_filter(server):
+    server(body={"list": ["ATLAS", "initial"]})
+    assert call("list_partitions", name_contains="atl")["names"] == ["ATLAS"]
+
+
+def test_truncated_listing_is_flagged(server):
+    server(body={"list": [f"C{i}" for i in range(500)]})
+    r = call("list_classes", partition="ATLAS")
+    assert len(r["names"]) == 100 and r["truncated"] is True

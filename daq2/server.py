@@ -46,6 +46,24 @@ def pbeast_health(list_servers: bool = False) -> dict:
     return r
 
 
+def _filtered(names: list[str], contains: str, limit: int = 100) -> dict:
+    hit = [n for n in names if contains.lower() in n.lower()]
+    return {"available": True, "total": len(hit), "names": hit[:limit],
+            "truncated": len(hit) > limit or len(names) >= pbeast.MAX_NAMES}
+
+
+@tool
+def list_partitions(name_contains: str = "") -> dict:
+    """Partitions that have archived data. Being listed does not mean it was running."""
+    return _filtered(pbeast.partitions(), name_contains)
+
+
+@tool
+def list_classes(partition: str, name_contains: str = "") -> dict:
+    """IS classes (types) archived for a partition, e.g. RCStateInfo."""
+    return _filtered(pbeast.classes(partition), name_contains)
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)
