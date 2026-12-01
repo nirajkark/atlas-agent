@@ -48,3 +48,13 @@ def test_equal_values_merge():
 
 def test_return_to_a_value_is_a_new_segment():
     assert [x.value for x in segs((0, "A"), (1, "B"), (2, "A"))] == ["A", "B", "A"]
+
+
+def test_null_separates_equal_values():
+    # RUNNING, object removed, RUNNING again: the middle is unknown, not RUNNING
+    s = segs((0, "RUNNING"), (10, "RUNNING"), (20, None), (30, "RUNNING"))
+    assert [x.value for x in s] == ["RUNNING", None, "RUNNING"]
+
+
+def test_false_and_zero_are_values_not_gaps():
+    assert [x.value for x in segs((0, 0), (1, None), (2, False))] == [0, None, False]
