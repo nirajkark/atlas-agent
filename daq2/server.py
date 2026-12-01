@@ -147,6 +147,18 @@ def get_state_transitions(partition: str, start: str, end: str, timezone: str = 
             **src}
 
 
+@tool
+def get_state_durations(partition: str, start: str, end: str, timezone: str = "") -> dict:
+    """Seconds spent in each run-control state between two times (at most 2 hours apart).
+
+    'unknown' is time without archived information; do not count it as stopped.
+    """
+    a, b = _window(start, end, timezone)
+    segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    return {"partition": partition, "available": bool(segs),
+            "seconds_per_state": series.durations(segs, a, b), **src}
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)

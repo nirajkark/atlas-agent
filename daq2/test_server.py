@@ -148,3 +148,15 @@ def test_no_transitions_differs_from_no_data(server):
     assert r["available"] is True and r["total"] == 0
     server(body=[])
     assert call("get_state_transitions", **WIN)["reason"] == "no_data"
+
+
+def test_state_durations(server):
+    server(body=body((0, "RUNNING"), (3000, "RUNNING"), (3000.5, "CONNECTED"), (3600, "CONNECTED")))
+    assert call("get_state_durations", **WIN)["seconds_per_state"] == \
+        {"RUNNING": 3000.5, "CONNECTED": 599.5}
+
+
+def test_durations_without_data(server):
+    server(body=[])
+    r = call("get_state_durations", **WIN)
+    assert r["available"] is False and r["seconds_per_state"] == {"unknown": 3600.0}
