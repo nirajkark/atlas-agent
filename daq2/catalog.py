@@ -1,7 +1,7 @@
 """Named series the tools know how to read: (IS class, attribute, object).
 
-Class and object names were seen live in IS during DAQ-1 (test partition, tdaq-14-00-00).
-They have NOT yet been checked against P-BEAST itself; use the discovery tools to confirm.
+All entries returned data from P-BEAST for partition ATLAS on 2025-10-20 (probe.py,
+2026-12-01).
 """
 
 SERIES = {
