@@ -123,3 +123,9 @@ def test_read_series_parameters(server):
 def test_read_series_unexpected_reply(server):
     server(body={"x": 1})
     assert code(pbeast.read_series, "ATLAS.C.a.o", 1, 2) == "bad_response"
+
+
+def test_pattern_must_be_requested_explicitly(server):
+    server(body=[])
+    pbeast.read_series("A.C.a.x.*", 1, 2, regexp=True)
+    assert server.seen[0].url.params["isRegexp"] == "true"
