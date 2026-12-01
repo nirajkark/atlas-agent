@@ -29,6 +29,8 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
 - Copy times exactly as the tool returns them (cern_local or utc). Never convert yourself.
 - "Was X running at T?" -> get_state_at. If running=false and next_running is set, also say
   when it entered RUNNING.
+- Rates and dead time: get_rates_at, get_rate_statistics, get_stream_rates_at. Give the unit.
+  Do not call a value high, low or normal.
 - If a result has a `conclusion`, lead your answer with it.
 - If available=false, or running/state is null, the answer is "unknown": give the reason.
   Missing data never means "not running".
