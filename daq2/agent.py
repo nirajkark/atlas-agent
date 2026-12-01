@@ -82,3 +82,43 @@ async def answer(agent, question: str) -> str:
     if unverified:
         return f"[Unverified: no P-BEAST data was queried]\n{unverified}"
     return f"[No answer: the model failed {1 + MAX_RETRIES} times ({problem}).]"
+
+
+def load_key() -> str:
+    if os.environ.get("AIGW_API_KEY"):
+        return os.environ["AIGW_API_KEY"]
+    for f in (HERE / ".env", HERE.parent / "daq1" / ".env"):
+        if f.exists():
+            env = dict(l.split("=", 1) for l in f.read_text().split() if "=" in l)
+            if env.get("AIGW_API_KEY"):
+                return env["AIGW_API_KEY"]
+    raise SystemExit("AIGW_API_KEY not found (environment, daq2/.env or daq1/.env)")
+
+
+def build(model: str, tools):
+    llm = ChatOpenAI(model=model, base_url=AIGW_URL, api_key=load_key(), temperature=0, timeout=120)
+    return create_agent(llm, tools, system_prompt=SYSTEM_PROMPT)
+
+
+async def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-q", "--question")
+    ap.add_argument("-m", "--model", default="gpt-oss-20b")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+    async with Client(server_transport()) as client:
+        graph = build(args.model, await mcp_tools(client, args.verbose))
+        if args.question:
+            print(await answer(graph, args.question))
+            return
+        while True:
+            try:
+                q = input("\n> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                return
+            if q:
+                print(await answer(graph, q))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

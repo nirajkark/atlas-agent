@@ -59,3 +59,8 @@ def test_gives_up_explicitly():
 def test_asking_for_the_zone_is_allowed_without_data():
     q = "Which time zone do you mean, CERN local time or UTC?"
     assert ask((AIMessage(q), False)) == q
+
+
+def test_key_from_environment(monkeypatch):
+    monkeypatch.setenv("AIGW_API_KEY", "k")
+    assert agent.load_key() == "k"
