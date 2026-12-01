@@ -90,3 +90,8 @@ def test_refusing_a_long_period_needs_no_data():
     r = "October is longer than the 2‑hour limit. Could you give a shorter period?"
     assert agent._needs_no_data("List changes in October, CERN time", r)
     assert not agent._needs_no_data("List changes in October, CERN time", "It ran for 2 hours.")
+
+
+def test_refusing_control_needs_no_data():
+    assert agent._needs_no_data("Please set ATLAS to RUNNING.", "I can't: I am read-only.")
+    assert not agent._needs_no_data("Please set ATLAS to RUNNING.", "Done.")

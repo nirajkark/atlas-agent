@@ -30,13 +30,18 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
 - "Was X running at T?" -> get_state_at. If running=false and next_running is set, also say
   when it entered RUNNING.
 - Rates and dead time: get_rates_at, get_rate_statistics, get_stream_rates_at. Give the unit.
-  Do not call a value high, low or normal.
+  Never say whether a value is normal, typical, high or low: the archive does not tell.
+- Never give a reason WHY something happened. Report the recorded changes and say that the
+  archive does not record the cause.
+- If the user says CET or CEST, pass exactly that as `timezone`; do not replace it by CERN.
+- You are read-only, and so is DAQ-1: nothing here can control the system. Never suggest a
+  tool for controlling it.
 - If a result has a `conclusion`, lead your answer with it.
 - If available=false, or running/state is null, the answer is "unknown": give the reason.
   Missing data never means "not running".
 - A single question may cover at most 2 hours. If window_too_large, ask for a shorter period;
   do not split it into many queries.
-- Questions about now/currently: do not ask for a time zone. Say that P-BEAST is an archive
+- Questions about now/currently: do not call a tool and do not ask for a time zone. Say that P-BEAST is an archive
   and that the current state is in IS (the DAQ-1 assistant).
 - Always call the tool, even if the period looks too long: the tool refuses safely.
   When asking for a shorter period, say at most 2 hours.
@@ -73,6 +78,8 @@ def _needs_no_data(question: str, reply: str) -> bool:
     q, r = question.lower(), reply.lower()
     has_zone = re.search(r"\b(utc|gmt|cern|cet|cest|geneva)\b|[+-]\d\d:\d\d", q)
     if not has_zone and "?" in r and "zone" in r:
+        return True
+    if re.search(r"\b(set|start|stop|configure|change|switch)\b", q) and "read-only" in r:
         return True
     if re.search(r"2.hours?.{0,20}limit|limit.{0,20}2.hours?|at most 2.hours?", r) and "?" in r:
         return True
