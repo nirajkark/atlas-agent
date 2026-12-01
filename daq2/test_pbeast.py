@@ -104,3 +104,17 @@ def test_series_id_keeps_dots_in_the_object():
                                  ("A", "c", "a", ""), ("A", "c", "a", "o;B.c.a.o")])
 def test_bad_series_names(bad):
     assert code(pbeast.series_id, *bad) == "bad_name"
+
+
+def test_read_series_parameters(server):
+    server(body=[])
+    assert pbeast.read_series("ATLAS.C.a.o", 100, 200) == []
+    p = server.seen[0].url.params
+    assert p["from"] == "100" and p["to"] == "200"
+    assert p["isRegexp"] == "false" and p["readRawData"] == "true"
+    assert p["plotType"] == "line"      # required by the server
+
+
+def test_read_series_unexpected_reply(server):
+    server(body={"x": 1})
+    assert code(pbeast.read_series, "ATLAS.C.a.o", 1, 2) == "bad_response"

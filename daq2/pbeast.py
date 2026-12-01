@@ -111,3 +111,22 @@ def series_id(partition: str, cls: str, attribute: str, obj: str) -> str:
     if ";" in name:
         raise PBeastError("bad_name", "names must not contain ';'")
     return name
+
+
+MAX_POINTS = 5000
+
+
+def read_series(sid: str, start: int, end: int, prev_seconds: int = 60) -> list:
+    """Raw series for one object. `start`/`end` in seconds since the epoch.
+
+    isRegexp is off (the server default is ON and could match other objects); raw data is
+    requested so state changes are not averaged away; nextInterval is 0 so that nothing
+    after the window is returned.
+    """
+    r = get_json("readSeries", {
+        "id": sid, "plotType": "line", "from": start, "to": end,
+        "prevInterval": prev_seconds, "nextInterval": 0, "isRegexp": "false",
+        "readRawData": "true", "useFQN": "false", "maxDataPoints": MAX_POINTS})
+    if not isinstance(r, list):
+        raise PBeastError("bad_response", "readSeries: expected a list of series")
+    return r
