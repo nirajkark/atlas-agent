@@ -63,8 +63,13 @@ The 5 minute limit is a choice based on the ~10 s republishing seen in DAQ-1.
 uv sync && uv run pytest
 uv run python probe.py                         # access + does the catalogue match?
 uv run python agent.py -v -q "Was ATLAS running around 08:00 CERN time on 20 October 2025?"
-uv run python eval_agent.py
+uv run python ui.py                            # web page on http://127.0.0.1:8765
+uv run python eval_agent.py                    # fixed questions, for human review
+uv run python check_llm.py -n 6 -s 1           # random times, checked against plain curl
 ```
+
+The web page listens on this computer only, shows the tool calls and raw results under every
+answer, and never receives the LLM key. Do not put it on a network: it has no login.
 
 The public CERN CA chain is in `certs/` and used by this client only (certificate checking is
 never switched off; `PBEAST_CA_BUNDLE` replaces the file). `PBEAST_URL` selects another server. The LLM
@@ -75,8 +80,11 @@ Demo without network: `uv run python sim_pbeast.py`, then
 
 ## Open points
 
-- Two equal values with an unmarked silent gap between them are read as held throughout. The
-  longest gap seen was 223 s; no error was observed.
+- Two equal values with a silent gap between them are read as held throughout. For the state
+  this is checked when it is RUNNING (published about every 20 s): more than 5 minutes of
+  silence is unknown. An idle controller may be silent for hours (ATLAS on 2025-10-20
+  published NONE at 01:45:15 and next at 08:09:14), so an idle state rests on the
+  publications before and after. `get_run_at` and other series are not checked.
 - Grafana "Basic Dashboard for ATLAS" (18 panels): 14 are readable by name or with a
   dedicated tool; storage bandwidth only as the total, not per stream; the three ROS panels
   (patterns over many objects) are not supported. Series names were compared, not plots.
