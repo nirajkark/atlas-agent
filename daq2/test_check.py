@@ -31,3 +31,9 @@ def test_only_the_first_sentence_counts():
     assert c.check_state("ATLAS was running at 06:40 CEST. No later entry was found.", "RUNNING")
     assert not c.check_state("ATLAS was running at 08:00 CEST. It was not running later.", "NONE")
     assert not c.check_state("It was not running. The cause is unknown.", None)
+
+
+def test_zero_seconds_may_be_said_in_words():
+    ok = lambda r, s: c.has_number(r, s, 0.001) or (s == 0 and c.check_state(r, "NONE"))
+    assert ok("ATLAS was not running during that hour.", 0.0)
+    assert not ok("ATLAS was running for the whole hour.", 0.0)

@@ -86,7 +86,8 @@ def cases(p: str, t: int) -> list:
     sec = running_seconds(st, t, t + 3600)
     out.append((f"How long was {p} running in the hour starting at {when} CERN time on {day}? "
                 "Give seconds.",
-                (lambda r: has_number(r, round(sec, 3), 0.001)) if st else
+                (lambda r: has_number(r, round(sec, 3), 0.001) or
+                 (sec == 0 and check_state(r, "NONE"))) if st else
                 (lambda r: check_state(r, None)), round(sec, 1) if st else "no data"))
     if state == "RUNNING":
         run = at(curl(f"{p}.LumiBlock.RunNumber.RunParams.LumiBlock", t - 900, t + 1), t)
