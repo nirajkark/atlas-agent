@@ -8,9 +8,14 @@ from errors import PBeastError
 CERN = ZoneInfo("Europe/Zurich")
 ALIASES = {"cern": "Europe/Zurich", "geneva": "Europe/Zurich", "utc": "UTC", "z": "UTC"}
 
+FIXED = {"CET": timezone(timedelta(hours=1)), "CEST": timezone(timedelta(hours=2))}
+
 
 def zone(name: str) -> ZoneInfo:
     key = ALIASES.get(name.strip().lower(), name.strip())
+    if key != "UTC" and "/" not in key:      # zoneinfo's 'CET' silently means CEST in summer
+        raise PBeastError("bad_timezone", f"time zone {name!r} is not accepted; use 'CERN', "
+                          "'UTC', an IANA name like 'Europe/Zurich' or a UTC offset")
     try:
         return ZoneInfo(key)
     except (ZoneInfoNotFoundError, ValueError, OSError):
@@ -32,16 +37,35 @@ def _localise(t: datetime, z: ZoneInfo, text: str) -> datetime:
 
 def parse(text: str, tz: str | None = None) -> datetime:
     """Parse an ISO time to an aware UTC datetime."""
+    if ":" not in text:
+        raise PBeastError("bad_time", f"{text!r} has no time of day; give e.g. '2025-10-20T08:00'")
     try:
         t = datetime.fromisoformat(text.strip())
     except ValueError:
         raise PBeastError("bad_time", f"cannot read time {text!r}; use ISO format, "
                           "e.g. '2025-10-20T08:00'") from None
+    if not 2000 <= t.year <= 2100:
+        raise PBeastError("bad_time", f"year {t.year} cannot be in the archive")
     if t.tzinfo is None:
         if not tz:
             raise PBeastError("timezone_required", f"time {text!r} has no time zone; pass "
                               "timezone='CERN' or 'UTC' (they differ by 1-2 hours)")
-        t = _localise(t, zone(tz), text)
+        short = tz.strip().upper()
+        if short in FIXED:
+            t = t.replace(tzinfo=FIXED[short])
+            if t.astimezone(CERN).utcoffset() != t.utcoffset():
+                clock = t.astimezone(CERN)
+                raise PBeastError("ambiguous_time", f"CERN clocks showed {clock.tzname()} that day. "
+                                  f"Taken literally, {t:%H:%M} {short} is {clock:%H:%M} on CERN "
+                                  f"clocks; or did you mean {t:%H:%M} CERN local time? Use "
+                                  "'CERN' or a UTC offset")
+        else:
+            t = _localise(t, zone(tz), text)
+    elif tz:
+        z = FIXED.get(tz.strip().upper()) or zone(tz)
+        if t.astimezone(z).utcoffset() != t.utcoffset():
+            raise PBeastError("conflicting_timezone", f"{text!r} has an offset that does not "
+                              f"match time zone {tz!r}")
     return t.astimezone(timezone.utc)
 
 

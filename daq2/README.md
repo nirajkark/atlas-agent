@@ -4,7 +4,7 @@ Read-only FastMCP server answering questions about the **past**, e.g. "Was the p
 running around 08:00 CERN local time on 20 October 2025?"
 
 ```
-question -> agent.py (LLM) -MCP/stdio-> server.py (13 tools) -> pbeast.py -HTTPS-> P-BEAST
+question -> agent.py (LLM) -MCP/stdio-> server.py (16 tools) -> pbeast.py -HTTPS-> P-BEAST
                                            timeutil.py  series.py  catalog.py
 ```
 
@@ -15,7 +15,10 @@ question -> agent.py (LLM) -MCP/stdio-> server.py (13 tools) -> pbeast.py -HTTPS
   08:16:28.511 CEST on 2025-10-20. The project example says 08:16:30; the 2 s difference is
   not explained.
 - Evaluation with gpt-oss-20b: see `evals/` (the file marked SIMULATED uses invented data).
-  Not repeated since the last guard change.
+  Last run (2 December 2026): 13 questions on 20 October 2025 after the fixes; 12 October
+  2025 was run before them.
+- Known weakness: asked WHY a run stopped, gpt-oss-20b may write "because the state changed",
+  although it also says that the archive does not record the reason.
 
 ## Rules
 
@@ -25,7 +28,11 @@ question -> agent.py (LLM) -MCP/stdio-> server.py (13 tools) -> pbeast.py -HTTPS
 3. **No massive queries.** Windows are at most 2 h, enforced before any request.
 4. **Exact series.** Regular expressions are off and raw data is requested.
 5. **Traceable.** Replies name the series, the window and the endpoint.
+   A date without a time, an offset contradicting the zone, and CET/CEST out of season are
+   refused too.
 6. **Read-only.**
+7. **No left-over run values.** Run number, type and recording are withheld when the state
+   shows that no run was active.
 
 ## How archived values are read
 
@@ -56,8 +63,13 @@ The 5 minute limit is a choice based on the ~10 s republishing seen in DAQ-1.
 uv sync && uv run pytest
 uv run python probe.py                         # access + does the catalogue match?
 uv run python agent.py -v -q "Was ATLAS running around 08:00 CERN time on 20 October 2025?"
-uv run python eval_agent.py
+uv run python ui.py                            # web page on http://127.0.0.1:8765
+uv run python eval_agent.py                    # fixed questions, for human review
+uv run python check_llm.py -n 6 -s 1           # random times, checked against plain curl
 ```
+
+The web page listens on this computer only, shows the tool calls and raw results under every
+answer, and never receives the LLM key. Do not put it on a network: it has no login.
 
 The public CERN CA chain is in `certs/` and used by this client only (certificate checking is
 never switched off; `PBEAST_CA_BUNDLE` replaces the file). `PBEAST_URL` selects another server. The LLM
@@ -68,5 +80,12 @@ Demo without network: `uv run python sim_pbeast.py`, then
 
 ## Open points
 
-- The Grafana "Basic dashboard" has not been compared with the catalogue yet.
+- Two equal values with a silent gap between them are read as held throughout. For the state
+  this is checked when it is RUNNING (published about every 20 s): more than 5 minutes of
+  silence is unknown. An idle controller may be silent for hours (ATLAS on 2025-10-20
+  published NONE at 01:45:15 and next at 08:09:14), so an idle state rests on the
+  publications before and after. `get_run_at` and other series are not checked.
+- Grafana "Basic Dashboard for ATLAS" (18 panels): 14 are readable by name or with a
+  dedicated tool; storage bandwidth only as the total, not per stream; the three ROS panels
+  (patterns over many objects) are not supported. Series names were compared, not plots.
 - Run type and recording are unknown when set more than 2 h before the requested time.

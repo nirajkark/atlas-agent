@@ -13,7 +13,7 @@ def test_bridge_calls_the_server_tools():
             tools = {t.name: t for t in await agent.mcp_tools(c, False)}
             return len(tools), await tools["list_known_series"].ainvoke({"name_contains": "lumi"})
     n, out = asyncio.run(go())
-    assert n == 13 and "lumiblock" in json.loads(out)["series"]
+    assert n == 16 and "lumiblock" in json.loads(out)["series"]
 
 
 def test_environment_reaches_the_server(monkeypatch):
@@ -90,3 +90,48 @@ def test_refusing_a_long_period_needs_no_data():
     r = "October is longer than the 2‑hour limit. Could you give a shorter period?"
     assert agent._needs_no_data("List changes in October, CERN time", r)
     assert not agent._needs_no_data("List changes in October, CERN time", "It ran for 2 hours.")
+
+
+def test_control_requests_get_a_fixed_reply():
+    def q(text, reply):
+        return asyncio.run(agent.answer(Fake(*[(AIMessage(reply), False)] * 3), text))
+    assert q("Please set ATLAS to RUNNING.", "Done, use DAQ-1.") == agent.CONTROL_REPLY
+    assert q("When did ATLAS start?", "At 8.").startswith("[Unverified")
+
+
+def test_model_hyphens_are_normalised():
+    # gpt-oss writes "DAQ-1" with a non-breaking hyphen
+    assert agent._needs_no_data("Is ATLAS running right now?", "See the IS (DAQ\u20111) system.")
+
+
+def test_zone_question_wordings():
+    q = "Was ATLAS running at 08:00 on 20 October 2025?"
+    for r in ("Please specify CERN time or UTC.", "Which timezone should I use?",
+              "I need to know the time zone."):
+        assert agent._needs_no_data(q, r), r
+    assert not agent._needs_no_data(q, "ATLAS was not running at 08:00 UTC, please note.")
+
+
+def test_why_questions():
+    q = "Why did ATLAS stop?"
+    def run(*replies):
+        return asyncio.run(agent.answer(Fake(*[(AIMessage(r), True) for r in replies]), q))
+    assert run("It stopped because of X.", "It left RUNNING at 20:09.") == \
+        f"{agent.NO_CAUSE}\n\nIt left RUNNING at 20:09."
+    assert "because" not in run(*["It stopped because of X."] * 3)
+
+
+def test_other_questions_may_say_because():
+    r = "Unknown because nothing was archived."
+    assert asyncio.run(agent.answer(Fake((AIMessage(r), True)), "Was it running?")) == r
+
+
+def test_bridge_records_calls():
+    seen = []
+    async def go():
+        async with Client(srv.mcp) as c:
+            tools = {t.name: t for t in await agent.mcp_tools(c, False, lambda *a: seen.append(a))}
+            await tools["list_known_series"].ainvoke({"name_contains": "lumi"})
+    asyncio.run(go())
+    name, args, data = seen[0]
+    assert name == "list_known_series" and args == {"name_contains": "lumi"} and data["series"]

@@ -93,7 +93,24 @@ def test_reference_example(server):
     assert r["next_running"]["cern_local"] == "2025-10-20 08:16:30 CEST"
 
 
-def test_was_running(server):
+def test_running_without_publications_is_unknown(server, monkeypatch):
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: [])
+    server(body=body((-600, "RUNNING"), (600, "RUNNING")))
+    r = call("get_state_at", **PDF)
+    assert r["running"] is None and "nothing was published" in r["conclusion"]
+
+
+def test_idle_state_may_be_silent(server, monkeypatch):
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: [])
+    server(body=body((-20000, "NONE"), (600, "NONE")))
+    r = call("get_state_at", **PDF)
+    assert r["running"] is False
+    assert r["published_before"]["cern_local"] == "2025-10-20 02:26:40 CEST"
+    assert r["published_after"]["cern_local"] == "2025-10-20 08:10:00 CEST"
+
+
+def test_was_running(server, monkeypatch):
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: [MS0])
     server(body=body((-600, "RUNNING"), (600, "RUNNING")))
     r = call("get_state_at", **PDF)
     assert r["running"] is True and r["next_running"] is None
@@ -150,7 +167,16 @@ def test_no_transitions_differs_from_no_data(server):
     assert call("get_state_transitions", **WIN)["reason"] == "no_data"
 
 
-def test_state_durations(server):
+def test_silent_running_time_is_unknown(server, monkeypatch):
+    ups = [MS0 + s * 1000 for s in (*range(0, 1000, 20), *range(2000, 3600, 20))]
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: ups)
+    server(body=body((0, "RUNNING"), (3600, "RUNNING")))
+    assert call("get_state_durations", **WIN)["seconds_per_state"] == \
+        {"RUNNING": 2580.0, "unknown": 1020.0}
+
+
+def test_state_durations(server, monkeypatch):
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: [MS0 + s * 1000 for s in range(0, 3600, 20)])
     server(body=body((0, "RUNNING"), (3000, "RUNNING"), (3000.5, "CONNECTED"), (3600, "CONNECTED")))
     assert call("get_state_durations", **WIN)["seconds_per_state"] == \
         {"RUNNING": 3000.5, "CONNECTED": 599.5}
@@ -167,7 +193,7 @@ def test_run_at(server):
     r = call("get_run_at", **PDF)
     n = r["run_number"]
     assert n["value"] == 160902 and n["series"] == "ATLAS.LumiBlock.RunNumber.RunParams.LumiBlock"
-    assert n["last_seen"]["cern_local"] == "2025-10-20 07:59:49 CEST"
+    assert n["published_before"]["cern_local"] == "2025-10-20 07:59:49 CEST"
 
 
 def test_one_failing_value_does_not_hide_the_others(server, monkeypatch):
@@ -253,7 +279,8 @@ def test_tool_names():
     assert {t.name for t in tools()} == {
         "pbeast_health", "list_partitions", "list_classes", "list_attributes", "list_objects",
         "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
-        "list_known_series", "get_series", "get_known_series", "get_counter_change"}
+        "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at",
+        "get_rate_statistics", "get_stream_rates_at"}
 
 
 def test_simulator_matches_the_documented_scenario(monkeypatch):
@@ -275,3 +302,128 @@ def test_conclusion_sentences(server):
                                "CONNECTED). It entered RUNNING at 2025-10-20 08:16:30 CEST.")
     server(body=[])
     assert call("get_state_at", **PDF)["conclusion"].startswith("It is unknown whether")
+
+
+def test_rates_have_units(server):
+    server(body=body((-3.5, 49939)))
+    r = call("get_rates_at", **PDF)
+    assert r["l1_rate"]["value"] == 49939 and r["l1_rate"]["unit"] == "Hz"
+    assert r["dead_time"]["unit"].startswith("fraction")
+
+
+def test_missing_rate_is_not_zero(server):
+    server(body=[])
+    r = call("get_rates_at", **PDF)
+    assert r["available"] is False and r["l1_rate"]["value"] is None
+
+
+def test_old_rate_is_not_reported_as_current(server):
+    server(body=body((-400, 50000)))
+    assert call("get_rates_at", **PDF)["l1_rate"]["available"] is False
+
+
+def test_rate_statistics(server):
+    server(body=body((0.5, 10), (1800, 30), (3590, 30)))
+    r = call("get_rate_statistics", rate="l1_rate", **WIN)
+    assert (r["min"], r["max"], r["unit"]) == (10, 30, "Hz") and r["unknown_seconds"] > 0
+
+
+def test_rate_statistics_without_data(server):
+    server(body=[])
+    assert call("get_rate_statistics", rate="dead_time", **WIN)["reason"] == "no_data"
+
+
+def test_unknown_rate(server):
+    assert call("get_rate_statistics", rate="x", **WIN)["reason"] == "unknown_rate"
+
+
+def stream(name, rate):
+    s = body((-5.5, rate))[0]
+    return {**s, "tags": {"object": srv.STREAMS + name}}
+
+
+def test_streams_are_sorted_and_total_is_separate(server):
+    server(body=[stream("Global", 15), stream("debug_x", 1), stream("physics_Main", 14)])
+    r = call("get_stream_rates_at", **PDF)
+    assert r["total"] == 15 and list(r["streams"]) == ["physics_Main", "debug_x"]
+
+
+def test_no_streams(server):
+    server(body=[])
+    assert call("get_stream_rates_at", **PDF)["reason"] == "no_data"
+
+
+def test_negative_look_ahead(server):
+    server(body=[])
+    assert call("get_state_at", **PDF, look_ahead_minutes=-10)["reason"] == "bad_window"
+
+
+def by_series(monkeypatch, state, value):
+    """Different replies for the state series and for everything else."""
+    def read(sid, *a, **k):
+        return body((-60.5, state if "RCStateInfo" in sid else value))
+    monkeypatch.setattr(pbeast, "read_series", read)
+
+
+def test_left_over_run_values_are_not_reported(monkeypatch):
+    # Seen live: "in a Physics run" at 08:00 although the state was NONE
+    by_series(monkeypatch, "NONE", "Physics")
+    r = call("get_run_at", **PDF)
+    assert r["run_active"] is False and r["reason"] == "no_active_run"
+    assert "run_type" not in r and r["conclusion"].startswith("No run was active")
+
+
+@pytest.mark.parametrize("state", ["RUNNING", "HLTSTOPPED"])
+def test_run_values_during_a_run(monkeypatch, state):
+    by_series(monkeypatch, state, 5)
+    r = call("get_run_at", **PDF)
+    assert r["run_active"] is True and r["run_number"]["value"] == 5
+
+
+def test_unknown_state_is_said_with_the_run_values(monkeypatch):
+    by_series(monkeypatch, None, 5)
+    r = call("get_run_at", **PDF)
+    assert r["run_active"] is None and "unknown whether a run" in r["conclusion"]
+
+
+def test_query_never_extends_beyond_now(server, monkeypatch):
+    now = datetime(2025, 10, 20, 6, 10, tzinfo=timezone.utc)
+    monkeypatch.setattr(srv.timeutil, "now", lambda: now)
+    server(body=[])
+    call("get_state_at", **PDF)                       # 08:00 CEST, ten minutes ago
+    assert int(server.seen[0].url.params["to"]) == int(now.timestamp())
+
+
+def test_time_a_few_minutes_ahead_is_future(server, monkeypatch):
+    monkeypatch.setattr(srv.timeutil, "now",
+                        lambda: datetime(2025, 10, 20, 5, 55, tzinfo=timezone.utc))
+    server(body=[])
+    for tool in ("get_state_at", "get_run_at", "get_rates_at", "get_stream_rates_at"):
+        assert call(tool, **PDF)["reason"] == "future_time"
+    assert server.seen == []
+
+
+def test_counter_ignores_values_that_ended_before_the_window(server):
+    server(body=body((-50, 1), (-40, 1), (0.5, 100), (60, 150)))
+    assert call("get_counter_change", counter="l1_triggers", **WIN)["change"] == 50
+
+
+def test_rates_search_two_minutes_back(server):
+    server(body=[])
+    call("get_rates_at", **PDF)
+    assert all(int(q.url.params["from"]) == MS0 // 1000 - 120 for q in server.seen)
+
+
+def test_run_values_search_two_hours_further_back(monkeypatch):
+    prev = {}
+    def read(sid, a, b, prev_seconds=60):
+        prev[sid.split(".")[2]] = prev_seconds
+        return body((-60.5, "RUNNING"))
+    monkeypatch.setattr(pbeast, "read_series", read)
+    call("get_run_at", **PDF)
+    assert prev["run_type"] == 7200 and prev["state"] == 60
+
+
+def test_transitions_say_that_the_cause_is_unknown(server):
+    server(body=body((-5.5, "RUNNING"), (60, "ROIBSTOPPED")))
+    assert call("get_state_transitions", **WIN)["cause"].startswith("not recorded")

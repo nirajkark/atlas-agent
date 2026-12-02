@@ -26,15 +26,24 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
 - Use a tool for every fact. Never guess, and never write example names or values.
 - Times: CERN time means timezone='CERN'. If the user gives a time without a zone, ask which
   zone; do not assume one. Always state the zone (CET/CEST/UTC) next to every time.
+- A value is in force at the time asked about; published_before/after only say when it was
+  published. Never call the time asked about a publication time.
 - Copy times exactly as the tool returns them (cern_local or utc). Never convert yourself.
 - "Was X running at T?" -> get_state_at. If running=false and next_running is set, also say
   when it entered RUNNING.
+- Rates and dead time: get_rates_at, get_rate_statistics, get_stream_rates_at. Give the unit.
+  Never say whether a value is normal, typical, high or low: the archive does not tell.
+- Never give a reason WHY something happened. Report the recorded changes and say that the
+  archive does not record the cause.
+- If the user says CET or CEST, pass exactly that as `timezone`; do not replace it by CERN.
+- You are read-only, and so is DAQ-1: nothing here can control the system. Never suggest a
+  tool for controlling it.
 - If a result has a `conclusion`, lead your answer with it.
 - If available=false, or running/state is null, the answer is "unknown": give the reason.
   Missing data never means "not running".
 - A single question may cover at most 2 hours. If window_too_large, ask for a shorter period;
   do not split it into many queries.
-- Questions about now/currently: do not ask for a time zone. Say that P-BEAST is an archive
+- Questions about now/currently: do not call a tool and do not ask for a time zone. Say that P-BEAST is an archive
   and that the current state is in IS (the DAQ-1 assistant).
 - Always call the tool, even if the period looks too long: the tool refuses safely.
   When asking for a shorter period, say at most 2 hours.
@@ -42,7 +51,7 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
 """
 
 
-async def mcp_tools(client: Client, verbose: bool) -> list[StructuredTool]:
+async def mcp_tools(client: Client, verbose: bool, record=None) -> list[StructuredTool]:
     """Expose every tool of the MCP server as a LangChain tool."""
     out = []
     for t in await client.list_tools():
@@ -50,7 +59,10 @@ async def mcp_tools(client: Client, verbose: bool) -> list[StructuredTool]:
             if verbose:
                 print(f"   [tool] {_name}({args})")
             r = await client.call_tool(_name, args, raise_on_error=False)
-            return json.dumps(r.structured_content or {"content": str(r.content)})
+            data = r.structured_content or {"content": str(r.content)}
+            if record:
+                record(_name, args, data)
+            return json.dumps(data)
         out.append(StructuredTool.from_function(coroutine=call, name=t.name,
                    description=t.description or "", args_schema=t.input_schema))
     return out
@@ -68,19 +80,33 @@ MAX_RETRIES = 2
 def _needs_no_data(question: str, reply: str) -> bool:
     """Replies that make no claim about the archive: asking for a missing zone, or saying
     that the present is not in the archive."""
-    q, r = question.lower(), reply.lower()
+    q, r = (re.sub("[\u2010-\u2015\u202f\u00a0]", lambda m: " " if m[0] in "\u202f\u00a0" else "-",
+                   x.lower()) for x in (question, reply))
     has_zone = re.search(r"\b(utc|gmt|cern|cet|cest|geneva)\b|[+-]\d\d:\d\d", q)
-    if not has_zone and "?" in r and "zone" in r:
+    asks = "?" in r or re.search(r"\b(please|need to know|specify|clarify)\b", r)
+    claims = re.search(r"\b(was|were) (not )?(\*+)?(not )?running\b", r)
+    if not has_zone and asks and not claims and re.search(r"time ?zone|\bzone\b|\butc\b", r):
         return True
     if re.search(r"2.hours?.{0,20}limit|limit.{0,20}2.hours?|at most 2.hours?", r) and "?" in r:
         return True
     return bool(re.search(r"\b(now|currently|current|today)\b", q)) and "daq-1" in r
 
 
+CONTROL = re.compile(r"^\s*(please\s+|can you\s+|could you\s+)*"
+                     r"(set|start|stop|configure|change|switch|restart|reset)\b", re.I)
+CONTROL_REPLY = ("I can't control anything: this assistant only reads the P-BEAST archive, and "
+                 "the DAQ-1 assistant is read-only too.")
+
+
+WHY = re.compile(r"\bwhy\b|\bcause[ds]?\b|\breason\b", re.I)
+CAUSAL = re.compile(r"\bbecause\b|\bdue to\b|\bcaused\b|\bas a result of\b|\bled to\b", re.I)
+NO_CAUSE = "The archive records what changed, not why."
+
+
 async def answer(agent, question: str) -> str:
     """Run the agent; never return silently and never pass off an unqueried answer as fact."""
     messages = [{"role": "user", "content": question}]
-    problem, unverified = "empty reply", None
+    problem, unverified, causal = "empty reply", None, False
     for _ in range(1 + MAX_RETRIES):
         try:
             out = await agent.ainvoke({"messages": messages})
@@ -90,9 +116,20 @@ async def answer(agent, question: str) -> str:
         bad = getattr(last, "invalid_tool_calls", None) or []
         used = any(getattr(m, "type", None) == "tool" for m in out["messages"])
         if last.content and not bad and used:
-            return last.content
+            if not WHY.search(question):
+                return last.content
+            if not CAUSAL.search(last.content):
+                return f"{NO_CAUSE}\n\n{last.content}"
+            problem = "the reply named a cause, but the archive records none"
+            messages = out["messages"][:-1] + [{"role": "user", "content":
+                f"(System note: {problem}. List only what changed and when. Do not use because, "
+                f"due to, caused or reason. Original question: {question})"}]
+            causal = True
+            continue
         if last.content and not bad:
             unverified, problem = last.content, "answered without calling any tool"
+            if CONTROL.search(question) and not used:
+                return CONTROL_REPLY
             if _needs_no_data(question, last.content):
                 return last.content
         else:
@@ -100,6 +137,8 @@ async def answer(agent, question: str) -> str:
         messages = out["messages"][:-1] + [{"role": "user", "content":
             f"(System note: {problem}. Call the right tool with valid JSON arguments, then "
             f"answer. Original question: {question})"}]
+    if causal:
+        return f"{NO_CAUSE} (The model kept naming a cause, so its reply is not shown.)"
     if unverified:
         return f"[Unverified: no P-BEAST data was queried]\n{unverified}"
     return f"[No answer: the model failed {1 + MAX_RETRIES} times ({problem}).]"

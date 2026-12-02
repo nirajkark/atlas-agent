@@ -99,6 +99,15 @@ def _load(partition: str, cls: str, attr: str, obj: str, a, b, prev: int = 60):
                        "approximate"} if series.maybe_downsampled(pts) else {})}
 
 
+def _published(at) -> dict:
+    """When the value really was published around the time asked about.
+
+    Between the two, P-BEAST archived no change; nothing need have been published then.
+    """
+    return {"published_before": timeutil.describe(at.seen) if at.seen else None,
+            "published_after": timeutil.describe(at.after) if at.after else None}
+
+
 LOOK_BACK = timedelta(minutes=15)
 
 
@@ -113,6 +122,8 @@ def get_state_at(partition: str, time: str, timezone: str = "",
     running". `next_running` is null if RUNNING was not entered in the part searched.
     """
     t = timeutil.parse(time, timezone)
+    if look_ahead_minutes < 0:
+        raise PBeastError("bad_window", "look_ahead_minutes must not be negative")
     a, b = t - LOOK_BACK, t + timedelta(minutes=look_ahead_minutes)
     if t > timeutil.now():
         raise PBeastError("future_time", "the requested time is in the future")
@@ -120,6 +131,14 @@ def get_state_at(partition: str, time: str, timezone: str = "",
     b = min(b, timeutil.now())
     segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
     at = series.value_at(segs, t)
+    if at.known and at.value == "RUNNING":
+        # A running controller publishes about every 20 s (checked on real data); an idle one
+        # may be silent for hours, so this applies to RUNNING only.
+        near = pbeast.read_updates(src["series"], timeutil.to_seconds(t - series.MAX_STALENESS),
+                                   timeutil.to_seconds(t + series.MAX_STALENESS) + 1)
+        if not near and timeutil.now() - t > series.MAX_STALENESS:
+            at = series.At(False, None, "RUNNING was archived before and after, but nothing was "
+                           "published within 5 minutes of this time", at.seen, at.after)
     nxt = series.next_entry(segs, t, "RUNNING")
     when = timeutil.describe(t)["cern_local"]
     if not at.known:
@@ -134,7 +153,7 @@ def get_state_at(partition: str, time: str, timezone: str = "",
             "partition": partition, "available": at.known, "time": timeutil.describe(t),
             "state": at.value, "running": at.value == "RUNNING" if at.known else None,
             "basis": at.reason,
-            "last_seen": timeutil.describe(at.seen) if at.seen else None,
+            **_published(at),
             "next_running": timeutil.describe(nxt) if nxt else None, **src}
 
 
@@ -154,6 +173,7 @@ def get_state_transitions(partition: str, start: str, end: str, timezone: str = 
             "transitions": [{"time": timeutil.describe(t), "from_state": o, "to_state": n}
                             for t, o, n in ch[:MAX_LISTED]],
             "truncated": len(ch) > MAX_LISTED,
+            "cause": "not recorded in the archive; a state change is not the reason for itself",
             **({} if segs else {"reason": "no_data", "detail": "no archived state in this window"}),
             **src}
 
@@ -166,14 +186,27 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
     """
     a, b = _window(start, end, timezone)
     segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    total = series.durations(segs, a, b)
+    silent = 0.0
+    for i, s in enumerate(segs):
+        lo, hi = max(s.start, a), min(segs[i + 1].start if i + 1 < len(segs) else s.end, b)
+        if s.value == "RUNNING" and hi > lo:
+            ups = [timeutil.from_millis(m) for m in pbeast.read_updates(
+                src["series"], timeutil.to_seconds(lo), timeutil.to_seconds(hi) + 1)]
+            silent += sum((y - x).total_seconds() for x, y in series.silent_gaps(ups, lo, hi))
+    if silent:
+        total["RUNNING"] -= silent
+        total["unknown"] = total.get("unknown", 0.0) + silent
     return {"partition": partition, "available": bool(segs),
-            "seconds_per_state": series.durations(segs, a, b), **src}
+            "seconds_per_state": total, **src}
 
 
 # Run type and recording are published once per run, so an older update may still be in force.
 # The search stays within the query limit: for a longer run they are reported as unknown
 # rather than fetched with a massive query.
 RUN_STALENESS = timeutil.MAX_WINDOW
+# States before a run. The *STOPPED states are a run being stopped, so they are not listed.
+NO_RUN = ("NONE", "INITIAL", "CONFIGURED", "CONNECTED")
 RUN_PREV = int(RUN_STALENESS.total_seconds())
 
 
@@ -181,25 +214,44 @@ RUN_PREV = int(RUN_STALENESS.total_seconds())
 def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
     """Run number, run type, recording flag and lumiblock archived at a time.
 
-    Run parameters persist after a run ends, so they may describe the previous run; use
-    get_state_at to know whether a run was active. Each value has its own availability.
+    The run-control state is checked first: values left over from an earlier run are not
+    reported. `run_active` is null if the state is unknown; the values may then belong to an
+    earlier run. Each value has its own availability.
     """
     t = timeutil.parse(time, timezone)
     a, b = t - LOOK_BACK, t + timedelta(seconds=1)
     timeutil.check_window(a, b)
     if t > timeutil.now():
         raise PBeastError("future_time", "the requested time is in the future")
+    try:
+        segs, _ = _load(partition, *catalog.SERIES["rc_state"], a, b)
+        st = series.value_at(segs, t)
+        state = st.value if st.known else None
+    except PBeastError as e:
+        if e.code != "not_found":
+            raise
+        state = None
+    when = timeutil.describe(t)["cern_local"]
+    if state in NO_RUN:
+        return {"conclusion": f"No run was active in {partition} at {when} (state {state}).",
+                "partition": partition, "time": timeutil.describe(t), "available": False,
+                "run_active": False, "state": state, "reason": "no_active_run"}
+    active = None if state is None else True
+    text = (f"It is unknown whether a run was active in {partition} at {when}; the values may "
+            "belong to an earlier run." if active is None else
+            f"A run was active in {partition} at {when} (state {state}).")
     items = {}
     for key in ("run_number", "run_type", "recording_enabled", "lumiblock"):
         try:
             segs, src = _load(partition, *catalog.SERIES[key], a, b, prev=RUN_PREV)
             at = series.value_at(segs, t, RUN_STALENESS)
             items[key] = {"available": at.known, "value": at.value, "basis": at.reason,
-                          "last_seen": timeutil.describe(at.seen) if at.seen else None,
+                          **_published(at),
                           "series": src["series"]}
         except PBeastError as e:
             items[key] = e.as_dict()
-    return {"partition": partition, "time": timeutil.describe(t),
+    return {"conclusion": text, "partition": partition, "time": timeutil.describe(t),
+            "run_active": active, "state": state,
             "available": any(i["available"] for i in items.values()), **items}
 
 
@@ -219,8 +271,8 @@ def _series_reply(partition, cls, attr, obj, start, end, tz) -> dict:
     segs, src = _load(partition, cls, attr, obj, a, b)
     r = {"partition": partition, "available": bool(segs), "total_segments": len(segs),
          "truncated": len(segs) > MAX_SEGMENTS,
-         "segments": [{"value": s.value, "first_seen": timeutil.describe(s.start),
-                       "last_seen": timeutil.describe(s.end)} for s in segs[:MAX_SEGMENTS]], **src}
+         "segments": [{"value": s.value, "first_published": timeutil.describe(s.start),
+                       "last_published": timeutil.describe(s.end)} for s in segs[:MAX_SEGMENTS]], **src}
     if not segs:
         r.update(reason="no_data", detail="no archived values in this window")
     return r
@@ -269,6 +321,82 @@ def get_counter_change(counter: str, partition: str, start: str, end: str,
             "first": {"value": values[0], "time": timeutil.describe(known[0].start)},
             "last": {"value": values[-1], "time": timeutil.describe(known[-1].end)},
             "reset_seen": reset, "change": None if reset else values[-1] - values[0], **src}
+
+
+@tool
+def get_rates_at(partition: str, time: str, timezone: str = "") -> dict:
+    """Trigger, event-building, HLT output and storage rates, and total dead time, at a time.
+
+    Values are the last ones archived at or before the time (see published_before). dead_time is a
+    fraction: 0.018 means 1.8 %. A rate says nothing about the run state: use get_state_at.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
+    items = {}
+    for key, unit in catalog.RATES.items():
+        try:
+            segs, src = _load(partition, *catalog.SERIES[key], a, b)
+            at = series.value_at(segs, t)
+            items[key] = {"available": at.known, "value": at.value, "unit": unit,
+                          "basis": at.reason,
+                          **_published(at),
+                          "series": src["series"]}
+        except PBeastError as e:
+            items[key] = e.as_dict()
+    return {"partition": partition, "time": timeutil.describe(t),
+            "available": any(i["available"] for i in items.values()), **items}
+
+
+@tool
+def get_rate_statistics(rate: str, partition: str, start: str, end: str,
+                        timezone: str = "") -> dict:
+    """Minimum, maximum and time-weighted mean of a rate between two times (at most 2 hours).
+
+    rate: l1_rate, eb_rate, hlt_output_rate, storage_rate, storage_bandwidth or dead_time.
+    Time without data is left out of the mean and reported as unknown_seconds. The mean
+    covers the whole period, including any part when no run was active.
+    """
+    if rate not in catalog.RATES:
+        raise PBeastError("unknown_rate", f"{rate!r} is not one of {list(catalog.RATES)}")
+    a, b = _window(start, end, timezone)
+    segs, src = _load(partition, *catalog.SERIES[rate], a, b)
+    st = series.statistics(segs, a, b)
+    if st is None:
+        raise PBeastError("no_data", "no archived values in this window", src["source"])
+    return {"partition": partition, "available": True, "rate": rate,
+            "unit": catalog.RATES[rate], **st, **src}
+
+
+STREAMS = "DF.TopMIG-IS:HLT.Counters."
+
+
+@tool
+def get_stream_rates_at(partition: str, time: str, timezone: str = "") -> dict:
+    """Storage event rate (Hz) of each data stream at a time, highest first.
+
+    'Global' is the total of all streams and is given separately. Only streams archived in the
+    two minutes before the time are listed.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
+    sid = pbeast.series_id(partition, "SFOngCounters", "WritingEventRate",
+                           STREAMS.replace(".", "[.]") + ".*")
+    rates = {}
+    for one in pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b), regexp=True):
+        name = one.get("tags", {}).get("object", "").removeprefix(STREAMS)
+        at = series.value_at(series.segments(series.points([one])), t)
+        if at.known:
+            rates[name] = at.value
+    if not rates:
+        raise PBeastError("no_data", "no stream rates archived at this time")
+    total = rates.pop("Global", None)
+    return {"partition": partition, "available": True, "time": timeutil.describe(t), "unit": "Hz",
+            "total": total, "streams": dict(sorted(rates.items(), key=lambda x: -x[1])),
+            "series": sid}
 
 
 if __name__ == "__main__":

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P-BEAST assistant</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--fg:#17212b;--mut:#5c6975;--line:#d8dfe5;--acc:#0b6e8a;--warn:#8a5a00;--warnbg:#fbf0db}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1519;--card:#172027;--fg:#e4eaef;--mut:#94a3af;--line:#28343d;--acc:#4cc0dd;--warn:#f0b44c;--warnbg:#33270e;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15.5px/1.55 system-ui,sans-serif}
+main{max-width:820px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:16px}
+h1{font-size:22px;margin:0}.sub{color:var(--mut);margin:2px 0 0;font-size:14px}
+form{display:flex;gap:8px;flex-wrap:wrap}input{flex:1 1 320px;min-width:0;padding:11px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);padding:8px 12px}
+button.go{background:var(--acc);border-color:var(--acc);color:#fff;padding:11px 20px}button:disabled{opacity:.5;cursor:default}
+#ex{display:flex;flex-wrap:wrap;gap:6px}#ex button{font-size:13px;color:var(--mut);text-align:left}
+#log{display:grid;gap:14px}.item{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
+.q{font-weight:600}.a{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px}.warn{background:var(--warnbg);color:var(--warn);padding:6px 10px;border-radius:6px;margin-top:8px;font-size:14px}
+.meta{color:var(--mut);font-size:13px;margin-top:8px}details{margin-top:8px;font-size:13.5px}summary{cursor:pointer;color:var(--acc)}
+pre{overflow:auto;max-height:340px;background:var(--bg);border-radius:6px;padding:10px;font-size:12px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style></head><body><main>
+<header><h1>P-BEAST assistant</h1><p class="sub">Questions about the past of ATLAS TDAQ. Read-only prototype: check the data under each answer. <span id="st"></span></p></header>
+<form id="f"><input id="q" maxlength="500" autocomplete="off" aria-label="Question" placeholder="Give a date and a time zone, e.g. 08:00 CERN time on 20 October 2025"><button class="go" id="go">Ask</button></form>
+<div id="ex"></div><div id="log" aria-live="polite"></div></main>
+<script>
+const EX=["Was the ATLAS partition running around 08:00 CERN local time on 20 October 2025?","Which state changes did ATLAS have between 08:00 and 09:00 CERN time on 20 October 2025?","Which run was ATLAS in at 08:30 CERN time on 20 October 2025?","What were the L1 rate and dead time of ATLAS at 08:30 CERN time on 20 October 2025?","Was ATLAS running at 08:00 CET on 20 October 2025?"];
+const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
+EX.forEach(x=>{const b=el("button","",x);b.type="button";b.onclick=()=>{$("q").value=x;$("f").requestSubmit()};$("ex").append(b)});
+fetch("api/status").then(r=>r.json()).then(s=>$("st").textContent=(s.pbeast?"P-BEAST reachable. ":"P-BEAST not reachable ("+s.detail+"). ")+(s.simulated?"Custom P-BEAST URL in use. ":"")+"Model: "+s.model+".").catch(()=>{});
+$("f").onsubmit=async e=>{e.preventDefault();const q=$("q").value.trim();if(!q||$("go").disabled)return;
+ const it=el("div","item"),a=el("div","a","Working…");it.append(el("div","q",q),a);$("log").prepend(it);$("go").disabled=true;
+ try{const r=await fetch("api/ask",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:q})});const d=await r.json();
+  a.textContent=d.error||d.answer;
+  if(!d.error){if(d.answer.startsWith("["))it.append(el("div","warn","This answer is not backed by archive data."));
+   it.append(el("div","meta",d.seconds+" s, "+d.calls.length+" tool call(s)"));
+   d.calls.forEach(c=>{const x=el("details");x.append(el("summary","",c.tool+"("+Object.entries(c.args).map(([k,v])=>k+"="+v).join(", ")+")"),el("pre","",JSON.stringify(c.result,null,1)));it.append(x)})}
+ }catch(_){a.textContent="The local server did not answer. Is ui.py still running?"}
+ $("go").disabled=false;$("q").focus()};
+</script></body></html>
