@@ -124,3 +124,14 @@ def test_why_questions():
 def test_other_questions_may_say_because():
     r = "Unknown because nothing was archived."
     assert asyncio.run(agent.answer(Fake((AIMessage(r), True)), "Was it running?")) == r
+
+
+def test_bridge_records_calls():
+    seen = []
+    async def go():
+        async with Client(srv.mcp) as c:
+            tools = {t.name: t for t in await agent.mcp_tools(c, False, lambda *a: seen.append(a))}
+            await tools["list_known_series"].ainvoke({"name_contains": "lumi"})
+    asyncio.run(go())
+    name, args, data = seen[0]
+    assert name == "list_known_series" and args == {"name_contains": "lumi"} and data["series"]

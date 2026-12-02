@@ -51,7 +51,7 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
 """
 
 
-async def mcp_tools(client: Client, verbose: bool) -> list[StructuredTool]:
+async def mcp_tools(client: Client, verbose: bool, record=None) -> list[StructuredTool]:
     """Expose every tool of the MCP server as a LangChain tool."""
     out = []
     for t in await client.list_tools():
@@ -59,7 +59,10 @@ async def mcp_tools(client: Client, verbose: bool) -> list[StructuredTool]:
             if verbose:
                 print(f"   [tool] {_name}({args})")
             r = await client.call_tool(_name, args, raise_on_error=False)
-            return json.dumps(r.structured_content or {"content": str(r.content)})
+            data = r.structured_content or {"content": str(r.content)}
+            if record:
+                record(_name, args, data)
+            return json.dumps(data)
         out.append(StructuredTool.from_function(coroutine=call, name=t.name,
                    description=t.description or "", args_schema=t.input_schema))
     return out
