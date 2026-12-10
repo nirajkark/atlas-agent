@@ -280,7 +280,7 @@ def test_tool_names():
         "pbeast_health", "list_partitions", "list_classes", "list_attributes", "list_objects",
         "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
         "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at",
-        "get_rate_statistics", "get_stream_rates_at"}
+        "get_rate_statistics", "get_stream_rates_at", "get_lhc_at", "get_controllers_at"}
 
 
 def test_simulator_matches_the_documented_scenario(monkeypatch):
@@ -427,3 +427,74 @@ def test_run_values_search_two_hours_further_back(monkeypatch):
 def test_transitions_say_that_the_cause_is_unknown(server):
     server(body=body((-5.5, "RUNNING"), (60, "ROIBSTOPPED")))
     assert call("get_state_transitions", **WIN)["cause"].startswith("not recorded")
+
+
+# --- service partitions, LHC and luminosity (checked on real P-BEAST, 2026-12-10) ----------
+
+def test_initial_has_another_root_controller(server):
+    server(body=body((0.5, "RUNNING")))
+    r = call("get_state_at", partition="initial", time="2025-10-20T08:00", timezone="CERN")
+    assert r["series"] == "initial.RCStateInfo.state.RunCtrl.DefaultRootController"
+    assert "DefaultRootController" in str(server.seen[0].url)
+
+
+def test_other_partitions_keep_root_controller(server):
+    server(body=body((0.5, "RUNNING")))
+    r = call("get_state_transitions", partition="OLC", start="2025-10-20T08:00",
+             end="2025-10-20T09:00", timezone="CERN")
+    assert r["series"] == "OLC.RCStateInfo.state.RunCtrl.RootController"
+
+
+def test_lhc_values_come_from_their_own_partition(server):
+    server(body=body((-600, "Fill <br>for physics<br>")))
+    r = call("get_lhc_at", time="2025-10-20T08:00", timezone="CERN")
+    assert r["beam_mode"]["series"] == "initial.DdcStringInfo.value.LHC.BeamMode"
+    assert r["fill_number"]["series"].startswith("OLC.FillSummary.FillNumber")
+    assert r["lhc_message"]["value"] == "Fill / for physics"
+
+
+def test_lhc_value_set_an_hour_before_is_in_force(server):
+    server(body=body((-3600, "INJECTION PHYSICS BEAM")))
+    r = call("get_lhc_at", time="2025-10-20T08:00", timezone="CERN")
+    assert r["beam_mode"]["available"] is True
+
+
+def test_known_series_names_the_partition_used(server):
+    server(body=body((0.5, "STABLE BEAMS")))
+    r = call("get_known_series", name="beam_mode", partition="ATLAS", start="2025-10-20T08:00",
+             end="2025-10-20T09:00", timezone="CERN")
+    assert r["series"].startswith("initial.") and "initial" in r["note"]
+
+
+def test_known_series_lists_lhc_names():
+    r = call("list_known_series", name_contains="beam")
+    assert r["series"]["beam_mode"]["partition"] == "initial"
+
+
+def test_no_data_does_not_claim_the_archive_lacks_it(server):
+    server(body=[])
+    r = call("get_series", partition="OLC", is_class="C", attribute="a", object_name="o",
+             start="2025-10-20T08:00", end="2025-10-20T09:00", timezone="CERN")
+    assert "other names may hold" in r["detail"]
+
+
+def ctrl(obj, *pts):
+    return {"label": obj, "tags": {"object": obj},
+            "datapoints": [[MS0 + int(s * 1000), v] for s, v in pts]}
+
+
+def test_controllers_and_faults(monkeypatch):
+    monkeypatch.setattr(pbeast, "objects", lambda *a: ["RunCtrl.A", "RunCtrl.B"])
+    data = {"state": [ctrl("RunCtrl.A", (-30, "RUNNING")), ctrl("RunCtrl.B", (-30, "RUNNING"))],
+            "fault": [ctrl("RunCtrl.A", (-30, 0)), ctrl("RunCtrl.B", (-30, 1))]}
+    monkeypatch.setattr(pbeast, "read_series", lambda sid, *a, **k: data[sid.split(".")[2]])
+    r = call("get_controllers_at", partition="OLC", time="2025-10-20T08:00", timezone="CERN")
+    assert r["count_per_state"] == {"RUNNING": 2} and r["in_fault"] == ["B"]
+
+
+def test_controllers_refuses_a_large_partition(monkeypatch):
+    monkeypatch.setattr(pbeast, "objects", lambda *a: [f"RunCtrl.{i}" for i in range(101)])
+    read = []
+    monkeypatch.setattr(pbeast, "read_series", lambda *a, **k: read.append(a) or [])
+    r = call("get_controllers_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN")
+    assert r["reason"] == "too_many_objects" and read == []

@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from fastmcp import Client
 
 import agent
+import catalog
 
 HERE = Path(__file__).parent
 URL = "https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries"
@@ -80,7 +81,7 @@ def cases(p: str, t: int) -> list:
     """(question, checker, expected) for one instant."""
     local = dt.datetime.fromtimestamp(t, Z)
     when, day = f"{local:%H:%M}", f"{local.day} {local:%B %Y}"
-    st = curl(f"{p}.RCStateInfo.state.RunCtrl.RootController", t - 900, t + 3600)
+    st = curl(f"{p}.RCStateInfo.state.{catalog.run_control(p)[2]}", t - 900, t + 3600)
     state = at(st, t)
     out = [(f"Was {p} running at {when} CERN time on {day}?", lambda r: check_state(r, state), state)]
     sec = running_seconds(st, t, t + 3600)

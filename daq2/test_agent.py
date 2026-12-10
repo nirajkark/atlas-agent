@@ -13,7 +13,7 @@ def test_bridge_calls_the_server_tools():
             tools = {t.name: t for t in await agent.mcp_tools(c, False)}
             return len(tools), await tools["list_known_series"].ainvoke({"name_contains": "lumi"})
     n, out = asyncio.run(go())
-    assert n == 16 and "lumiblock" in json.loads(out)["series"]
+    assert n == 18 and "lumiblock" in json.loads(out)["series"]
 
 
 def test_environment_reaches_the_server(monkeypatch):
@@ -135,3 +135,46 @@ def test_bridge_records_calls():
     asyncio.run(go())
     name, args, data = seen[0]
     assert name == "list_known_series" and args == {"name_contains": "lumi"} and data["series"]
+
+
+def test_not_in_archive_is_retried_then_noted():
+    claim = AIMessage("The archive does not contain the beam mode.")
+    assert ask((claim, True), (claim, True)).startswith("[Note: \"not in the archive\"")
+
+
+def test_not_in_archive_corrected_on_retry():
+    claim = AIMessage("The archive does not contain the beam mode.")
+    assert ask((claim, True), (AIMessage("Beam mode was STABLE BEAMS."), True)) == \
+        "Beam mode was STABLE BEAMS."
+
+
+def test_missing_cause_is_not_an_overclaim():
+    r = "The state changed at 08:16. The cause is not recorded in the archive."
+    assert not agent.OVERCLAIM.search(r)
+
+
+class Crash(Fake):
+    def __init__(self, *replies):
+        super().__init__(*replies)
+        self.asked = []
+
+    async def ainvoke(self, state):
+        self.asked.append(state["messages"])
+        if self.replies[0] == "crash":
+            self.replies.pop(0)
+            import httpx
+            import openai
+            raise openai.InternalServerError("HarmonyError", response=httpx.Response(
+                500, request=httpx.Request("POST", "http://x")), body=None)
+        return await super().ainvoke(state)
+
+
+def test_gateway_error_is_retried_with_a_changed_request():
+    f = Crash("crash", (AIMessage("ok"), True))
+    assert asyncio.run(agent.answer(f, "q")) == "ok"
+    assert f.asked[0] != f.asked[1] and "could not be read" in f.asked[1][0]["content"]
+
+
+def test_gateway_error_every_time_gives_up_explicitly():
+    r = asyncio.run(agent.answer(Crash("crash", "crash", "crash"), "q"))
+    assert r.startswith("[No answer") and "gateway error" in r

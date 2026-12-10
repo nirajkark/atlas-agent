@@ -4,7 +4,7 @@ Read-only FastMCP server answering questions about the **past**, e.g. "Was the p
 running around 08:00 CERN local time on 20 October 2025?"
 
 ```
-question -> agent.py (LLM) -MCP/stdio-> server.py (16 tools) -> pbeast.py -HTTPS-> P-BEAST
+question -> agent.py (LLM) -MCP/stdio-> server.py (18 tools) -> pbeast.py -HTTPS-> P-BEAST
                                            timeutil.py  series.py  catalog.py
 ```
 
@@ -77,6 +77,23 @@ key is read from `AIGW_API_KEY`, `daq2/.env` or `daq1/.env`.
 
 Demo without network: `uv run python sim_pbeast.py`, then
 `PBEAST_URL=http://127.0.0.1:8090` and partition `SIM_ATLAS` (invented data).
+
+## Service partitions: initial, initialL1CT, OLC (2026-12-10)
+
+- The top controller of `initial` is `RunCtrl.DefaultRootController`, not `RootController`
+  (`catalog.ROOT_CONTROLLER`). All three partitions were RUNNING for days around
+  2025-10-20: RUNNING there means their services run, not that ATLAS takes data.
+- LHC values are archived in `initial`, fill number and luminosity in `OLC`
+  (`catalog.CONDITIONS`). `get_lhc_at` reads them at a time; `get_known_series` over a period,
+  always from their own partition. The archive gives no units; the luminosity unit is not
+  stated, the beam-energy unit (GeV) is inferred.
+- `get_controllers_at` lists every run controller of a partition with state and fault. It
+  refuses partitions with more than 100 controllers (ATLAS) instead of a massive query.
+- No trigger rates were found in `initialL1CT` around 2025-10-20 09:50.
+- A reply saying the archive does not contain something is sent back once and, if repeated,
+  marked: a failed search only shows that the tools did not find it.
+- A gateway error (malformed model reply) is retried with a changed request; the same request
+  failed the same way at temperature 0.
 
 ## Open points
 

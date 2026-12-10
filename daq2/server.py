@@ -129,7 +129,7 @@ def get_state_at(partition: str, time: str, timezone: str = "",
         raise PBeastError("future_time", "the requested time is in the future")
     timeutil.check_window(a, b)
     b = min(b, timeutil.now())
-    segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    segs, src = _load(partition, *catalog.run_control(partition), a, b)
     at = series.value_at(segs, t)
     if at.known and at.value == "RUNNING":
         # A running controller publishes about every 20 s (checked on real data); an idle one
@@ -167,7 +167,7 @@ def get_state_transitions(partition: str, start: str, end: str, timezone: str = 
     A null state means the controller was not published, so its state was unknown.
     """
     a, b = _window(start, end, timezone)
-    segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    segs, src = _load(partition, *catalog.run_control(partition), a, b)
     ch = series.changes(segs, a, b)
     return {"partition": partition, "available": bool(segs), "total": len(ch),
             "transitions": [{"time": timeutil.describe(t), "from_state": o, "to_state": n}
@@ -185,7 +185,7 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
     'unknown' is time without archived information; do not count it as stopped.
     """
     a, b = _window(start, end, timezone)
-    segs, src = _load(partition, *catalog.SERIES["rc_state"], a, b)
+    segs, src = _load(partition, *catalog.run_control(partition), a, b)
     total = series.durations(segs, a, b)
     silent = 0.0
     for i, s in enumerate(segs):
@@ -224,7 +224,7 @@ def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
     if t > timeutil.now():
         raise PBeastError("future_time", "the requested time is in the future")
     try:
-        segs, _ = _load(partition, *catalog.SERIES["rc_state"], a, b)
+        segs, _ = _load(partition, *catalog.run_control(partition), a, b)
         st = series.value_at(segs, t)
         state = st.value if st.known else None
     except PBeastError as e:
@@ -258,9 +258,14 @@ def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
 @tool
 def list_known_series(name_contains: str = "") -> dict:
     """Series that get_known_series accepts by name, with their IS class/attribute/object."""
-    return {"available": True, "series": {
-        k: {"is_class": c, "attribute": a, "object": o}
-        for k, (c, a, o) in catalog.SERIES.items() if name_contains.lower() in k}}
+    found = {k: {"is_class": c, "attribute": a, "object": o}
+             for k, (c, a, o) in catalog.SERIES.items() if name_contains.lower() in k}
+    found.update({k: {"partition": p, "is_class": c, "attribute": a, "object": o, "meaning": m}
+                  for k, (p, c, a, o, m) in catalog.CONDITIONS.items()
+                  if name_contains.lower() in k})
+    return {"available": True, "series": found,
+            "note": "Names with a fixed partition (LHC, luminosity) are read from that "
+                    "partition whatever partition is asked about."}
 
 
 MAX_SEGMENTS = 50
@@ -274,7 +279,8 @@ def _series_reply(partition, cls, attr, obj, start, end, tz) -> dict:
          "segments": [{"value": s.value, "first_published": timeutil.describe(s.start),
                        "last_published": timeutil.describe(s.end)} for s in segs[:MAX_SEGMENTS]], **src}
     if not segs:
-        r.update(reason="no_data", detail="no archived values in this window")
+        r.update(reason="no_data", detail="no archived values for this exact series in this "
+                 "window; other names may hold the information")
     return r
 
 
@@ -291,9 +297,19 @@ def get_series(partition: str, is_class: str, attribute: str, object_name: str, 
 
 @tool
 def get_known_series(name: str, partition: str, start: str, end: str, timezone: str = "") -> dict:
-    """Like get_series, for a name from list_known_series (e.g. 'lumiblock')."""
+    """Like get_series, for a name from list_known_series (e.g. 'lumiblock', 'beam_mode').
+
+    LHC and luminosity names (beam_mode, stable_beams, beam_energy, lhc_message,
+    fill_number, luminosity, pileup_mu) are always read from their own partition.
+    """
+    if name in catalog.CONDITIONS:
+        part, c, a, o, meaning = catalog.CONDITIONS[name]
+        return {**_series_reply(part, c, a, o, start, end, timezone), "meaning": meaning,
+                **({"note": f"{name} is archived in partition {part}, not {partition}"}
+                   if partition != part else {})}
     if name not in catalog.SERIES:
-        raise PBeastError("unknown_series", f"{name!r} is not one of {sorted(catalog.SERIES)}")
+        raise PBeastError("unknown_series", f"{name!r} is not one of "
+                          f"{sorted([*catalog.SERIES, *catalog.CONDITIONS])}")
     return _series_reply(partition, *catalog.SERIES[name], start, end, timezone)
 
 
@@ -367,6 +383,85 @@ def get_rate_statistics(rate: str, partition: str, start: str, end: str,
         raise PBeastError("no_data", "no archived values in this window", src["source"])
     return {"partition": partition, "available": True, "rate": rate,
             "unit": catalog.RATES[rate], **st, **src}
+
+
+def _lhc_text(v):
+    """LHC page 1 messages are HTML fragments with <br> as line breaks."""
+    if not isinstance(v, str):
+        return v
+    return " / ".join(x.strip() for x in v.replace("<br>", "\n").splitlines() if x.strip())
+
+
+@tool
+def get_lhc_at(time: str, timezone: str = "") -> dict:
+    """LHC beam mode, stable-beams flag, beam energy, operator message, fill number, ATLAS
+    luminosity and pile-up (mu) at a time.
+
+    These are archived in partitions initial (LHC) and OLC (fill, luminosity), whatever
+    partition the question is about. Each value has its own availability; a value set up to
+    2 hours before the time counts as still in force. Beam mode and the stable-beams flag are
+    about the LHC, not about whether ATLAS was running: use get_state_at for that.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    a, b = t - LOOK_BACK, t + timedelta(seconds=1)
+    items = {}
+    for key, (part, cls, attr, obj, meaning) in catalog.CONDITIONS.items():
+        try:
+            segs, src = _load(part, cls, attr, obj, a, b, prev=RUN_PREV)
+            at = series.value_at(segs, t, RUN_STALENESS)
+            items[key] = {"available": at.known,
+                          "value": _lhc_text(at.value) if key == "lhc_message" else at.value,
+                          "meaning": meaning, "basis": at.reason, **_published(at),
+                          "series": src["series"]}
+        except PBeastError as e:
+            items[key] = e.as_dict()
+    return {"time": timeutil.describe(t),
+            "available": any(i["available"] for i in items.values()), **items}
+
+
+MAX_CONTROLLERS = 100
+
+
+@tool
+def get_controllers_at(partition: str, time: str, timezone: str = "") -> dict:
+    """Every run controller of a partition at a time: its state and whether it is in fault.
+
+    For partitions with at most 100 controllers (e.g. initial, initialL1CT, OLC); for a
+    large one such as ATLAS it refuses instead of making a massive query. `in_fault` lists
+    controllers with fault=true; a controller with an unknown state is listed in `unknown`.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
+    names = pbeast.objects(partition, "RCStateInfo", "state", timeutil.to_seconds(a),
+                           timeutil.to_seconds(b))
+    if len(names) > MAX_CONTROLLERS:
+        raise PBeastError("too_many_objects", f"{partition} has more than {MAX_CONTROLLERS} "
+                          "run controllers; ask about one controller or use get_state_at")
+    if not names:
+        raise PBeastError("no_data", f"no run controller of {partition} was archived in the "
+                          "two minutes before this time")
+    found = {}
+    for attr in ("state", "fault"):
+        sid = pbeast.series_id(partition, "RCStateInfo", attr, "RunCtrl[.].*")
+        for one in pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b),
+                                      regexp=True):
+            obj = one.get("tags", {}).get("object", "")
+            at = series.value_at(series.segments(series.points([one])), t)
+            found.setdefault(obj.removeprefix("RunCtrl."), {})[attr] = (
+                at.value if at.known else None)
+    states: dict = {}
+    for name, v in found.items():
+        states.setdefault(v.get("state") or "unknown", []).append(name)
+    fault = sorted(n for n, v in found.items() if v.get("fault") in (1, True))   # archived as 0/1
+    return {"partition": partition, "available": True, "time": timeutil.describe(t),
+            "total": len(found), "count_per_state": {k: len(v) for k, v in states.items()},
+            "in_fault": fault, "unknown": sorted(states.get("unknown", [])),
+            "controllers": dict(sorted(found.items())),
+            "series": f"{partition}.RCStateInfo.state|fault.RunCtrl.*"}
 
 
 STREAMS = "DF.TopMIG-IS:HLT.Counters."
