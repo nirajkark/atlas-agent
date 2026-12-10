@@ -31,6 +31,16 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
 - Copy times exactly as the tool returns them (cern_local or utc). Never convert yourself.
 - "Was X running at T?" -> get_state_at. If running=false and next_running is set, also say
   when it entered RUNNING.
+- The top controller differs per partition; get_state_at knows the names. Partitions such as
+  initial, initialL1CT and OLC are service partitions: RUNNING there means their services
+  run, not that ATLAS takes data.
+- Applications/controllers of a partition and whether any is in fault -> get_controllers_at.
+- LHC beam mode, stable beams, beam energy, LHC message, fill number, luminosity, pile-up ->
+  get_lhc_at (one time) or get_known_series (a period). Stable beams is the LHC beam mode,
+  never the ATLAS run state.
+- If you did not find something, say "I could not find it with my tools". Never say the
+  archive does not contain, record or have it: you only searched part of it. (Saying the
+  archive does not record the CAUSE of a change is correct.)
 - Rates and dead time: get_rates_at, get_rate_statistics, get_stream_rates_at. Give the unit.
   Never say whether a value is normal, typical, high or low: the archive does not tell.
 - Never give a reason WHY something happened. Report the recorded changes and say that the
@@ -102,20 +112,53 @@ WHY = re.compile(r"\bwhy\b|\bcause[ds]?\b|\breason\b", re.I)
 CAUSAL = re.compile(r"\bbecause\b|\bdue to\b|\bcaused\b|\bas a result of\b|\bled to\b", re.I)
 NO_CAUSE = "The archive records what changed, not why."
 
+# "Not in the archive" is a claim about all of P-BEAST; a failed search only shows that the
+# tools did not find it (seen on 2026-12-10 for beam mode, luminosity and fill, all archived).
+OVERCLAIM = re.compile(r"archive (does not|doesn't|did not|didn't) (contain|have|hold|include|"
+                       r"store)|(is|are) not (archived|stored) in|not in the archive|"
+                       r"archive (has|contains) no\b|no (such |recorded )?\w+[- ]?\w* series "
+                       r"(exists|in the archive)", re.I)
+NOT_FOUND = ("[Note: \"not in the archive\" here only means the assistant's tools did not find "
+             "it; the archive may still hold it.]")
+
+
+def _server_error(e: Exception) -> bool:
+    """Errors 5xx of the gateway, e.g. a malformed reply of the model (HarmonyError)."""
+    return isinstance(e, openai.InternalServerError) or isinstance(
+        e.__cause__, openai.InternalServerError)
+
 
 async def answer(agent, question: str) -> str:
     """Run the agent; never return silently and never pass off an unqueried answer as fact."""
     messages = [{"role": "user", "content": question}]
-    problem, unverified, causal = "empty reply", None, False
+    problem, unverified, causal, overclaim = "empty reply", None, False, None
     for _ in range(1 + MAX_RETRIES):
         try:
             out = await agent.ainvoke({"messages": messages})
         except openai.APIConnectionError:
             return "[No answer: cannot reach the LLM gateway; check the VPN.]"
+        except Exception as e:
+            if not _server_error(e):
+                raise
+            # The same request would fail the same way at temperature 0: change it.
+            problem = "the model's reply could not be read (gateway error)"
+            messages = [{"role": "user", "content": f"(System note: your previous reply could "
+                         f"not be read. Call one tool at a time with valid JSON arguments. "
+                         f"Question: {question})"}]
+            continue
         last = out["messages"][-1]
         bad = getattr(last, "invalid_tool_calls", None) or []
         used = any(getattr(m, "type", None) == "tool" for m in out["messages"])
+        if last.content and not bad and used and OVERCLAIM.search(last.content) and not overclaim:
+            overclaim = last.content
+            messages = out["messages"][:-1] + [{"role": "user", "content":
+                "(System note: you said the archive does not contain something, but you only "
+                "searched part of it. Check list_known_series and get_lhc_at; if still not found, "
+                f"say you could not find it with your tools. Original question: {question})"}]
+            continue
         if last.content and not bad and used:
+            if OVERCLAIM.search(last.content):
+                return f"{NOT_FOUND}\n\n{last.content}"
             if not WHY.search(question):
                 return last.content
             if not CAUSAL.search(last.content):

@@ -37,6 +37,35 @@ SERIES = {
                   "L1CT.CTP.Instantaneous.BusyFractions/ctpcore_objects[9]"),
 }
 
+# The top run controller is not called RootController everywhere: in partition initial it is
+# RunCtrl.DefaultRootController, the only RCStateInfo object there (P-BEAST, 2026-12-10).
+ROOT_CONTROLLER = {"initial": "RunCtrl.DefaultRootController"}
+
+
+def run_control(partition: str, attribute: str = "state") -> tuple[str, str, str]:
+    """(class, attribute, object) of the top run controller of a partition."""
+    return "RCStateInfo", attribute, ROOT_CONTROLLER.get(partition, "RunCtrl.RootController")
+
+
+# LHC and luminosity values are archived in ONE partition only, whatever partition the question
+# is about: (partition, class, attribute, object, unit or meaning). All returned data for
+# 2025-10-20 (P-BEAST, 2026-12-10). The archive states no units; where one is given it is
+# inferred and says so.
+CONDITIONS = {
+    "beam_mode": ("initial", "DdcStringInfo", "value", "LHC.BeamMode", "LHC beam mode"),
+    "stable_beams": ("initial", "DdcIntInfo", "value", "LHC.StableBeamsFlag",
+                     "1 = stable beams declared"),
+    "beam_energy": ("initial", "DdcFloatInfo", "value", "LHC.BeamEnergy",
+                    "GeV per beam (inferred: 6799 at flat top on 2025-10-20)"),
+    "lhc_message": ("initial", "DdcStringInfo", "value", "LHC.LHCPage1Msg",
+                    "free text of the LHC operators"),
+    "fill_number": ("OLC", "FillSummary", "FillNumber", "OLC2COOL-OUT.FillSummary", "LHC fill"),
+    "luminosity": ("OLC", "OCLumi", "CalibLumi", "OLC.OLCApp/ATLAS_PREFERRED_Inst",
+                   "ATLAS preferred instantaneous luminosity; unit not stated in the archive"),
+    "pileup_mu": ("OLC", "OCLumi", "Mu", "OLC.OLCApp/ATLAS_PREFERRED_Inst",
+                  "mean interactions per bunch crossing"),
+}
+
 # Units and meaning as given by the dashboard panel titles.
 RATES = {"l1_rate": "Hz", "eb_rate": "Hz", "hlt_output_rate": "Hz", "storage_rate": "Hz",
          "storage_bandwidth": "B/s", "dead_time": "fraction (0-1)"}
