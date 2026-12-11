@@ -69,13 +69,43 @@ def _close(x: float, written: str, values: set[float]) -> bool:
     return any(abs(x - v * s) <= tol for v in values for s in SCALES)
 
 
+def _source_times(sources: str) -> dict:
+    """(hour, minute, second or None) -> zone labels the sources give that clock time."""
+    out: dict = {}
+    for m in SOURCE_TIME.finditer(sources):
+        out.setdefault((int(m[1]), m[2], m[3]), set()).add(_zone(m[4], m[5]))
+    return out
+
+
+def _zones_of(src_times: dict, h: int, mm: str, ss: str | None) -> set:
+    return set().union(*[v for (sh, sm, s), v in src_times.items()
+                         if sh == h and sm == mm and (ss is None or s == ss)] or [set()])
+
+
+def repair_zones(answer: str, sources: str) -> tuple[str, list[str]]:
+    """Correct a wrong zone label on a time copied from a tool: if the sources give this exact
+    clock time with ONE zone only, and the answer labels it with another, use the sources' zone.
+    ("09:49:59 CET" -> "09:49:59 CEST" when the tool said 09:49:59 CEST.) Returns the text and
+    the corrections. Times the model converted itself are left alone (they fail the check)."""
+    src_times = _source_times(sources)
+    out, fixed, last = [], [], 0
+    for m in TIME.finditer(answer):
+        if not m[4]:
+            continue
+        z = _zone(m[4])
+        zones = _zones_of(src_times, int(m[1]), m[2], m[3]) - {None}
+        if len(zones) == 1 and z not in zones:
+            right = zones.pop()
+            out += [answer[last:m.start(4)], right]
+            last = m.end(4)
+            fixed.append(f"{m[0].strip()} -> {right}")
+    return "".join(out) + answer[last:], fixed
+
+
 def ungrounded(answer: str, sources: str) -> list[str]:
     """Numbers and times in `answer` that no source supports, in order of appearance."""
     text = _plain(answer)
-    src_times = {}
-    for m in SOURCE_TIME.finditer(sources):
-        key = (int(m[1]), m[2], m[3])
-        src_times.setdefault(key, set()).add(_zone(m[4], m[5]))
+    src_times = _source_times(sources)
     src_secs = set()
     for m in re.finditer(r"\d+(?:\.\d+)?", sources):
         src_secs.add(float(m[0]))
@@ -85,8 +115,7 @@ def ungrounded(answer: str, sources: str) -> list[str]:
     for m in TIME.finditer(text):
         used.append(m.span())
         h, mm, ss, z = int(m[1]), m[2], m[3], _zone(m[4])
-        zones = set().union(*[v for (sh, sm, s), v in src_times.items()
-                              if sh == h and sm == mm and (ss is None or s == ss)] or [set()])
+        zones = _zones_of(src_times, h, mm, ss)
         hit = bool(zones) or any(k[0] == h and k[1] == mm for k in src_times) and ss is None
         if hit and z and z not in zones:
             bad.append(m[0].strip())          # right clock time, wrong zone label

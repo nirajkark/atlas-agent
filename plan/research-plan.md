@@ -196,6 +196,17 @@ the previous one is done, except where marked "in parallel".
 - Fix the wording rule: tool conclusions name the meaning ("run in progress"), never bare
   "running".
 - **Done when:** E1, E4 and E5 are answered correctly from fixtures, and the switch works.
+- **Progress 2026-12-11.** *Taking data* done: `get_taking_data_at` and
+  `get_taking_data_periods` (RUNNING and L1 rate above 0, rule confirmed by the supervisor).
+  Dev split 101/106: the two taking-data failures are fixed; the apparent gain in "problem"
+  questions is guessing (see bench/results/20261211-taking-data-gpt-oss-20b-dev.md).
+  *Problem present* done: `get_problem_at` and `get_problem_periods` (fault flag, error reasons,
+  bad children). Dev split 106/106 (bench/results/20261211-problem-gpt-oss-20b-dev.md). Open:
+  following the error below the root controller needs new recordings of child controllers;
+  wrong zone labels fixed (8 -> 0 flagged answers; repair plus prompt rule); the on/off switch
+  for the comparison. Held-out split run once: 44/46; 45/46 after fixing an answer-key bug
+  (hidden seconds in question times). The remaining failure is real: a stale stable-beams flag
+  (held since 2025-09-17) trusted over the beam mode; next concept: *stable beams*.
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:
