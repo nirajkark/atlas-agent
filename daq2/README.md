@@ -4,7 +4,7 @@ Read-only FastMCP server answering questions about the **past**, e.g. "Was the p
 running around 08:00 CERN local time on 20 October 2025?"
 
 ```
-question -> agent.py (LLM) -MCP/stdio-> server.py (19 tools) -> pbeast.py -HTTPS-> P-BEAST
+question -> agent.py (LLM) -MCP/stdio-> server.py (23 tools) -> pbeast.py -HTTPS-> P-BEAST
                                            timeutil.py  series.py  catalog.py
 ```
 
@@ -19,6 +19,11 @@ question -> agent.py (LLM) -MCP/stdio-> server.py (19 tools) -> pbeast.py -HTTPS
   2025 was run before them.
 - Known weakness: asked WHY a run stopped, gpt-oss-20b may write "because the state changed",
   although it also says that the archive does not record the reason.
+- Known weakness: "Was ATLAS taking data?" is answered from the Run Control state alone. On
+  2 June 2025 ATLAS stayed RUNNING with no triggers and the agent answered "yes" twice
+  (`evals/20261210-june2-running-without-triggers.md`).
+- The archive this client reads is not live: on 2026-12-10 its newest data was from
+  2026-12-03 09:51 UTC, and new data seemed to arrive about once a week.
 
 ## Rules
 
@@ -26,7 +31,9 @@ question -> agent.py (LLM) -MCP/stdio-> server.py (19 tools) -> pbeast.py -HTTPS
 2. **Every time has a zone.** Input without one is refused; hours skipped or repeated by the
    clock change are refused; output gives CERN local time (CET/CEST) and UTC.
 3. **No massive queries.** Windows are at most 2 h, enforced before any request.
-4. **Exact series.** Regular expressions are off and raw data is requested.
+4. **Exact series.** Raw data is requested and regular expressions are off, except two fixed
+   patterns of our own: the run controllers of one partition (`get_controllers_at`, refused
+   above 100 controllers) and the storage streams (`get_stream_rates_at`).
 5. **Traceable.** Replies name the series, the window and the endpoint.
    A date without a time, an offset contradicting the zone, and CET/CEST out of season are
    refused too.
@@ -89,11 +96,21 @@ Demo without network: `uv run python sim_pbeast.py`, then
   stated, the beam-energy unit (GeV) is inferred.
 - `get_controllers_at` lists every run controller of a partition with state and fault. It
   refuses partitions with more than 100 controllers (ATLAS) instead of a massive query.
-- No trigger rates were found in `initialL1CT` around 2025-10-20 09:50.
+- No trigger rates were found in `initialL1CT` around 2025-10-20 09:50. The central trigger
+  rates are archived in partition ATLAS instead (`CtpcoreTriggerRateInfo`, object
+  `L1CT.CTPCORE.Instantaneous.TriggerRates`; not used by the tools yet).
 - A reply saying the archive does not contain something is sent back once and, if repeated,
   marked: a failed search only shows that the tools did not find it.
 - A gateway error (malformed model reply) is retried with a changed request; the same request
   failed the same way at temperature 0.
+
+## Shared code (Stage 2, 2026-12-11)
+
+The answer loop (`agent.answer`), tool bridge, key loading, tool registration (`server.tool`),
+time format and root-controller table now come from `common/tdaq_common`, the same code as
+DAQ-1 (see `common/README.md`). New: a grounding mark under answers with a number or time
+that no tool returned, a step limit of 12 tool calls, long text cut at 600 characters,
+optional traces (`TDAQ_TRACE`) and call logs (`TDAQ_SERVER_LOG`).
 
 ## Open points
 

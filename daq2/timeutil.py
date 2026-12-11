@@ -3,9 +3,11 @@
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from tdaq_common import tdaq
+
 from errors import PBeastError
 
-CERN = ZoneInfo("Europe/Zurich")
+CERN = tdaq.CERN
 ALIASES = {"cern": "Europe/Zurich", "geneva": "Europe/Zurich", "utc": "UTC", "z": "UTC"}
 
 FIXED = {"CET": timezone(timedelta(hours=1)), "CEST": timezone(timedelta(hours=2))}
@@ -69,11 +71,7 @@ def parse(text: str, tz: str | None = None) -> datetime:
     return t.astimezone(timezone.utc)
 
 
-def describe(t: datetime) -> dict:
-    """An instant, always labelled with its zone."""
-    local, utc = t.astimezone(CERN), t.astimezone(timezone.utc)
-    return {"cern_local": local.strftime("%Y-%m-%d %H:%M:%S ") + local.tzname(),
-            "utc": utc.strftime("%Y-%m-%d %H:%M:%S UTC")}
+describe = tdaq.describe      # one format for DAQ-1 and DAQ-2
 
 
 # P-BEAST units (bin/server_web.cpp, pbeast/series-data.h): request parameters `from`/`to`

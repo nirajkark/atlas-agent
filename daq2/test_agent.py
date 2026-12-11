@@ -13,7 +13,7 @@ def test_bridge_calls_the_server_tools():
             tools = {t.name: t for t in await agent.mcp_tools(c, False)}
             return len(tools), await tools["list_known_series"].ainvoke({"name_contains": "lumi"})
     n, out = asyncio.run(go())
-    assert n == 19 and "lumiblock" in json.loads(out)["series"]
+    assert n == 23 and "lumiblock" in json.loads(out)["series"]
 
 
 def test_environment_reaches_the_server(monkeypatch):
@@ -36,7 +36,8 @@ class Fake:
 
     async def ainvoke(self, state):
         msg, used = self.replies.pop(0)
-        mid = [ToolMessage(content="{}", tool_call_id="t")] if used else []
+        # A tool result that supports the times in the replies below (grounding check).
+        mid = [ToolMessage(content='{"time": "20:09:00 CET"}', tool_call_id="t")] if used else []
         return {"messages": [HumanMessage("q"), *mid, msg]}
 
 
