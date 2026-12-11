@@ -4,6 +4,8 @@ All entries returned data from P-BEAST for partition ATLAS on 2025-10-20 (probe.
 2026-12-01).
 """
 
+from tdaq_common import tdaq
+
 SERIES = {
     "rc_state": ("RCStateInfo", "state", "RunCtrl.RootController"),
     "rc_fault": ("RCStateInfo", "fault", "RunCtrl.RootController"),
@@ -37,14 +39,9 @@ SERIES = {
                   "L1CT.CTP.Instantaneous.BusyFractions/ctpcore_objects[9]"),
 }
 
-# The top run controller is not called RootController everywhere: in partition initial it is
-# RunCtrl.DefaultRootController, the only RCStateInfo object there (P-BEAST, 2026-12-10).
-ROOT_CONTROLLER = {"initial": "RunCtrl.DefaultRootController"}
-
-
 def run_control(partition: str, attribute: str = "state") -> tuple[str, str, str]:
-    """(class, attribute, object) of the top run controller of a partition."""
-    return "RCStateInfo", attribute, ROOT_CONTROLLER.get(partition, "RunCtrl.RootController")
+    """(class, attribute, object) of the top run controller of a partition (tdaq_common.tdaq)."""
+    return "RCStateInfo", attribute, "RunCtrl." + tdaq.root_controller(partition)
 
 
 # LHC and luminosity values are archived in ONE partition only, whatever partition the question

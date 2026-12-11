@@ -50,6 +50,9 @@ def _message(text: str) -> str:
 
 
 def get_json(method: str, params: dict | None = None):
+    if os.environ.get("PBEAST_REPLAY"):        # recorded fixtures instead of the server
+        import replay
+        return replay.get_json(os.environ["PBEAST_REPLAY"], method, params or {})
     url = f"{base_url()}/tdaq/pbeast/{method}"
     try:
         with _client() as c:
