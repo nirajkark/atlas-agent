@@ -4,7 +4,7 @@ Read-only FastMCP server answering questions about the **past**, e.g. "Was the p
 running around 08:00 CERN local time on 20 October 2025?"
 
 ```
-question -> agent.py (LLM) -MCP/stdio-> server.py (18 tools) -> pbeast.py -HTTPS-> P-BEAST
+question -> agent.py (LLM) -MCP/stdio-> server.py (19 tools) -> pbeast.py -HTTPS-> P-BEAST
                                            timeutil.py  series.py  catalog.py
 ```
 
@@ -102,7 +102,8 @@ Demo without network: `uv run python sim_pbeast.py`, then
   silence is unknown. An idle controller may be silent for hours (ATLAS on 2025-10-20
   published NONE at 01:45:15 and next at 08:09:14), so an idle state rests on the
   publications before and after. `get_run_at` and other series are not checked.
-- Grafana "Basic Dashboard for ATLAS" (18 panels): 14 are readable by name or with a
-  dedicated tool; storage bandwidth only as the total, not per stream; the three ROS panels
-  (patterns over many objects) are not supported. Series names were compared, not plots.
+- Grafana "Basic Dashboard for ATLAS" (18 panels): 17 are readable by name or with a
+  dedicated tool (including all 3 ROS Information panels via `get_ros_at`); storage
+  bandwidth is readable only as the Global total, not per stream. Series names were
+  compared, not plots.
 - Run type and recording are unknown when set more than 2 h before the requested time.

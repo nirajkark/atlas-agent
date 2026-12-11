@@ -43,6 +43,9 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
   archive does not record the CAUSE of a change is correct.)
 - Rates and dead time: get_rates_at, get_rate_statistics, get_stream_rates_at. Give the unit.
   Never say whether a value is normal, typical, high or low: the archive does not tell.
+- ROS / ROL input bandwidth (MB/s), ROS request rate (Hz), and most recent LVL1 ID received ->
+  get_ros_at (pass a single `metric` when only one is asked; use `ros_filter` for a specific
+  ROS/subsystem like 'IBL'). Never report 4294967295 (0xFFFFFFFF) as an active LVL1 ID.
 - Never give a reason WHY something happened. Report the recorded changes and say that the
   archive does not record the cause.
 - If the user says CET or CEST, pass exactly that as `timezone`; do not replace it by CERN.

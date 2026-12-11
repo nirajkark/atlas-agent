@@ -494,6 +494,143 @@ def get_stream_rates_at(partition: str, time: str, timezone: str = "") -> dict:
             "series": sid}
 
 
+ROS_PREFIX = "DF.ROS."
+MAX_ROS_TOP = 50
+
+
+def _unpack_channels(value) -> list[int | float]:
+    """Flatten P-BEAST RobinNP array datapoints ([[v0], [v1], ...]) into numeric channel values."""
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value:
+        v = item[0] if isinstance(item, list) and len(item) == 1 else item
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out.append(v)
+    return out
+
+
+def _ros_metric(partition: str, t, a, b, metric: str, ros_filter: str, top_n: int) -> dict:
+    cls, attr, regex, is_array, unit, meaning = catalog.ROS_PANELS[metric]
+    sid = pbeast.series_id(partition, cls, attr, regex)
+    raw = pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b), regexp=True)
+    needle = ros_filter.lower()
+    matched = {}
+    for one in raw:
+        obj = one.get("tags", {}).get("object", "") or one.get("label", "")
+        short = obj.removeprefix(ROS_PREFIX)
+        if needle and needle not in short.lower():
+            continue
+        at = series.value_at(series.segments(series.points([one])), t)
+        if at.known:
+            matched[short] = at.value
+    if not matched:
+        return {"available": False, "reason": "no_data",
+                "detail": "no matching ROS data archived in the two minutes before this time",
+                "unit": unit, "meaning": meaning, "series": sid}
+
+    if metric == "rol_input_bandwidth":
+        modules = {}
+        active_rols = 0
+        max_rol = 0.0
+        for name, val in matched.items():
+            ch = _unpack_channels(val)
+            active = [x for x in ch if x > 0]
+            active_rols += len(active)
+            if active:
+                max_rol = max(max_rol, max(active))
+            modules[name] = round(sum(ch), 4)
+        ranked = sorted(modules.items(), key=lambda x: (-x[1], x[0]))
+        return {
+            "available": True, "unit": unit, "meaning": meaning, "series": sid,
+            "module_count": len(modules), "active_rol_count": active_rols,
+            "total_bandwidth_mb_s": round(sum(modules.values()), 4),
+            "max_rol_mb_s": round(max_rol, 4),
+            "top_modules": dict(ranked[:top_n]),
+        }
+
+    if metric == "ros_request_rate":
+        vals = {n: v for n, v in matched.items()
+                if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        if not vals:
+            return {"available": False, "reason": "no_data",
+                    "detail": "no numeric ROS request rates archived at this time",
+                    "unit": unit, "meaning": meaning, "series": sid}
+        ranked = sorted(vals.items(), key=lambda x: (-x[1], x[0]))
+        nums = list(vals.values())
+        return {
+            "available": True, "unit": unit, "meaning": meaning, "series": sid,
+            "ros_count": len(vals), "zero_rate_count": sum(1 for x in nums if x == 0),
+            "total_rate_hz": round(sum(nums), 3),
+            "min_hz": round(min(nums), 3), "max_hz": round(max(nums), 3),
+            "mean_hz": round(sum(nums) / len(nums), 3),
+            "top_ros": dict(ranked[:top_n]),
+        }
+
+    # metric == "most_recent_l1id": filter out 0xFFFFFFFF (4294967295) inactive-channel sentinel
+    active_ids: list[int] = []
+    inactive_rols = 0
+    mod_min: dict[str, int] = {}
+    for name, val in matched.items():
+        ch = _unpack_channels(val)
+        good = [int(x) for x in ch if int(x) != catalog.L1ID_UNSET]
+        inactive_rols += len(ch) - len(good)
+        if good:
+            active_ids.extend(good)
+            mod_min[name] = min(good)
+    if not active_ids:
+        return {"available": False, "reason": "no_active_channels",
+                "detail": "all archived ROL channels hold the unset sentinel (4294967295 / 0xFFFFFFFF)",
+                "unit": unit, "meaning": meaning, "unset_sentinel": catalog.L1ID_UNSET,
+                "module_count": len(matched), "inactive_rol_count": inactive_rols, "series": sid}
+    lo, hi = min(active_ids), max(active_ids)
+    lagging = sorted(mod_min.items(), key=lambda x: (x[1], x[0]))
+    return {
+        "available": True, "unit": unit, "meaning": meaning, "series": sid,
+        "unset_sentinel": catalog.L1ID_UNSET,
+        "module_count": len(matched), "active_module_count": len(mod_min),
+        "active_rol_count": len(active_ids), "inactive_rol_count": inactive_rols,
+        "min_l1id": lo, "max_l1id": hi, "spread": hi - lo,
+        "lowest_l1id_modules": dict(lagging[:top_n]),
+    }
+
+
+@tool
+def get_ros_at(partition: str, time: str, metric: str = "all", timezone: str = "",
+               ros_filter: str = "", top_n: int = 10) -> dict:
+    """ROS (Read-Out System) snapshot at a time covering the three Grafana ROS panels:
+    rol_input_bandwidth (MB/s), ros_request_rate (Hz), and most_recent_l1id (uint32 L1ID).
+
+    Pass a single `metric` name when only one is asked (faster), or 'all' for all three.
+    Uses a 2-minute snapshot window. `ros_filter` filters ROS/module names by case-insensitive
+    substring (e.g. 'IBL', 'ROS-FWD-AFP-00'). `top_n` (1-50) bounds how many top/lagging
+    modules are listed. For most_recent_l1id, 4294967295 (0xFFFFFFFF) is the inactive-channel
+    sentinel and is excluded from min/max/spread.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    if metric != "all" and metric not in catalog.ROS_PANELS:
+        raise PBeastError("unknown_metric",
+                          f"{metric!r} is not 'all' or one of {list(catalog.ROS_PANELS)}")
+    if not 1 <= top_n <= MAX_ROS_TOP:
+        raise PBeastError("bad_limit", f"top_n must be between 1 and {MAX_ROS_TOP}")
+    a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
+    chosen = list(catalog.ROS_PANELS) if metric == "all" else [metric]
+    results = {}
+    for m in chosen:
+        try:
+            results[m] = _ros_metric(partition, t, a, b, m, ros_filter, top_n)
+        except PBeastError as e:
+            results[m] = e.as_dict()
+    return {
+        "partition": partition, "time": timeutil.describe(t),
+        "available": any(v.get("available") for v in results.values()),
+        **({"ros_filter": ros_filter} if ros_filter else {}),
+        **results,
+    }
+
+
 if __name__ == "__main__":
     logging.getLogger("fastmcp").setLevel(logging.WARNING)
     mcp.run(show_banner=False)
