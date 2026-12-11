@@ -119,7 +119,10 @@ def q(case, category, question, judge, expected, **extra):
 def times(case, n):
     a = int((case.start + timedelta(minutes=10)).timestamp())
     b = int((case.end - timedelta(minutes=5)).timestamp())
-    return [a + (b - a) * i // (n - 1) for i in range(n)] if n > 1 else [a]
+    # Whole minutes: the question shows HH:MM, so the answer key must be computed at that minute
+    # (before 2026-12-11 it used hidden seconds, e.g. 09:02:30 for a question saying 09:02).
+    ts = [a + (b - a) * i // (n - 1) for i in range(n)] if n > 1 else [a]
+    return [x - x % 60 for x in ts]
 
 
 def per_case(case):

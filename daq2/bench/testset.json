@@ -97,7 +97,7 @@
   "category": "rate",
   "question": "What was the L1 rate of ATLAS at 09:02 CERN time on 20 October 2025?",
   "judge": "number",
-  "expected": 49962,
+  "expected": 49814,
   "tolerance": 0.001,
   "id": "fa65459c",
   "split": "heldout"
@@ -800,7 +800,7 @@
   "category": "rate",
   "question": "What was the L1 rate of ATLAS at 19:02 CERN time on 17 September 2025?",
   "judge": "number",
-  "expected": 92543,
+  "expected": 92599,
   "tolerance": 0.001,
   "id": "d47fae18",
   "split": "heldout"

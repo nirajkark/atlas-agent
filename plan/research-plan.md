@@ -204,7 +204,9 @@ the previous one is done, except where marked "in parallel".
   bad children). Dev split 106/106 (bench/results/20261211-problem-gpt-oss-20b-dev.md). Open:
   following the error below the root controller needs new recordings of child controllers;
   wrong zone labels fixed (8 -> 0 flagged answers; repair plus prompt rule); the on/off switch
-  for the comparison; the held-out split is not run yet.
+  for the comparison. Held-out split run once: 44/46; 45/46 after fixing an answer-key bug
+  (hidden seconds in question times). The remaining failure is real: a stale stable-beams flag
+  (held since 2025-09-17) trusted over the beam mode; next concept: *stable beams*.
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:
