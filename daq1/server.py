@@ -9,9 +9,12 @@ Rules: every tool is read-only; values come from IS unchanged; anything missing 
 reported as available=false with the reason from Webis, never filled in.
 """
 
+import os
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from fastmcp import FastMCP
+from tdaq_common import servers, tdaq
 
 import webis
 
@@ -28,11 +31,22 @@ mcp = FastMCP(
     ),
 )
 
-READ_ONLY = {"readOnlyHint": True, "openWorldHint": True}
+READ_ONLY = servers.READ_ONLY
 # Webis API (doc/openapi.yaml): IS timestamps are "local time, format d/m/yy hh:mm:ss[.uuuuuu]",
 # i.e. the Webis host's local time. Measured on the dev VM on 2026-11-20: UTC+1 (CET).
 TZ_NOTE = "local time of the Webis server (not converted)"
 EPOCH_ZERO_PREFIX = "1/1/70"  # IS shows an unset time as the Unix epoch (e.g. "1/1/70 01:00:00")
+# To give IS times in both zones (same format as DAQ-2), the Webis host's zone must be known.
+# Assumed CERN time unless WEBIS_TZ says otherwise; the offset was checked once (see above).
+WEBIS_TZ = os.environ.get("WEBIS_TZ", "Europe/Zurich")
+TIME_BASIS = (f"IS reports local time of the Webis server; read as {WEBIS_TZ} (WEBIS_TZ), "
+              "checked once on the dev VM (UTC+1 on 2026-11-20)")
+
+
+# Read-only registration, long text cut, optional call log (tdaq_common.servers). Each tool
+# turns Webis errors into available=false itself; anything left is reported the same way.
+tool = servers.read_only_tool(mcp, webis.WebisError, lambda e: {
+    "available": False, "reason": e.code, "detail": e.description, "source": e.url})
 
 
 # ---------------------------------------------------------------- helpers
@@ -70,6 +84,20 @@ def is_time(value):
     return value
 
 
+def is_instant(value) -> dict | None:
+    """An IS time ("20/11/26 10:42:47.605131") in both zones, or None if unset or unreadable."""
+    value = is_time(value)
+    if not value:
+        return None
+    for fmt in ("%d/%m/%y %H:%M:%S.%f", "%d/%m/%y %H:%M:%S"):
+        try:
+            t = datetime.strptime(str(value), fmt)
+        except ValueError:
+            continue
+        return tdaq.describe(t.replace(tzinfo=ZoneInfo(WEBIS_TZ)))
+    return None
+
+
 def hhmmss(seconds: int) -> str:
     """Same formatting as ATLAS.js setDurationValue()."""
     return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
@@ -98,7 +126,7 @@ def combine(partition: str, items: dict, **extra) -> dict:
 
 # ---------------------------------------------------------------- run status page: header
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def get_run_state(partition: str) -> dict:
     """Current run-control state of a TDAQ partition (is it running?).
 
@@ -109,7 +137,10 @@ def get_run_state(partition: str) -> dict:
     cannot be running (the Run Status page then shows "not running (RC state=NONE)").
     If Webis is unreachable or the object is missing, `running` is absent: unknown.
 
-    Reads RunCtrl.RootController from IS. `running` is true only when the
+    Reads the top run controller from IS: RunCtrl.RootController, or
+    RunCtrl.DefaultRootController in partition initial (`controller` names it).
+    In service partitions (initial, initialL1CT, OLC) RUNNING means their services
+    run, not that ATLAS takes data. `is_updated_time` is is_updated in both zones. `running` is true only when the
     root controller state is exactly "RUNNING" (same rule as the ATLAS Run
     Status page). If `fault` is true, `bad_children` and `error_reasons` say why.
 
@@ -124,7 +155,7 @@ def get_run_state(partition: str) -> dict:
     start time use get_run_info.start_of_run.
     """
     try:
-        obj = webis.get_object(partition, "RunCtrl", "RootController")
+        obj = webis.get_object(partition, "RunCtrl", tdaq.root_controller(partition))
     except webis.WebisError as e:
         r = unavailable(partition, e)
         if e.code == "invalid_partition":
@@ -138,12 +169,14 @@ def get_run_state(partition: str) -> dict:
             r["running_basis"] = ("the partition is not up in IS (no such partition), so it "
                                   "is not running; on the Run Status page this shows as "
                                   "'not running (RC state=NONE)'")
+        else:
+            r["running"] = None       # unknown: missing data never means "not running"
         return r
 
     a = obj["attributes"]
     if not a.get("state"):
         # Object exists but has no state: report it, don't infer "not running".
-        return missing_attribute(partition, obj, "state")
+        return {**missing_attribute(partition, obj, "state"), "running": None}
 
     running = a["state"] == "RUNNING"
 
@@ -181,11 +214,16 @@ def get_run_state(partition: str) -> dict:
         "last_transition_time_note": "not published by IS; is_updated is NOT this time",
         "is_updated": obj["updated"],
         "is_updated_tz": TZ_NOTE,
+        "is_updated_time": is_instant(obj["updated"]),
+        "time_basis": TIME_BASIS,
+        "controller": tdaq.root_controller(partition),
+        **({"service_partition": "RUNNING here means its services run, not that ATLAS takes "
+                                 "data"} if partition in tdaq.SERVICE_PARTITIONS else {}),
         "source": obj["source"],
     }
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def get_run_info(partition: str) -> dict:
     """Run parameters of the current or most recent run of a partition:
     run number, run type, recording, start/end time, max events, beam, detector mask.
@@ -215,6 +253,9 @@ def get_run_info(partition: str) -> dict:
         "recording_enabled": None if rec is None else rec == 1,  # ATLAS.js: 1 -> Enabled
         "start_of_run": is_time(a.get("timeSOR")),
         "end_of_run": is_time(a.get("timeEOR")),
+        "start_of_run_time": is_instant(a.get("timeSOR")),
+        "end_of_run_time": is_instant(a.get("timeEOR")),
+        "time_basis": TIME_BASIS,
         "max_events": a.get("max_events"),
         "project_tag": a.get("T0_project_tag") or None,
         "filename_tag": a.get("filename_tag") or None,
@@ -228,7 +269,7 @@ def get_run_info(partition: str) -> dict:
     }
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def get_partition_overview(partition: str) -> dict:
     """One-call status overview of a partition: run state (incl. faults), run
     parameters and run timing. CURRENT values only (IS has no history; past
@@ -256,7 +297,7 @@ def get_partition_overview(partition: str) -> dict:
 
 # ---------------------------------------------------------------- run status page: panels
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def get_run_timing(partition: str) -> dict:
     """Run Timing panel: current luminosity block, active time of the run, start time.
 
@@ -282,6 +323,8 @@ def get_run_timing(partition: str) -> dict:
                   "lumiblock": o["attributes"]["LumiBlockNumber"],
                   "started_utc": (datetime.fromtimestamp(ns / 1e9, timezone.utc)
                                   .isoformat(timespec="seconds") if ns else None),
+                  "started": (tdaq.describe(datetime.fromtimestamp(ns / 1e9, timezone.utc))
+                              if ns else None),
                   "is_updated": o["updated"], "source": o["source"]}
     except webis.WebisError as e:
         lb = {"available": False, "reason": e.code, "detail": e.description, "source": e.url}
@@ -294,12 +337,13 @@ def get_run_timing(partition: str) -> dict:
     sor = read_value(partition, "RunParams", "RunParams", "timeSOR")
     if sor["available"]:
         sor = {"available": True, "time": is_time(sor["value"]),
+               "instant": is_instant(sor["value"]),
                "is_updated": sor["is_updated"], "source": sor["source"]}
 
     return combine(partition, {"lumiblock": lb, "active_time": act, "start_of_run": sor})
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def get_event_counters(partition: str) -> dict:
     """Counters panel of the Run Status page (cumulative event counts of the run):
 
@@ -316,7 +360,7 @@ def get_event_counters(partition: str) -> dict:
     })
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def get_trigger_config(partition: str = "ATLAS") -> dict:
     """Trigger Configuration panel: trigger database keys and HLT release.
 
@@ -347,7 +391,7 @@ DQ_SYSTEMS = ("ATLAS", "IDBCM", "LCD")           # the three buttons on the Run 
 DQ_COLOURS = {0: "grey", 1: "red", 2: "yellow", 3: "green"}   # ATLAS.js getDataQualityColor()
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def get_data_quality(partition: str = "ATLAS") -> dict:
     """Data Quality panel: DQM status of ATLAS, IDBCM and LCD (DQM.<system>.status).
 
@@ -364,7 +408,7 @@ def get_data_quality(partition: str = "ATLAS") -> dict:
     return combine(partition, items)
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def get_beam_status(partition: str = "initial") -> dict:
     """Beam Status panel: LHC stable-beams flag and beam energy.
 
@@ -382,7 +426,7 @@ def get_beam_status(partition: str = "initial") -> dict:
 
 # ---------------------------------------------------------------- discovery
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def list_partitions(name_contains: str = "") -> dict:
     """Names of all TDAQ partitions currently known to IS/IPC, optionally
     filtered by a case-insensitive substring (empty = all)."""
@@ -396,7 +440,7 @@ def list_partitions(name_contains: str = "") -> dict:
         return {"available": False, "reason": e.code, "detail": e.description, "source": e.url}
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def list_is_servers(partition: str) -> dict:
     """IS servers in a partition (e.g. RunCtrl, RunParams, DF, DQM) and their hosts.
 
@@ -413,7 +457,7 @@ def list_is_servers(partition: str) -> dict:
             "servers": [{"name": s.get("name"), "host": s.get("host")} for s in servers]}
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def list_is_objects(partition: str, server: str, name_contains: str = "", limit: int = 100) -> dict:
     """Objects published in one IS server, optionally filtered by a substring of the name.
 
@@ -441,7 +485,7 @@ def _trim(v):
     return v
 
 
-@mcp.tool(annotations=READ_ONLY)
+@tool
 def read_is_object(partition: str, server: str, object_name: str) -> dict:
     """Read any IS object: all attributes with their IS descriptions.
 

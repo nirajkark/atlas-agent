@@ -61,7 +61,7 @@ def test_missing_partition_is_not_reported_as_not_running(monkeypatch):
     r = call("get_run_state", partition="nope")
     assert r["available"] is False
     assert r["reason"] == "invalid_object"
-    assert "running" not in r and "state" not in r   # object missing: state unknown
+    assert r["running"] is None and "state" not in r   # object missing: state unknown
 
 
 def test_webis_down(monkeypatch):
@@ -70,7 +70,7 @@ def test_webis_down(monkeypatch):
     monkeypatch.setattr(webis, "get_object", down)
     r = call("get_run_state", partition="mytest")
     assert r == {"partition": "mytest", "available": False, "reason": "unreachable",
-                 "detail": "Connection refused", "source": URL}
+                 "detail": "Connection refused", "source": URL, "running": None}
 
 
 # --- get_run_info: built from the live RunParams.RunParams of 'mytest' (2026-11-20) ---
@@ -327,7 +327,7 @@ def test_unreachable_is_not_reported_as_not_running(monkeypatch):
         raise webis.WebisError("unreachable", "Connection refused", URL)
     monkeypatch.setattr(webis, "get_object", down)
     r = call("get_run_state", partition="ATLAS")
-    assert "running" not in r                        # unknown, NOT "not running"
+    assert r["running"] is None                      # unknown, NOT "not running"
 
 
 def test_overview_partition_not_up(monkeypatch):

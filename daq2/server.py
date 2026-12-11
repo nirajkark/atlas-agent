@@ -4,11 +4,11 @@ Run (stdio):  uv run python server.py
 Environment:  PBEAST_URL, PBEAST_CA_BUNDLE
 """
 
-import functools
 import logging
 from datetime import timedelta
 
 from fastmcp import FastMCP
+from tdaq_common import servers
 
 import catalog
 import pbeast
@@ -21,19 +21,8 @@ mcp = FastMCP("atlas-pbeast", instructions=(
     "Every time needs a time zone; always state the zone in your answer. If available=false "
     "or a value is unknown, say so and why; missing data never means 'not running'."))
 
-READ_ONLY = {"readOnlyHint": True, "openWorldHint": True}
-
-
-def tool(fn):
-    """Register a read-only tool; failures become available=false with the reason."""
-    @functools.wraps(fn)
-    def safe(*args, **kwargs):
-        try:
-            return fn(*args, **kwargs)
-        except PBeastError as e:
-            return e.as_dict()
-    mcp.tool(annotations=READ_ONLY)(safe)
-    return safe
+# Read-only registration, errors as available=false, long text cut, optional call log.
+tool = servers.read_only_tool(mcp, PBeastError, PBeastError.as_dict)
 
 
 @tool

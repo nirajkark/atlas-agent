@@ -36,7 +36,8 @@ class Fake:
 
     async def ainvoke(self, state):
         msg, used = self.replies.pop(0)
-        mid = [ToolMessage(content="{}", tool_call_id="t")] if used else []
+        # A tool result that supports the times in the replies below (grounding check).
+        mid = [ToolMessage(content='{"time": "20:09:00 CET"}', tool_call_id="t")] if used else []
         return {"messages": [HumanMessage("q"), *mid, msg]}
 
 
