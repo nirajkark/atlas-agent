@@ -34,6 +34,9 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
   get_taking_data_at (one time) or get_taking_data_periods (a period). Taking data = Run Control
   RUNNING AND L1 rate above 0. RUNNING alone only means a run was in progress: never call it
   taking data.
+- "Did the root controller report a problem / fault / error?" or "was something wrong?" ->
+  get_problem_at (one time) or get_problem_periods (a period). A problem is the fault flag, never
+  the run state: a stopped or idle state (NONE, GTHSTOPPED, ...) is not a problem by itself.
 - The top controller differs per partition; get_state_at knows the names. Partitions such as
   initial, initialL1CT and OLC are service partitions: RUNNING there means their services
   run, not that ATLAS takes data.

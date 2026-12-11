@@ -5,6 +5,7 @@ Environment:  PBEAST_URL, PBEAST_CA_BUNDLE
 """
 
 import logging
+import re
 from datetime import timedelta
 
 from fastmcp import FastMCP
@@ -256,6 +257,122 @@ def get_taking_data_periods(start: str, end: str, timezone: str = "",
             "truncated": len(periods) > MAX_PERIODS, "periods": periods[:MAX_PERIODS],
             "series": [src["series"], rsrc["series"]], "source": src["source"],
             "cause": "not recorded in the archive"}
+
+
+REASON = re.compile(r"^(?P<child>[^:]+):\s*(?P<text>.*?)\s*(?:\((?P<code>[A-Z_]+)\))?$")
+MAX_REASONS = 20
+
+
+def _flat(v) -> list[str]:
+    """errorReasons / badChildren are archived as lists of one-item lists."""
+    out = []
+    for x in v or []:
+        out.extend(_flat(x) if isinstance(x, list) else [str(x)])
+    return out
+
+
+def _reasons(v) -> list[dict]:
+    out = []
+    for r in _flat(v)[:MAX_REASONS]:
+        m = REASON.match(r)
+        out.append({"child": m["child"].strip(), "text": m["text"], "code": m["code"]}
+                   if m else {"child": None, "text": r, "code": None})
+    return out
+
+
+def _problem_values(partition: str, a, b) -> dict:
+    """Segments of the top controller's fault, errorReasons and badChildren in [a, b]."""
+    out = {}
+    for attr in ("fault", "errorReasons", "badChildren"):
+        out[attr] = _load(partition, *catalog.run_control(partition, attr), a, b)
+    return out
+
+
+def _problem(fault: series.At, reasons: series.At, bad: series.At) -> tuple[bool | None, str]:
+    if not fault.known:
+        return None, f"the fault flag is unknown ({fault.reason})"
+    if fault.value in (1, True):
+        return True, "the top run controller had its fault flag set"
+    if fault.value in (0, False):
+        return False, "the top run controller's fault flag was not set"
+    return None, f"unexpected fault value {fault.value!r}"
+
+
+@tool
+def get_problem_at(time: str, timezone: str = "", partition: str = "ATLAS") -> dict:
+    """Did the top run controller (RootController) report a problem at a time? Use this for
+    "problem", "fault", "error" or "was something wrong" questions about a partition.
+
+    problem = the controller's fault flag (set when it has error reasons). Gives the error
+    reasons (child: text (CODE)) and the bad children it named. `problem` is null when the flag
+    is unknown. The run state is NOT a problem: a stopped run (GTHSTOPPED, NONE, ...) is not a
+    fault. The archive records which child reported an error, not why.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    a, b = t - LOOK_BACK, t + timedelta(seconds=1)
+    timeutil.check_window(a, b)
+    vals = _problem_values(partition, a, b)
+    fault, reasons, bad = (series.value_at(vals[k][0], t) for k in
+                           ("fault", "errorReasons", "badChildren"))
+    problem, why = _problem(fault, reasons, bad)
+    when = timeutil.describe(t)["cern_local"]
+    names = _flat(bad.value) if bad.known else []
+    errs = _reasons(reasons.value) if reasons.known else []
+    ctl = catalog.run_control(partition)[2]
+    if problem is None:
+        text = f"It is unknown whether {ctl} of {partition} reported a problem at {when}: {why}."
+    elif problem:
+        text = (f"Yes: {ctl} of {partition} reported a problem at {when}"
+                + (f"; bad children: {', '.join(names)}" if names else "") + ".")
+    else:
+        text = f"No: {ctl} of {partition} reported no problem at {when} (fault flag not set)."
+    return {"conclusion": text, "partition": partition, "controller": ctl,
+            "time": timeutil.describe(t), "available": problem is not None, "problem": problem,
+            "basis": why, "fault": fault.value, **_published(fault),
+            "error_reasons": errs if reasons.known else None,
+            "bad_children": names if bad.known else None,
+            "unknowns": [k for k, v in (("error_reasons", reasons), ("bad_children", bad))
+                         if not v.known] or None,
+            "cause": "the archive records which child reported an error, not why",
+            "series": vals["fault"][1]["series"], "source": vals["fault"][1]["source"]}
+
+
+@tool
+def get_problem_periods(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
+    """When did the top run controller report a problem between two times (at most 2 hours)?
+    Periods with and without its fault flag, each with the error reasons and bad children.
+    """
+    a, b = _window(start, end, timezone)
+    vals = _problem_values(partition, a - LOOK_BACK, b)
+    marks = {a}
+    for segs, _ in vals.values():
+        for sg in segs:
+            for m in (sg.start, sg.end + series.MAX_STALENESS):
+                if a < m < b:
+                    marks.add(m)
+    periods = []
+    for m in sorted(marks):
+        f, r, c = (series.value_at(vals[k][0], m) for k in ("fault", "errorReasons", "badChildren"))
+        problem, why = _problem(f, r, c)
+        item = {"problem": problem, "basis": why,
+                "error_reasons": _reasons(r.value) if r.known else None,
+                "bad_children": _flat(c.value) if c.known else None}
+        if periods and all(periods[-1][k] == item[k] for k in item):
+            continue
+        periods.append({**item, "from": m})
+    for p, nxt in zip(periods, [*periods[1:], None]):
+        p["to"] = nxt["from"] if nxt else b
+        p["seconds"] = round((p["to"] - p["from"]).total_seconds(), 1)
+        p["from"], p["to"] = timeutil.describe(p["from"]), timeutil.describe(p["to"])
+    return {"partition": partition, "available": bool(vals["fault"][0]),
+            "controller": catalog.run_control(partition)[2],
+            "from": timeutil.describe(a), "to": timeutil.describe(b),
+            "total_periods": len(periods), "truncated": len(periods) > MAX_PERIODS,
+            "periods": periods[:MAX_PERIODS],
+            "cause": "the archive records which child reported an error, not why",
+            "series": vals["fault"][1]["series"], "source": vals["fault"][1]["source"]}
 
 
 MAX_LISTED = 100
@@ -541,7 +658,8 @@ def get_controllers_at(partition: str, time: str, timezone: str = "") -> dict:
                            timeutil.to_seconds(b))
     if len(names) > MAX_CONTROLLERS:
         raise PBeastError("too_many_objects", f"{partition} has more than {MAX_CONTROLLERS} "
-                          "run controllers; ask about one controller or use get_state_at")
+                          "run controllers; use get_problem_at for the top controller's fault and errors, "
+                          "or get_state_at for its state")
     if not names:
         raise PBeastError("no_data", f"no run controller of {partition} was archived in the "
                           "two minutes before this time")

@@ -200,7 +200,11 @@ the previous one is done, except where marked "in parallel".
   `get_taking_data_periods` (RUNNING and L1 rate above 0, rule confirmed by the supervisor).
   Dev split 101/106: the two taking-data failures are fixed; the apparent gain in "problem"
   questions is guessing (see bench/results/20261211-taking-data-gpt-oss-20b-dev.md).
-  Next: *problem present* (root-controller fault and error reasons), then the on/off switch.
+  *Problem present* done: `get_problem_at` and `get_problem_periods` (fault flag, error reasons,
+  bad children). Dev split 106/106 (bench/results/20261211-problem-gpt-oss-20b-dev.md). Open:
+  following the error below the root controller needs new recordings of child controllers;
+  8 answers still carry wrong zone labels in side details (grounding check); the on/off switch
+  for the comparison; the held-out split is not run yet.
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:

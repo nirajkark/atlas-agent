@@ -281,7 +281,7 @@ def test_tool_names():
         "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
         "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at",
         "get_rate_statistics", "get_stream_rates_at", "get_lhc_at", "get_controllers_at",
-        "get_taking_data_at", "get_taking_data_periods"}
+        "get_taking_data_at", "get_taking_data_periods", "get_problem_at", "get_problem_periods"}
 
 
 def test_simulator_matches_the_documented_scenario(monkeypatch):
@@ -571,3 +571,54 @@ def test_running_note_points_to_taking_data(server, monkeypatch):
     server(body=body((-600.2, "RUNNING"), (980.1, "RUNNING")))
     r = call("get_state_at", **PDF)
     assert r["running"] is True and "get_taking_data_at" in r["note"]
+
+
+# -- problem present: the top controller's fault flag, with reasons ---------------------------
+
+def fake_attrs(monkeypatch, **by_attr):
+    """by_attr: attribute -> [(seconds after 08:00 CEST, value)]."""
+    import series
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        pts = by_attr.get(attr, [])
+        return (series.segments([series.Point(T0 + timedelta(seconds=s), v) for s, v in pts]),
+                {"series": f"{partition}.{cls}.{attr}.{obj}", "source": "fake"})
+    monkeypatch.setattr(srv, "_load", load)
+
+
+ERR = [["Calorimeters: app in error (APPLICATION_ERROR)"]]
+
+
+def test_problem_with_reasons_and_children(monkeypatch):
+    fake_attrs(monkeypatch, fault=[(-60, 1), (60, 1)], errorReasons=[(-60, ERR), (60, ERR)],
+               badChildren=[(-60, [["Calorimeters"]]), (60, [["Calorimeters"]])])
+    r = call("get_problem_at", **PDF)
+    assert r["problem"] is True and r["bad_children"] == ["Calorimeters"]
+    assert r["error_reasons"] == [{"child": "Calorimeters", "text": "app in error",
+                                   "code": "APPLICATION_ERROR"}]
+    assert r["conclusion"].startswith("Yes") and "Calorimeters" in r["conclusion"]
+
+
+def test_no_fault_is_no_problem_whatever_the_state(monkeypatch):
+    fake_attrs(monkeypatch, fault=[(-60, 0), (60, 0)], errorReasons=[(-60, []), (60, [])],
+               badChildren=[(-60, []), (60, [])])
+    r = call("get_problem_at", **PDF)
+    assert r["problem"] is False and r["conclusion"].startswith("No")
+
+
+def test_unknown_fault_is_unknown(monkeypatch):
+    fake_attrs(monkeypatch, fault=[(-3000, 0)])          # last value 50 min old, not held
+    r = call("get_problem_at", **PDF)
+    assert r["problem"] is None and r["available"] is False
+
+
+def test_problem_periods(monkeypatch):
+    fake_attrs(monkeypatch, fault=[(-60, 0), (600, 1), (1500, 1), (1530, 0), (3600, 0)],
+               errorReasons=[(-60, []), (600, ERR), (1500, ERR), (1530, []), (3600, [])],
+               badChildren=[(-60, []), (600, [["Calorimeters"]]), (1500, [["Calorimeters"]]),
+                            (1530, []), (3600, [])])
+    r = call("get_problem_periods", start="2025-10-20T08:00", end="2025-10-20T09:00",
+             timezone="CERN")
+    p = r["periods"]
+    assert [x["problem"] for x in p] == [False, True, False]
+    assert p[1]["from"]["cern_local"] == "2025-10-20 08:10:00 CEST" and p[1]["seconds"] == 930.0
+    assert p[1]["bad_children"] == ["Calorimeters"]
