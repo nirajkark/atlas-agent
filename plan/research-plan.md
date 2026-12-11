@@ -156,6 +156,15 @@ the previous one is done, except where marked "in parallel".
 - Hold back about a third of the questions, unseen until Stage 5.
 - **Done when:** every question has an automatic check against raw data, and current DAQ-2
   answers can be scored offline (the "before" baseline).
+- **Done 2026-12-11** (`daq2/bench/`, `daq2/replay.py`):
+  - 10 cases recorded; the replay matched the real server on 200 random requests.
+  - 152 questions: 106 development, 46 held back.
+  - Baseline gpt-oss-20b on the development split: **94/106**. All 12 failures are real:
+    10 × root-controller faults (no tool reads them for ATLAS) and 2 × "taking data"
+    answered from RUNNING alone.
+  - **Gaps against the targets above:** 28 clash questions (target ≥ 60) and 12 unanswerable
+    (≥ 30); no cross-service questions yet. Add them in Stage 3, together with the
+    supervisor's questions, before the held-back split is used.
 
 ### Stage 2: Shared foundation
 - One shared package for: the MCP bridge, the answer checks (retry, no-tool, overclaim, cause),

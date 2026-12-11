@@ -80,7 +80,7 @@ async def mcp_tools(client: Client, verbose: bool, record=None) -> list[Structur
 
 def server_transport() -> PythonStdioTransport:
     """MCP stdio does not forward the environment (DAQ-1 lesson), so pass what is needed."""
-    env = {k: os.environ[k] for k in ("PBEAST_URL", "PBEAST_CA_BUNDLE") if k in os.environ}
+    env = {k: os.environ[k] for k in ("PBEAST_URL", "PBEAST_CA_BUNDLE", "PBEAST_REPLAY") if k in os.environ}
     return PythonStdioTransport(HERE / "server.py", env=env)
 
 
