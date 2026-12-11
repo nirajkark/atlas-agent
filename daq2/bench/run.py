@@ -113,7 +113,10 @@ def write_summary(path, rows, a):
              f"**{total}/{len(rows)} passed**", "", "| category | passed |", "|---|---|"]
     lines += [f"| {c} | {sum(v)}/{len(v)} |" for c, v in sorted(by.items())]
     miss = sum(r["not_recorded"] for r in rows)
-    lines += ["", f"Tool calls outside the recorded data (not_recorded): {miss}", "",
+    flagged = [r for r in rows if "[Check: not found in the tool results" in r["answer"]]
+    lines += ["", f"Tool calls outside the recorded data (not_recorded): {miss}",
+              f"Answers with a value no tool returned (grounding check): {len(flagged)} "
+              f"({sum(not r['passed'] for r in flagged)} of them failed)", "",
               "## Failures", ""]
     for r in rows:
         if not r["passed"]:

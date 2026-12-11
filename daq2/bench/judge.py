@@ -52,7 +52,9 @@ def norm(s: str) -> str:
 
 def verdict(q: dict, answer: str) -> tuple[bool, str]:
     j, exp = q["judge"], q["expected"]
-    a = ascii_quotes(answer)
+    # The grounding footnote of tdaq_common.checks is a note for the reader, not part of the answer.
+    answer = "\n".join(l for l in answer.splitlines() if not l.startswith("[Check:"))
+    a = ascii_quotes(answer).strip()
     if a.startswith("[No answer"):
         return False, "no answer"
     if j == "state":

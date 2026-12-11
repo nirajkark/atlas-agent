@@ -26,16 +26,22 @@ question ─► agent.py (LangGraph, LLM on CERN AI Gateway)
    `missing_attribute`) and the `source` URL. Panels with several values report each one
    separately, so one missing object never hides the others.
 4. **Traceable.** Every value carries `source` (Webis URL) and `is_updated` (IS publish time).
-5. **Times are not converted.** IS time strings are returned as reported and labelled
-   "local time of the Webis server" (the Webis API documents them as local time). The only
-   exception is `lumiblock.started_utc`, which comes from an absolute nanosecond timestamp
-   and is therefore real UTC.
+5. **Times in both zones, as in DAQ-2.** IS time strings are still returned as reported
+   (local time of the Webis server). Next to them, `is_updated_time`, `start_of_run_time`,
+   `end_of_run_time`, `lumiblock.started` and `start_of_run.instant` give the same instant as
+   `{cern_local, utc}`. This reads Webis local time as `WEBIS_TZ` (default `Europe/Zurich`;
+   only checked once, UTC+1 on the dev VM on 2026-11-20), and says so in `time_basis`.
 6. **Current data only.** IS has no history; tools and agent say so and point to P-BEAST.
 7. **Partition not up ⇒ not running.** If IS reports `invalid_partition`, `get_run_state` /
    `get_partition_overview` return `running: false` with `running_basis` — a partition that is not
    up cannot be running (same result as ATLAS.js `printHeader()`: no state → `NONE` →
    "ATLAS is not running"). Only for that reason: if Webis is unreachable or an object is
-   missing, `running` is absent (unknown).
+   missing, `running` is `null` (unknown), as in DAQ-2.
+8. **Root controller per partition.** `initial` uses `RunCtrl.DefaultRootController`; the
+   others `RunCtrl.RootController` (shared table in `common/tdaq_common/tdaq.py`). Service
+   partitions (`initial`, `initialL1CT`, `OLC`) are marked: RUNNING there means services run.
+9. **Shared checks.** The answer loop, grounding mark, step limit and tool registration come
+   from `common/` (see `common/README.md`), the same code as DAQ-2.
 
 ## Tools
 
@@ -145,7 +151,8 @@ uv run fastmcp dev inspector server.py          # MCP Inspector in the browser
 |---|---|
 | `webis.py` | Webis HTTP client: object/partition/server/object-list reads, `WebisError` codes |
 | `server.py` | The MCP server and its 12 tools |
-| `agent.py` | LangGraph agent + FastMCP→LangChain tool bridge + guarded `answer()` |
+| `agent.py` | LangGraph agent; bridge and guarded `answer()` from `common/tdaq_common` |
+| `check_llm.py` | Asks the agent about random partitions and checks against raw Webis (curl); needs the Webis tunnel |
 | `eval_agent.py` | 13 fixed shifter questions → Markdown transcript for review |
 | `probe_llm.py` | One-off check of which gateway models do tool calling |
 | `test_*.py` | Offline tests built from responses captured live on 2026-11-20 |

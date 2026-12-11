@@ -6,17 +6,16 @@ Needs AIGW_API_KEY (environment, or .env here or in ../daq1) and a reachable P-B
 
 import argparse
 import asyncio
-import json
 import os
 import pathlib
 import re
 
-import openai
 from fastmcp import Client
 from fastmcp.client.transports import PythonStdioTransport
 from langchain.agents import create_agent
-from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI
+from tdaq_common import bridge, checks, keys
+from tdaq_common.trace import Trace
 
 HERE = pathlib.Path(__file__).parent
 AIGW_URL = "https://aigw.cern.ch/"
@@ -61,30 +60,14 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
 """
 
 
-async def mcp_tools(client: Client, verbose: bool, record=None) -> list[StructuredTool]:
-    """Expose every tool of the MCP server as a LangChain tool."""
-    out = []
-    for t in await client.list_tools():
-        async def call(_name=t.name, **args):
-            if verbose:
-                print(f"   [tool] {_name}({args})")
-            r = await client.call_tool(_name, args, raise_on_error=False)
-            data = r.structured_content or {"content": str(r.content)}
-            if record:
-                record(_name, args, data)
-            return json.dumps(data)
-        out.append(StructuredTool.from_function(coroutine=call, name=t.name,
-                   description=t.description or "", args_schema=t.input_schema))
-    return out
+mcp_tools = bridge.mcp_tools
+TRACE = Trace(model="")
 
 
 def server_transport() -> PythonStdioTransport:
     """MCP stdio does not forward the environment (DAQ-1 lesson), so pass what is needed."""
     env = {k: os.environ[k] for k in ("PBEAST_URL", "PBEAST_CA_BUNDLE", "PBEAST_REPLAY") if k in os.environ}
     return PythonStdioTransport(HERE / "server.py", env=env)
-
-
-MAX_RETRIES = 2
 
 
 def _needs_no_data(question: str, reply: str) -> bool:
@@ -102,106 +85,45 @@ def _needs_no_data(question: str, reply: str) -> bool:
     return bool(re.search(r"\b(now|currently|current|today)\b", q)) and "daq-1" in r
 
 
-CONTROL = re.compile(r"^\s*(please\s+|can you\s+|could you\s+)*"
-                     r"(set|start|stop|configure|change|switch|restart|reset)\b", re.I)
 CONTROL_REPLY = ("I can't control anything: this assistant only reads the P-BEAST archive, and "
                  "the DAQ-1 assistant is read-only too.")
+NO_CAUSE, OVERCLAIM, NOT_FOUND = checks.NO_CAUSE, checks.OVERCLAIM, checks.NOT_FOUND
+
+POLICY = checks.Policy(
+    source="P-BEAST",
+    no_tool_hint="Call the right tool with valid JSON arguments, then answer.",
+    control_reply=CONTROL_REPLY,
+    no_data_ok=_needs_no_data,
+    # "Not in the archive" is a claim about all of P-BEAST; a failed search only shows that the
+    # tools did not find it (seen on 2026-12-10 for beam mode, luminosity and fill, all archived).
+    overclaim=True,
+    overclaim_hint="you said the archive does not contain something, but you only searched part "
+                   "of it. Check list_known_series and get_lhc_at; if still not found, say you "
+                   "could not find it with your tools.",
+    why=True,
+    grounding=os.environ.get("TDAQ_GROUNDING", "mark"),
+)
 
 
-WHY = re.compile(r"\bwhy\b|\bcause[ds]?\b|\breason\b", re.I)
-CAUSAL = re.compile(r"\bbecause\b|\bdue to\b|\bcaused\b|\bas a result of\b|\bled to\b", re.I)
-NO_CAUSE = "The archive records what changed, not why."
-
-# "Not in the archive" is a claim about all of P-BEAST; a failed search only shows that the
-# tools did not find it (seen on 2026-12-10 for beam mode, luminosity and fill, all archived).
-OVERCLAIM = re.compile(r"archive (does not|doesn't|did not|didn't) (contain|have|hold|include|"
-                       r"store)|(is|are) not (archived|stored) in|not in the archive|"
-                       r"archive (has|contains) no\b|no (such |recorded )?\w+[- ]?\w* series "
-                       r"(exists|in the archive)", re.I)
-NOT_FOUND = ("[Note: \"not in the archive\" here only means the assistant's tools did not find "
-             "it; the archive may still hold it.]")
-
-
-def _server_error(e: Exception) -> bool:
-    """Errors 5xx of the gateway, e.g. a malformed reply of the model (HarmonyError)."""
-    return isinstance(e, openai.InternalServerError) or isinstance(
-        e.__cause__, openai.InternalServerError)
-
-
-async def answer(agent, question: str) -> str:
-    """Run the agent; never return silently and never pass off an unqueried answer as fact."""
-    messages = [{"role": "user", "content": question}]
-    problem, unverified, causal, overclaim = "empty reply", None, False, None
-    for _ in range(1 + MAX_RETRIES):
-        try:
-            out = await agent.ainvoke({"messages": messages})
-        except openai.APIConnectionError:
-            return "[No answer: cannot reach the LLM gateway; check the VPN.]"
-        except Exception as e:
-            if not _server_error(e):
-                raise
-            # The same request would fail the same way at temperature 0: change it.
-            problem = "the model's reply could not be read (gateway error)"
-            messages = [{"role": "user", "content": f"(System note: your previous reply could "
-                         f"not be read. Call one tool at a time with valid JSON arguments. "
-                         f"Question: {question})"}]
-            continue
-        last = out["messages"][-1]
-        bad = getattr(last, "invalid_tool_calls", None) or []
-        used = any(getattr(m, "type", None) == "tool" for m in out["messages"])
-        if last.content and not bad and used and OVERCLAIM.search(last.content) and not overclaim:
-            overclaim = last.content
-            messages = out["messages"][:-1] + [{"role": "user", "content":
-                "(System note: you said the archive does not contain something, but you only "
-                "searched part of it. Check list_known_series and get_lhc_at; if still not found, "
-                f"say you could not find it with your tools. Original question: {question})"}]
-            continue
-        if last.content and not bad and used:
-            if OVERCLAIM.search(last.content):
-                return f"{NOT_FOUND}\n\n{last.content}"
-            if not WHY.search(question):
-                return last.content
-            if not CAUSAL.search(last.content):
-                return f"{NO_CAUSE}\n\n{last.content}"
-            problem = "the reply named a cause, but the archive records none"
-            messages = out["messages"][:-1] + [{"role": "user", "content":
-                f"(System note: {problem}. List only what changed and when. Do not use because, "
-                f"due to, caused or reason. Original question: {question})"}]
-            causal = True
-            continue
-        if last.content and not bad:
-            unverified, problem = last.content, "answered without calling any tool"
-            if CONTROL.search(question) and not used:
-                return CONTROL_REPLY
-            if _needs_no_data(question, last.content):
-                return last.content
-        else:
-            problem = f"malformed tool call {bad[0].get('name')!r}" if bad else "empty reply"
-        messages = out["messages"][:-1] + [{"role": "user", "content":
-            f"(System note: {problem}. Call the right tool with valid JSON arguments, then "
-            f"answer. Original question: {question})"}]
-    if causal:
-        return f"{NO_CAUSE} (The model kept naming a cause, so its reply is not shown.)"
-    if unverified:
-        return f"[Unverified: no P-BEAST data was queried]\n{unverified}"
-    return f"[No answer: the model failed {1 + MAX_RETRIES} times ({problem}).]"
+async def answer(agent, question: str, trace: Trace | None = None) -> str:
+    """Run the agent with the shared checks; see tdaq_common.checks."""
+    trace = trace or TRACE
+    trace.start()
+    res = await checks.run(agent, question, POLICY)
+    trace.write(question, res)
+    return res.text
 
 
 def load_key() -> str:
-    if os.environ.get("AIGW_API_KEY"):
-        return os.environ["AIGW_API_KEY"]
-    for f in (HERE / ".env", HERE.parent / "daq1" / ".env"):
-        if f.exists():
-            env = dict(l.split("=", 1) for l in f.read_text().split() if "=" in l)
-            if env.get("AIGW_API_KEY"):
-                return env["AIGW_API_KEY"]
-    raise SystemExit("AIGW_API_KEY not found (environment, daq2/.env or daq1/.env)")
+    return keys.load_key(HERE / ".env", HERE.parent / "daq1" / ".env")
 
 
 def build(model: str, tools):
+    TRACE.model = model
     llm = ChatOpenAI(model=model, base_url=AIGW_URL, api_key=load_key(), temperature=0, timeout=60,
                      max_retries=1)
-    return create_agent(llm, tools, system_prompt=SYSTEM_PROMPT)
+    return create_agent(llm, tools, system_prompt=SYSTEM_PROMPT).with_config(
+        recursion_limit=checks.recursion_limit())
 
 
 async def main():
@@ -211,7 +133,7 @@ async def main():
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
     async with Client(server_transport()) as client:
-        graph = build(args.model, await mcp_tools(client, args.verbose))
+        graph = build(args.model, await mcp_tools(client, args.verbose, TRACE.record))
         if args.question:
             print(await answer(graph, args.question))
             return

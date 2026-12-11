@@ -7,20 +7,21 @@ Run:
     uv run python agent.py -q "Is mytest running?"
     uv run python agent.py -m qwen3.8-27b-fp16 -v   # other model, show tool calls
     uv run python agent.py -w http://127.0.0.1:8081 # another Webis (e.g. own partition)
-Needs: AIGW_API_KEY in .env, Webis reachable at WEBIS_URL (default 127.0.0.1:8080).
+Needs: AIGW_API_KEY (environment, .env here or in ../daq2), Webis reachable at WEBIS_URL (default 127.0.0.1:8080).
 """
 
 import argparse
 import asyncio
-import json
 import os
 import pathlib
+import re
 
 from fastmcp import Client
 from fastmcp.client.transports import PythonStdioTransport
 from langchain.agents import create_agent
-from langchain_core.tools import StructuredTool
 from langchain_openai import ChatOpenAI
+from tdaq_common import bridge, checks, keys
+from tdaq_common.trace import Trace
 
 HERE = pathlib.Path(__file__).parent
 AIGW_URL = "https://aigw.cern.ch/"
@@ -51,14 +52,18 @@ Rules:
 - If a tool result has a `conclusion`, lead your answer with it.
 - If a tool returns running=false with a running_basis (partition not up in
   IS), answer that the partition is not running and give that basis. Only in
-  that case; if running is absent, the state is unknown.
-- Timestamps: quote them as IS reports them and say they are in the local
-  time of the Webis server. Do not convert them. Exception: fields ending in
-  `_utc` are real UTC times; label them UTC. Only attach a time to an event
+  that case; if running is null or absent, the state is unknown.
+- Timestamps: prefer fields that give a time in both zones (`is_updated_time`,
+  `start_of_run_time`, `end_of_run_time`, `started`, `instant`): copy `cern_local`
+  or `utc` exactly, with its zone label. Never convert times yourself. Raw IS
+  times (DD/MM/YY) are local time of the Webis server; fields ending in `_utc`
+  are UTC. Only attach a time to an event
   if a field names that event (e.g. start_of_run). `is_updated` is just when
   IS last refreshed the data; never present it as the time of a transition.
 - If the partition is RUNNING and `mode` is set, say whether it runs in
   Physics or StandBy mode.
+- Partitions initial, initialL1CT and OLC are service partitions: RUNNING there
+  means their services run, not that ATLAS takes data.
 - Report states as they are; do not explain what a state implies (e.g. do
   not say INITIAL means "ready for a new run") unless the user asks.
 - IS holds only CURRENT values, no history. For questions about the past
@@ -86,63 +91,50 @@ Partitions and tools:
 
 
 def load_key() -> str:
-    env = dict(l.split("=", 1) for l in (HERE / ".env").read_text().split() if "=" in l)
-    return env["AIGW_API_KEY"]
+    return keys.load_key(HERE / ".env", HERE.parent / "daq2" / ".env")
 
 
-async def mcp_tools(client: Client, verbose: bool) -> list[StructuredTool]:
-    """Bridge: expose every tool of the MCP server as a LangChain tool."""
-    tools = []
-    for t in await client.list_tools():
-        async def call(_name=t.name, **args):
-            if verbose:
-                print(f"   [tool] {_name}({args})")
-            r = await client.call_tool(_name, args, raise_on_error=False)
-            return json.dumps(r.structured_content or {"content": str(r.content)})
-        tools.append(StructuredTool.from_function(
-            coroutine=call, name=t.name, description=t.description or "",
-            args_schema=t.input_schema))  # JSON schema straight from the MCP server
-    return tools
+mcp_tools = bridge.mcp_tools
+TRACE = Trace(model="")
+
+CONTROL_REPLY = ("I can't control anything: this assistant only reads current values from IS, "
+                 "and the DAQ-2 assistant only reads the P-BEAST archive.")
 
 
-MAX_RETRIES = 2
+def _needs_no_data(question: str, reply: str) -> bool:
+    """A past question sent on to P-BEAST without a claim about the past is a correct reply."""
+    q, r = question.lower(), reply.lower()
+    past = re.search(r"(was|were|did|yesterday|last (night|week|run)|ago|history)", q)
+    return bool(past) and "p-beast" in r and not re.search(r"was (not )?running", r)
 
 
-async def answer(agent, question: str) -> str:
-    """Run the agent; never return silently.
+POLICY = checks.Policy(
+    source="IS",
+    no_tool_hint=("You answered without querying IS. Every fact must come from a tool: call the "
+                  "appropriate tool now (a word in the question may be a partition name; check "
+                  "with list_partitions), then answer."),
+    malformed_hint="Use the exact tool names and valid JSON arguments, then answer.",
+    control_reply=CONTROL_REPLY,
+    no_data_ok=_needs_no_data,
+    grounding=os.environ.get("TDAQ_GROUNDING", "mark"),
+)
 
-    gpt-oss on the gateway sometimes emits a malformed tool call (e.g. name
-    'list_partitions<|channel|>commentary', args '{""}'), which ends the run
-    with an empty reply. Drop that bad turn, tell the model what went wrong and
-    retry; if it still fails, say so explicitly instead of printing nothing.
-    """
-    messages = [{"role": "user", "content": question}]
-    problem, unverified = "empty reply", None
-    for _ in range(1 + MAX_RETRIES):
-        out = await agent.ainvoke({"messages": messages})
-        last = out["messages"][-1]
-        bad = getattr(last, "invalid_tool_calls", None) or []
-        used_tools = any(getattr(m, "type", None) == "tool" for m in out["messages"])
-        if last.content and not bad and used_tools:
-            return last.content
-        if last.content and not bad:
-            # Fluent answer with no IS query behind it: the most dangerous case.
-            unverified = last.content
-            problem = "answered without calling any tool"
-            hint = ("You answered without querying IS. Every fact must come from a tool: "
-                    "call the appropriate tool now (a word in the question may be a partition "
-                    "name; check with list_partitions), then answer.")
-        else:
-            problem = (f"malformed tool call {bad[0].get('name')!r} with args "
-                       f"{bad[0].get('args')!r}" if bad else "empty reply")
-            hint = "Use the exact tool names and valid JSON arguments, then answer."
-        messages = out["messages"][:-1] + [{
-            "role": "user",
-            "content": f"(System note: your previous step failed: {problem}. {hint} "
-                       f"Original question: {question})"}]
-    if unverified:
-        return f"[Unverified: no IS data was queried]\n{unverified}"
-    return f"[No answer: the model failed {1 + MAX_RETRIES} times ({problem}). Please retry.]"
+
+async def answer(agent, question: str, trace: Trace | None = None) -> str:
+    """Run the agent with the shared checks (tdaq_common.checks); never return silently."""
+    trace = trace or TRACE
+    trace.start()
+    res = await checks.run(agent, question, POLICY)
+    trace.write(question, res)
+    return res.text
+
+
+def build(model: str, tools):
+    TRACE.model = model
+    llm = ChatOpenAI(model=model, base_url=AIGW_URL, api_key=load_key(),
+                     temperature=0, timeout=120, max_retries=1)
+    return create_agent(llm, tools, system_prompt=SYSTEM_PROMPT).with_config(
+        recursion_limit=checks.recursion_limit())
 
 
 async def main():
@@ -153,13 +145,9 @@ async def main():
     ap.add_argument("-w", "--webis", help="Webis URL (default: $WEBIS_URL or %s)" % DEFAULT_WEBIS)
     args = ap.parse_args()
 
-    llm = ChatOpenAI(model=args.model, base_url=AIGW_URL, api_key=load_key(),
-                     temperature=0, timeout=120)
-
     # Start server.py as a separate process and talk MCP to it over stdio.
     async with Client(server_transport(args.webis)) as client:
-        agent = create_agent(llm, await mcp_tools(client, args.verbose),
-                             system_prompt=SYSTEM_PROMPT)
+        agent = build(args.model, await mcp_tools(client, args.verbose, TRACE.record))
 
         async def ask(q: str) -> str:
             return await answer(agent, q)

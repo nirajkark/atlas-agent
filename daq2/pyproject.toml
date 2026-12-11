@@ -3,6 +3,7 @@ name = "daq2"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
+    "tdaq-common",
     "fastmcp>=4.2.6",
     "httpx>=0.29.0",
     "langchain>=1.5.2",
@@ -11,3 +12,6 @@ dependencies = [
     "pytest>=9.2.0",
     "tzdata>=2026.6",
 ]
+
+[tool.uv.sources]
+tdaq-common = { path = "../common", editable = true }

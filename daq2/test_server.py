@@ -498,3 +498,13 @@ def test_controllers_refuses_a_large_partition(monkeypatch):
     monkeypatch.setattr(pbeast, "read_series", lambda *a, **k: read.append(a) or [])
     r = call("get_controllers_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN")
     assert r["reason"] == "too_many_objects" and read == []
+
+
+def test_results_have_the_shared_provenance_fields(server):
+    """tdaq_common.provenance: the same field names and types in DAQ-1 and DAQ-2."""
+    from tdaq_common import provenance
+    server(body=body((-600.2, "CONNECTED"), (980.1, "CONNECTED"), (990, "RUNNING")))
+    p = provenance.check(call("get_state_at", **PDF))
+    assert p.available and p.time.cern_local.endswith("CEST") and p.basis and p.series
+    server(status=503, text="down")
+    assert provenance.check(call("get_state_at", **PDF)).available is False

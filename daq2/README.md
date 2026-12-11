@@ -104,6 +104,14 @@ Demo without network: `uv run python sim_pbeast.py`, then
 - A gateway error (malformed model reply) is retried with a changed request; the same request
   failed the same way at temperature 0.
 
+## Shared code (Stage 2, 2026-12-11)
+
+The answer loop (`agent.answer`), tool bridge, key loading, tool registration (`server.tool`),
+time format and root-controller table now come from `common/tdaq_common`, the same code as
+DAQ-1 (see `common/README.md`). New: a grounding mark under answers with a number or time
+that no tool returned, a step limit of 12 tool calls, long text cut at 600 characters,
+optional traces (`TDAQ_TRACE`) and call logs (`TDAQ_SERVER_LOG`).
+
 ## Open points
 
 - Two equal values with a silent gap between them are read as held throughout. For the state

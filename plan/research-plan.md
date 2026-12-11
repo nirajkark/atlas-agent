@@ -175,6 +175,13 @@ the previous one is done, except where marked "in parallel".
 - Add a DAQ-1 checker against raw Webis, like `check_llm.py`.
 - **Done when:** both servers use the package, all old tests pass, and the Stage 1 baseline
   is unchanged.
+- **Done 2026-12-11.** `common/tdaq_common` is used by both agents and servers. Tests: DAQ-2 231,
+  DAQ-1 39, shared 19, all passing. Rerun on the dev split: 94/106, the same 12 questions fail
+  as in the baseline. Added: grounding mark (E1; flagged 4 answers, all real zone errors),
+  shared provenance fields (E2, typed for the shared fields only), tool registration with
+  text cut and call log (E4), traces (E5), step limit 12. Gaps: full typed outputs per tool
+  and the combined server (E3) move to Stage 4; `daq1/check_llm.py` is written but not yet
+  run (needs the Webis tunnel); DAQ-1 reads Webis time as CERN time (checked once only).
 
 ### Stage 3: Meaning layer, version 1 (the research contribution)
 - Define a small set of **concepts**, each computed from several series with its basis and
