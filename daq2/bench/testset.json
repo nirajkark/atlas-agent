@@ -68,7 +68,7 @@
   "question": "Was ATLAS taking data at 07:40 CERN time on 20 October 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "2548104e",
   "split": "dev"
  },
@@ -108,7 +108,7 @@
   "question": "Was ATLAS taking data at 09:02 CERN time on 20 October 2025?",
   "judge": "yesno",
   "expected": true,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "dc7a69a3",
   "split": "dev"
  },
@@ -240,7 +240,7 @@
   "question": "Was ATLAS taking data at 05:55 CERN time on 15 May 2025?",
   "judge": "yesno",
   "expected": true,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "1b1eab56",
   "split": "dev"
  },
@@ -270,7 +270,7 @@
   "question": "Was ATLAS taking data at 06:17 CERN time on 15 May 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "2fd71a58",
   "split": "dev"
  },
@@ -362,7 +362,7 @@
   "question": "Was ATLAS taking data at 17:55 CERN time on 15 May 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "61b1474b",
   "split": "heldout"
  },
@@ -392,7 +392,7 @@
   "question": "Was ATLAS taking data at 18:40 CERN time on 15 May 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "73fb3dbd",
   "split": "dev"
  },
@@ -494,7 +494,7 @@
   "question": "Was ATLAS taking data at 00:10 CERN time on 15 May 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "10ddf1e0",
   "split": "heldout"
  },
@@ -524,7 +524,7 @@
   "question": "Was ATLAS taking data at 00:55 CERN time on 15 May 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "96f32e14",
   "split": "heldout"
  },
@@ -628,7 +628,7 @@
   "question": "Was ATLAS taking data at 23:55 CERN time on 1 June 2025?",
   "judge": "yesno",
   "expected": true,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "26f15008",
   "split": "dev"
  },
@@ -668,7 +668,7 @@
   "question": "Was ATLAS taking data at 02:17 CERN time on 2 June 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "d90fad8f",
   "split": "dev"
  },
@@ -771,7 +771,7 @@
   "question": "Was ATLAS taking data at 18:40 CERN time on 17 September 2025?",
   "judge": "yesno",
   "expected": true,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "038b607c",
   "split": "dev"
  },
@@ -811,7 +811,7 @@
   "question": "Was ATLAS taking data at 19:02 CERN time on 17 September 2025?",
   "judge": "yesno",
   "expected": true,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "c4661e33",
   "split": "dev"
  },
@@ -961,7 +961,7 @@
   "question": "Was ATLAS taking data at 18:55 CERN time on 20 August 2025?",
   "judge": "yesno",
   "expected": true,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "eae97273",
   "split": "heldout"
  },
@@ -991,7 +991,7 @@
   "question": "Was ATLAS taking data at 19:25 CERN time on 20 August 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "9cfaa172",
   "split": "heldout"
  },
@@ -1123,7 +1123,7 @@
   "question": "Was ATLAS taking data at 05:40 CERN time on 17 September 2025?",
   "judge": "yesno",
   "expected": true,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "240d166f",
   "split": "dev"
  },
@@ -1153,7 +1153,7 @@
   "question": "Was ATLAS taking data at 05:55 CERN time on 17 September 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "4865c290",
   "split": "dev"
  },
@@ -1301,7 +1301,7 @@
   "question": "Was ATLAS taking data at 12:25 CERN time on 20 August 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "cf507f3f",
   "split": "heldout"
  },
@@ -1341,7 +1341,7 @@
   "question": "Was ATLAS taking data at 12:55 CERN time on 20 August 2025?",
   "judge": "yesno",
   "expected": false,
-  "note": "taking data = run in progress and the L1 event counter rising within ±60 s",
+  "note": "taking data = Run Control RUNNING and L1 rate above 0",
   "id": "c73c71b6",
   "split": "dev"
  },

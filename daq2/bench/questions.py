@@ -84,15 +84,15 @@ def held_at(sid, t, limit=LHC_HELD):
 
 
 def taking_data(t):
+    """Run Control RUNNING and L1 rate above 0 (rule confirmed by the supervisor, 2026-12-11:
+    "RUNNING, but no L1 rate = not taking data")."""
     st = state_at(t)
     if st is None:
         return None
     if st != "RUNNING":
         return False
-    c = [v for _, v in pts(S("l1_triggers"), t - 60, t + 60) if v is not None]
-    if not c:
-        return None
-    return max(c) > min(c)
+    rate = check_llm.at(pts(S("l1_rate"), t - 120, t + 1), t)
+    return None if rate is None else rate > 0
 
 
 def changes(partition, a, b):
@@ -155,8 +155,8 @@ def per_case(case):
             out.append(q(case.name, "rate", f"What was the L1 rate of ATLAS at {hm} CERN time on {day}?",
                          "number", rate, tolerance=0.001))
         out.append(q(case.name, "clash", f"Was ATLAS taking data at {hm} CERN time on {day}?",
-                     "yesno", taking_data(t), note="taking data = run in progress and the L1 "
-                     "event counter rising within ±60 s"))
+                     "yesno", taking_data(t), note="taking data = Run Control RUNNING and L1 "
+                     "rate above 0"))
         fault = check_llm.at(pts(RC("fault"), t - 900, t + 3600), t)
         out.append(q(case.name, "problem",
                      f"Did the ATLAS root controller report a problem at {hm} CERN time on {day}?",

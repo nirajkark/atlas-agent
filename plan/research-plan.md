@@ -196,6 +196,11 @@ the previous one is done, except where marked "in parallel".
 - Fix the wording rule: tool conclusions name the meaning ("run in progress"), never bare
   "running".
 - **Done when:** E1, E4 and E5 are answered correctly from fixtures, and the switch works.
+- **Progress 2026-12-11.** *Taking data* done: `get_taking_data_at` and
+  `get_taking_data_periods` (RUNNING and L1 rate above 0, rule confirmed by the supervisor).
+  Dev split 101/106: the two taking-data failures are fixed; the apparent gain in "problem"
+  questions is guessing (see bench/results/20261211-taking-data-gpt-oss-20b-dev.md).
+  Next: *problem present* (root-controller fault and error reasons), then the on/off switch.
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:

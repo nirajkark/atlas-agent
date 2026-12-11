@@ -280,7 +280,8 @@ def test_tool_names():
         "pbeast_health", "list_partitions", "list_classes", "list_attributes", "list_objects",
         "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
         "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at",
-        "get_rate_statistics", "get_stream_rates_at", "get_lhc_at", "get_controllers_at"}
+        "get_rate_statistics", "get_stream_rates_at", "get_lhc_at", "get_controllers_at",
+        "get_taking_data_at", "get_taking_data_periods"}
 
 
 def test_simulator_matches_the_documented_scenario(monkeypatch):
@@ -508,3 +509,65 @@ def test_results_have_the_shared_provenance_fields(server):
     assert p.available and p.time.cern_local.endswith("CEST") and p.basis and p.series
     server(status=503, text="down")
     assert provenance.check(call("get_state_at", **PDF)).available is False
+
+
+# -- taking data: RUNNING and L1 rate above 0 (supervisor's rule, 2026-12-11) ------------------
+
+T0 = datetime(2025, 10, 20, 6, tzinfo=timezone.utc)          # 08:00 CEST
+
+
+def fake_series(monkeypatch, state, rate):
+    """state/rate: [(seconds after 08:00 CEST, value)]; every series is published often."""
+    import series
+    def seg(pts):
+        return series.segments([series.Point(T0 + timedelta(seconds=s), v) for s, v in pts])
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        pts = state if cls == "RCStateInfo" else rate
+        return seg(pts), {"series": f"{partition}.{cls}.{attr}.{obj}", "source": "fake"}
+    monkeypatch.setattr(srv, "_load", load)
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: [1])
+
+
+def test_taking_data_when_running_with_triggers(monkeypatch):
+    fake_series(monkeypatch, [(-600, "RUNNING"), (600, "RUNNING")], [(-30, 92000.0), (30, 91000.0)])
+    r = call("get_taking_data_at", **PDF)
+    assert r["taking_data"] is True and r["run_in_progress"] is True
+    assert r["l1_rate"]["value"] == 92000.0 and "was taking data" in r["conclusion"]
+
+
+def test_running_without_triggers_is_not_taking_data(monkeypatch):
+    fake_series(monkeypatch, [(-600, "RUNNING"), (600, "RUNNING")], [(-30, 0), (30, 0)])
+    r = call("get_taking_data_at", **PDF)
+    assert r["taking_data"] is False and r["state"] == "RUNNING"
+    assert "not taking data" in r["conclusion"] and "0 Hz" in r["basis"]
+
+
+def test_no_run_is_not_taking_data(monkeypatch):
+    fake_series(monkeypatch, [(-600, "CONNECTED"), (600, "CONNECTED")], [])
+    r = call("get_taking_data_at", **PDF)
+    assert r["taking_data"] is False and r["l1_rate"] is None
+
+
+def test_unknown_rate_while_running_is_unknown(monkeypatch):
+    fake_series(monkeypatch, [(-600, "RUNNING"), (600, "RUNNING")], [])
+    r = call("get_taking_data_at", **PDF)
+    assert r["taking_data"] is None and r["available"] is False and "unknown" in r["conclusion"]
+
+
+def test_taking_data_periods_find_running_without_triggers(monkeypatch):
+    """Like 2 June 2025: still RUNNING, but the L1 rate drops to 0 at 08:10."""
+    rate = [(s, 90000.0) for s in range(-120, 600, 30)] + [(s, 0) for s in range(600, 3600, 30)]
+    fake_series(monkeypatch, [(-900, "RUNNING"), (3600, "RUNNING")], rate)
+    r = call("get_taking_data_periods", start="2025-10-20T08:00", end="2025-10-20T09:00",
+             timezone="CERN")
+    p = r["periods"]
+    assert [x["taking_data"] for x in p] == [True, False]
+    assert p[1]["from"]["cern_local"] == "2025-10-20 08:10:00 CEST"
+    assert r["seconds"] == {"taking_data": 600.0, "not_taking_data": 3000.0, "unknown": 0}
+
+
+def test_running_note_points_to_taking_data(server, monkeypatch):
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a: [1])
+    server(body=body((-600.2, "RUNNING"), (980.1, "RUNNING")))
+    r = call("get_state_at", **PDF)
+    assert r["running"] is True and "get_taking_data_at" in r["note"]
