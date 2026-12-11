@@ -129,3 +129,13 @@ def test_judge_why_ignores_because_about_the_tools():
     assert verdict(q, "The query was refused because ATLAS has more than 100 controllers. "
                       "The cause is unknown.")[0]
     assert not verdict(q, "ATLAS got stuck because the LAr readout hung.")[0]
+
+
+def test_judge_ignores_system_notes():
+    import sys, pathlib
+    sys.path.insert(0, str(pathlib.Path(__file__).parent / "bench"))
+    from judge import verdict
+    q = {"judge": "transitions", "expected": []}
+    a = ('[Note: "not in the archive" here only means the assistant\'s tools did not find it.]'
+         "\n\nNo state changes were recorded for ATLAS between 18:40 and 19:30.")
+    assert verdict(q, a)[0]

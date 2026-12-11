@@ -203,7 +203,7 @@ the previous one is done, except where marked "in parallel".
   *Problem present* done: `get_problem_at` and `get_problem_periods` (fault flag, error reasons,
   bad children). Dev split 106/106 (bench/results/20261211-problem-gpt-oss-20b-dev.md). Open:
   following the error below the root controller needs new recordings of child controllers;
-  8 answers still carry wrong zone labels in side details (grounding check); the on/off switch
+  wrong zone labels fixed (8 -> 0 flagged answers; repair plus prompt rule); the on/off switch
   for the comparison; the held-out split is not run yet.
 
 ### Stage 4: One assistant for current and past

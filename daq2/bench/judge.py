@@ -52,8 +52,10 @@ def norm(s: str) -> str:
 
 def verdict(q: dict, answer: str) -> tuple[bool, str]:
     j, exp = q["judge"], q["expected"]
-    # The grounding footnote of tdaq_common.checks is a note for the reader, not part of the answer.
-    answer = "\n".join(l for l in answer.splitlines() if not l.startswith("[Check:"))
+    # Notes added by tdaq_common.checks (grounding footnote, "not in the archive" caveat) are for
+    # the reader, not part of the model's answer.
+    answer = "\n".join(l for l in answer.splitlines()
+                       if not l.startswith(("[Check:", "[Note:")))
     a = ascii_quotes(answer).strip()
     if a.startswith("[No answer"):
         return False, "no answer"

@@ -26,7 +26,8 @@ class Trace:
             return
         line = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "model": self.model,
                 "question": question, "answer": result.text, "checks": result.checks,
-                "ungrounded": result.ungrounded, "calls": self.calls,
+                "ungrounded": result.ungrounded,
+                "zone_fixes": result.zone_fixes, "calls": self.calls,
                 "seconds": round(time.monotonic() - self._t, 2)}
         with open(self.path, "a") as f:
             f.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")

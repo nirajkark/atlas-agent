@@ -56,6 +56,7 @@ class Result:
     text: str
     checks: list[str] = field(default_factory=list)     # which checks fired, for traces
     ungrounded: list[str] = field(default_factory=list)
+    zone_fixes: list[str] = field(default_factory=list)   # wrong zone labels corrected
 
 
 def recursion_limit(steps: int = MAX_STEPS) -> int:
@@ -76,7 +77,12 @@ def _tool_texts(messages) -> list[str]:
 def _ground(text: str, question: str, messages, policy: Policy, res: Result) -> str:
     if policy.grounding == "off":
         return text
-    bad = grounding.ungrounded(text, grounding.sources_of(question, _tool_texts(messages)))
+    sources = grounding.sources_of(question, _tool_texts(messages))
+    text, fixed = grounding.repair_zones(text, sources)
+    if fixed:
+        res.checks.append("zone_fixed")
+        res.zone_fixes = fixed
+    bad = grounding.ungrounded(text, sources)
     if not bad:
         return text
     res.ungrounded, _ = bad, res.checks.append("ungrounded")
