@@ -206,7 +206,10 @@ the previous one is done, except where marked "in parallel".
   wrong zone labels fixed (8 -> 0 flagged answers; repair plus prompt rule); the on/off switch
   for the comparison. Held-out split run once: 44/46; 45/46 after fixing an answer-key bug
   (hidden seconds in question times). The remaining failure is real: a stale stable-beams flag
-  (held since 2025-09-17) trusted over the beam mode; next concept: *stable beams*.
+  (held since 2025-09-17) trusted over the beam mode. *Stable beams* done:
+  `get_stable_beams_at` and `get_stable_beams_periods` (beam mode first, flag as fallback, with
+  warnings). Dev 106/106; held-out 46/46, but held-out is no longer unseen (run once before).
+  Next: the on/off switch, then a fresh held-out set (new cases) for an unseen score.
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:

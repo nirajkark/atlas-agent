@@ -375,6 +375,91 @@ def get_problem_periods(start: str, end: str, timezone: str = "", partition: str
             "series": vals["fault"][1]["series"], "source": vals["fault"][1]["source"]}
 
 
+STABLE_RULE = ("stable beams = LHC beam mode STABLE BEAMS; the stable-beams flag is used only "
+               "when the beam mode is unknown")
+FLAG_OLD = timedelta(days=1)
+
+
+def _lhc(key: str, a, b):
+    part, cls, attr, obj, _ = catalog.CONDITIONS[key]
+    return _load(part, cls, attr, obj, a, b, prev=RUN_PREV)
+
+
+def _stable(mode: series.At, flag: series.At, t) -> tuple[bool | None, str, list[str]]:
+    """(stable beams?, basis, warnings) at one instant."""
+    warn = []
+    flag_says = flag.value in (1, True) if flag.known else None
+    if flag.known and flag.seen and t - flag.seen > FLAG_OLD:
+        warn.append(f"the stable-beams flag was last published {timeutil.describe(flag.seen)['cern_local']}, "
+                    "more than a day earlier: it may be stale")
+    if mode.known:
+        stable = mode.value == "STABLE BEAMS"
+        if flag_says is not None and flag_says != stable:
+            warn.append(f"the stable-beams flag ({flag.value}) disagrees with the beam mode; "
+                        "the beam mode is used")
+        return stable, f"LHC beam mode was {mode.value}", warn
+    if flag_says is None:
+        return None, "neither the beam mode nor the stable-beams flag is known", warn
+    warn.append("the beam mode is unknown; the stable-beams flag is used instead")
+    return flag_says, f"beam mode unknown; stable-beams flag was {flag.value}", warn
+
+
+@tool
+def get_stable_beams_at(time: str, timezone: str = "") -> dict:
+    """Were there stable beams in the LHC at a time? Use this for every "stable beams" question.
+
+    Rule: stable beams = LHC beam mode STABLE BEAMS. The stable-beams flag is only a fallback
+    when the beam mode is unknown (it can stay at 1 long after the beams are gone). Says nothing
+    about ATLAS: whether ATLAS was running or taking data is get_state_at / get_taking_data_at.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    a, b = t - LOOK_BACK, t + timedelta(seconds=1)
+    msegs, msrc = _lhc("beam_mode", a, b)
+    fsegs, fsrc = _lhc("stable_beams", a, b)
+    mode, flag = series.value_at(msegs, t, RUN_STALENESS), series.value_at(fsegs, t, RUN_STALENESS)
+    stable, why, warn = _stable(mode, flag, t)
+    when = timeutil.describe(t)["cern_local"]
+    text = (f"It is unknown whether there were stable beams at {when}: {why}." if stable is None
+            else f"{'There were' if stable else 'There were no'} stable beams at {when}: {why}.")
+    return {"conclusion": text, "time": timeutil.describe(t), "available": stable is not None,
+            "stable_beams": stable, "basis": why, "rule": STABLE_RULE,
+            "beam_mode": {"value": mode.value, "basis": mode.reason, **_published(mode)},
+            "stable_beams_flag": {"value": flag.value, "basis": flag.reason, **_published(flag)},
+            "warnings": warn or None, "series": [msrc["series"], fsrc["series"]],
+            "note": "LHC values are archived in partition initial, whatever partition is asked about"}
+
+
+@tool
+def get_stable_beams_periods(start: str, end: str, timezone: str = "") -> dict:
+    """When were there stable beams between two times (at most 2 hours)? Periods with and without
+    stable beams, by the LHC beam mode (flag only where the mode is unknown)."""
+    a, b = _window(start, end, timezone)
+    msegs, msrc = _lhc("beam_mode", a - LOOK_BACK, b)
+    fsegs, fsrc = _lhc("stable_beams", a - LOOK_BACK, b)
+    marks = {a}
+    for sg in [*msegs, *fsegs]:
+        for m in (sg.start, sg.end + RUN_STALENESS):
+            if a < m < b:
+                marks.add(m)
+    periods = []
+    for m in sorted(marks):
+        stable, why, _ = _stable(series.value_at(msegs, m, RUN_STALENESS),
+                                 series.value_at(fsegs, m, RUN_STALENESS), m)
+        if periods and periods[-1]["stable_beams"] is stable and periods[-1]["basis"] == why:
+            continue
+        periods.append({"stable_beams": stable, "basis": why, "from": m})
+    for p, nxt in zip(periods, [*periods[1:], None]):
+        p["to"] = nxt["from"] if nxt else b
+        p["seconds"] = round((p["to"] - p["from"]).total_seconds(), 1)
+        p["from"], p["to"] = timeutil.describe(p["from"]), timeutil.describe(p["to"])
+    return {"available": bool(msegs or fsegs), "rule": STABLE_RULE,
+            "from": timeutil.describe(a), "to": timeutil.describe(b),
+            "total_periods": len(periods), "truncated": len(periods) > MAX_PERIODS,
+            "periods": periods[:MAX_PERIODS], "series": [msrc["series"], fsrc["series"]]}
+
+
 MAX_LISTED = 100
 
 

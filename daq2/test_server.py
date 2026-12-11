@@ -281,7 +281,8 @@ def test_tool_names():
         "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
         "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at",
         "get_rate_statistics", "get_stream_rates_at", "get_lhc_at", "get_controllers_at",
-        "get_taking_data_at", "get_taking_data_periods", "get_problem_at", "get_problem_periods"}
+        "get_taking_data_at", "get_taking_data_periods", "get_problem_at", "get_problem_periods",
+        "get_stable_beams_at", "get_stable_beams_periods"}
 
 
 def test_simulator_matches_the_documented_scenario(monkeypatch):
@@ -622,3 +623,57 @@ def test_problem_periods(monkeypatch):
     assert [x["problem"] for x in p] == [False, True, False]
     assert p[1]["from"]["cern_local"] == "2025-10-20 08:10:00 CEST" and p[1]["seconds"] == 930.0
     assert p[1]["bad_children"] == ["Calorimeters"]
+
+
+# -- stable beams: the LHC beam mode, the flag only as fallback -------------------------------
+
+def test_stale_flag_does_not_override_the_beam_mode(monkeypatch):
+    """Like 20 Oct 2025 09:02: mode INJECTION PHYSICS BEAM, flag still 1 since 17 September."""
+    month = 33 * 86400
+    fake_attrs(monkeypatch, value=[])
+    import series
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        pts = ([(-1700, "INJECTION PHYSICS BEAM")] if obj == "LHC.BeamMode"
+               else [(-month, 1), (2700, 1)])
+        return (series.segments([series.Point(T0 + timedelta(seconds=s), v) for s, v in pts]),
+                {"series": obj, "source": "fake"})
+    monkeypatch.setattr(srv, "_load", load)
+    r = call("get_stable_beams_at", time="2025-10-20T08:00", timezone="CERN")
+    assert r["stable_beams"] is False and "INJECTION PHYSICS BEAM" in r["basis"]
+    assert any("disagrees" in w for w in r["warnings"]) and any("stale" in w for w in r["warnings"])
+
+
+def test_stable_beams_from_the_beam_mode(monkeypatch):
+    import series
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        pts = [(-60, "STABLE BEAMS"), (60, "STABLE BEAMS")] if obj == "LHC.BeamMode" else [(-60, 1)]
+        return (series.segments([series.Point(T0 + timedelta(seconds=s), v) for s, v in pts]),
+                {"series": obj, "source": "fake"})
+    monkeypatch.setattr(srv, "_load", load)
+    r = call("get_stable_beams_at", time="2025-10-20T08:00", timezone="CERN")
+    assert r["stable_beams"] is True and r["warnings"] is None
+
+
+def test_flag_is_the_fallback_when_the_mode_is_unknown(monkeypatch):
+    import series
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        pts = [] if obj == "LHC.BeamMode" else [(-60, 0), (60, 0)]
+        return (series.segments([series.Point(T0 + timedelta(seconds=s), v) for s, v in pts]),
+                {"series": obj, "source": "fake"})
+    monkeypatch.setattr(srv, "_load", load)
+    r = call("get_stable_beams_at", time="2025-10-20T08:00", timezone="CERN")
+    assert r["stable_beams"] is False and "flag" in r["basis"]
+
+
+def test_stable_beams_periods(monkeypatch):
+    import series
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        pts = ([(-600, "ADJUST"), (1500, "STABLE BEAMS"), (3600, "STABLE BEAMS")]
+               if obj == "LHC.BeamMode" else [])
+        return (series.segments([series.Point(T0 + timedelta(seconds=s), v) for s, v in pts]),
+                {"series": obj, "source": "fake"})
+    monkeypatch.setattr(srv, "_load", load)
+    r = call("get_stable_beams_periods", start="2025-10-20T08:00", end="2025-10-20T09:00",
+             timezone="CERN")
+    assert [p["stable_beams"] for p in r["periods"]] == [False, True]
+    assert r["periods"][1]["from"]["cern_local"] == "2025-10-20 08:25:00 CEST"

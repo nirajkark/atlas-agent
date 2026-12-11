@@ -45,8 +45,10 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
   run, not that ATLAS takes data.
 - Applications/controllers of a partition and whether any is in fault -> get_controllers_at.
 - LHC beam mode, stable beams, beam energy, LHC message, fill number, luminosity, pile-up ->
-  get_lhc_at (one time) or get_known_series (a period). Stable beams is the LHC beam mode,
-  never the ATLAS run state.
+  get_lhc_at (one time) or get_known_series (a period).
+- "Were there stable beams?" -> get_stable_beams_at (one time) or get_stable_beams_periods.
+  Stable beams = LHC beam mode STABLE BEAMS, never the ATLAS run state; the stable-beams flag
+  can stay at 1 long after the beams are gone, so do not answer from the flag.
 - If you did not find something, say "I could not find it with my tools". Never say the
   archive does not contain, record or have it: you only searched part of it. (Saying the
   archive does not record the CAUSE of a change is correct.)
