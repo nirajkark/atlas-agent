@@ -17,7 +17,8 @@ from errors import PBeastError
 def check(partition: str, t) -> dict[str, str]:
     out = {}
     a, b = timeutil.to_seconds(t), timeutil.to_seconds(t + timedelta(minutes=10))
-    for name, (cls, attr, obj) in catalog.SERIES.items():
+    for name in catalog.SERIES:
+        cls, attr, obj = catalog.series(name, partition)
         try:
             pts = series.points(pbeast.read_series(pbeast.series_id(partition, cls, attr, obj), a, b))
             out[name] = f"{len(pts)} points" if pts else "no data in this window"

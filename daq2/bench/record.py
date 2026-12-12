@@ -42,7 +42,7 @@ def call(fn, *a, **k):
 
 
 def sid_of(partition, name):
-    return pbeast.series_id(partition, *catalog.SERIES[name])
+    return pbeast.series_id(partition, *catalog.series(name, partition))
 
 
 def record_series(st, sid, lo, hi):

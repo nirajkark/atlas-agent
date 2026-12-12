@@ -13,3 +13,10 @@ def test_ready4physics_is_known():
 
 def test_every_rate_is_a_known_series_with_a_unit():
     assert set(catalog.RATES) <= set(catalog.SERIES) and all(catalog.RATES.values())
+
+
+def test_run_control_series_follow_the_partitions_root_controller():
+    assert catalog.series("rc_state", "ATLAS") == catalog.SERIES["rc_state"]
+    assert catalog.series("rc_state", "initial")[2] == "RunCtrl.DefaultRootController"
+    assert catalog.series("rc_fault", "initial") == catalog.run_control("initial", "fault")
+    assert catalog.series("l1_rate", "initial") == catalog.SERIES["l1_rate"]
