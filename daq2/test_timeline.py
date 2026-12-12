@@ -128,3 +128,10 @@ def test_new_run_number():
 def test_counts_per_kind():
     ev = [Event(at(0), "state", "a"), Event(at(1), "state", "b"), Event(at(2), "beam", "c")]
     assert timeline.counts(ev) == {"beam": 1, "state": 2}
+
+
+def test_cap_keeps_the_earliest_events():
+    ev = [Event(at(s), "state", str(s)) for s in (30, 10, 20)]
+    kept, left = timeline.cap(ev, 2)
+    assert [e.text for e in kept] == ["10", "20"] and left == 1
+    assert timeline.cap(ev)[1] == 0

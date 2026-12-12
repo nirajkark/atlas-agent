@@ -168,3 +168,12 @@ def run_events(segs: list, start: datetime, end: datetime) -> list[Event]:
 def counts(events: list[Event]) -> dict:
     """Number of events per kind, in the order of KINDS, kinds without events left out."""
     return {k: n for k in KINDS if (n := sum(e.kind == k for e in events))}
+
+
+MAX_EVENTS = 60
+
+
+def cap(events: list[Event], n: int = MAX_EVENTS) -> tuple[list[Event], int]:
+    """The first n events in time order and the number left out (ask for a shorter window)."""
+    ev = ordered(events)
+    return ev[:n], max(0, len(ev) - n)
