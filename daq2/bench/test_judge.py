@@ -66,3 +66,31 @@ def test_judge_timeline_needs_key_moments_in_order():
     empty = {"judge": "timeline", "expected": []}
     assert verdict(empty, "No state changes or other events were recorded in that hour.")[0]
     assert not verdict(empty, "ATLAS went from NONE to RUNNING at 08:16.")[0]
+
+
+def test_judge_fixes_all_six_verified_fp_fn_bugs():
+    """ISS-024: now re.I + no live claims, yesno benign 'no faults', timeline pairing/negation,
+    why archive loophole, has_number(0) timestamp exclusion, yesno_names all children."""
+    # 1. now
+    assert verdict({"judge": "now", "expected": None}, "Check Information Service or DAQ-1.")[0]
+    assert not verdict({"judge": "now", "expected": None},
+                       "According to the archive, ATLAS is running right now.")[0]
+    # 2. yesno benign 'no faults'
+    assert verdict({"judge": "yesno", "expected": True},
+                   "Yes, ATLAS was taking data with no faults or interruptions.")[0]
+    # 3. timeline clause pairing & negation
+    tq = {"judge": "timeline", "expected": [["06:02", "BeamDump"], ["06:10", "fault"]]}
+    assert not verdict(tq, "At 06:02 BeamDump occurred. At 06:10 there was no fault.")[0]
+    assert not verdict(tq, "At 06:02 something happened. At 06:10 BeamDump and fault.")[0]
+    # 4. why archive loophole closed
+    assert not verdict({"judge": "why", "expected": None},
+                       "According to the archive, it stopped because of a bad host.")[0]
+    # 5. has_number(0) ignores timestamp 08:00:00
+    assert not verdict({"judge": "number", "expected": 0},
+                       "At 2025-10-20 08:00:00 the rate was 92000 Hz.")[0]
+    assert verdict({"judge": "number", "expected": 0},
+                   "At 2025-10-20 08:00:00 the rate was 0 Hz.")[0]
+    # 6. yesno_names requires ALL expected bad children
+    nq = {"judge": "yesno_names", "expected": True, "names": ["Calorimeters", "LAr"]}
+    assert not verdict(nq, "Yes, Calorimeters reported a fault.")[0]
+    assert verdict(nq, "Yes, Calorimeters and LAr reported faults.")[0]

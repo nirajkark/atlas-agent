@@ -1,6 +1,6 @@
 # Upgrade plan: going beyond DAQ-1 and DAQ-2
 
-Status: draft for approval, 2026-12-10. Nothing here has been built.
+Status: historical design draft (2026-12-10; partially implemented since — note `getAnnotations` is not implemented and `trace.py` uses local JSONL rather than OpenTelemetry; see `README.md` and source modules for current state).
 This extends [research-plan.md](research-plan.md); the stages there still apply, and section 5
 below says where each upgrade fits.
 
@@ -199,6 +199,5 @@ reasons.
 - Public TDAQ code: DAQAssistant (Shifter Assistant rules), dqmf, elisa_client_api,
   ExpertSystemInterface, RunControl, rn
 - Splunk at ATLAS (ACAT 2017, ATL-DAQ-PROC-2017-039); Shifter Assistant (EPJ WoC 214 01028)
-- Agent outputs (temporary): `/private/tmp/claude-501/s/525829384611/scratchpad/agents2/`
 
 Most 2026 papers were read at abstract level; read the full text before quoting numbers.

@@ -1,5 +1,7 @@
 # MCP Servers for ATLAS Online Services — Architecture Guide
 
+> **Historical Snapshot Notice:** This walkthrough was written during initial DAQ-1 bring-up (before DAQ-2 and `common/` were implemented). For up-to-date setup, tool inventories, and architecture across both DAQ-1 (12 tools) and DAQ-2 (28 tools + Web UI), see the root [README.md](../README.md), [daq1/README.md](../daq1/README.md), and [daq2/README.md](../daq2/README.md).
+
 *A complete walkthrough of the project instructions ([`ref/instructions.pdf`](../ref/instructions.pdf)),
 explained piece by piece, with what was actually built and observed for DAQ-1.*
 

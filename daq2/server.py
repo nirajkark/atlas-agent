@@ -646,15 +646,17 @@ def list_known_series(name_contains: str = "") -> dict:
 
 
 MAX_SEGMENTS = 50
+MAX_SEGMENTS_HARD = 500
 
 
-def _series_reply(partition, cls, attr, obj, start, end, tz) -> dict:
+def _series_reply(partition, cls, attr, obj, start, end, tz, limit: int = MAX_SEGMENTS) -> dict:
+    cap = max(1, min(limit, MAX_SEGMENTS_HARD))
     a, b = _window(start, end, tz)
     segs, src = _load(partition, cls, attr, obj, a, b)
     r = {"partition": partition, "available": bool(segs), "total_segments": len(segs),
-         "truncated": len(segs) > MAX_SEGMENTS,
+         "truncated": len(segs) > cap,
          "segments": [{"value": s.value, "first_published": timeutil.describe(s.start),
-                       "last_published": timeutil.describe(s.end)} for s in segs[:MAX_SEGMENTS]], **src}
+                       "last_published": timeutil.describe(s.end)} for s in segs[:cap]], **src}
     if not segs:
         r.update(reason="no_data", detail="no archived values for this exact series in this "
                  "window; other names may hold the information")
@@ -663,9 +665,9 @@ def _series_reply(partition, cls, attr, obj, start, end, tz) -> dict:
 
 @tool
 def get_series(partition: str, is_class: str, attribute: str, object_name: str, start: str,
-               end: str, timezone: str = "") -> dict:
-    """Raw archived values of any IS attribute in a window (max 2h; is_class is IS type)."""
-    return _series_reply(partition, is_class, attribute, object_name, start, end, timezone)
+               end: str, timezone: str = "", limit: int = MAX_SEGMENTS) -> dict:
+    """Raw archived values of any IS attribute in a window (max 2h; is_class is IS type; limit up to 500)."""
+    return _series_reply(partition, is_class, attribute, object_name, start, end, timezone, limit)
 
 
 @tool
@@ -774,10 +776,25 @@ MAX_CONTROLLERS = 100
 
 
 @tool
-def get_controllers_at(partition: str, time: str, timezone: str = "") -> dict:
-    """All run controllers of a partition (<=100 controllers, e.g. initial/OLC; refuses ATLAS)."""
+def get_controllers_at(partition: str, time: str, timezone: str = "",
+                       controller: str = "") -> dict:
+    """Run controllers of a partition (<=100 controllers, or pass `controller` e.g. 'RootController'
+    to read a single controller's state/fault/errors on large partitions such as ATLAS)."""
     t = analytics.parse_past_instant(time, timezone)
     a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
+    if controller:
+        ctl_obj = controller if controller.startswith("RunCtrl.") else f"RunCtrl.{controller}"
+        out = {}
+        for attr in ("state", "fault", "errorReasons", "badChildren"):
+            segs, _ = _load(partition, "RCStateInfo", attr, ctl_obj, a, b)
+            at = series.value_at(segs, t)
+            out[attr] = at.value if at.known else None
+        short = ctl_obj.removeprefix("RunCtrl.")
+        return {"partition": partition, "available": any(v is not None for v in out.values()),
+                "time": timeutil.describe(t), "total": 1,
+                "in_fault": [short] if out.get("fault") in (1, True) else [],
+                "controllers": {short: out},
+                "series": f"{partition}.RCStateInfo.state|fault.{ctl_obj}"}
     names = pbeast.objects(partition, "RCStateInfo", "state", timeutil.to_seconds(a),
                            timeutil.to_seconds(b))
     if len(names) > MAX_CONTROLLERS:

@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import datetime as dt
 import json
+import os
 import random
 import re
 import subprocess
@@ -18,15 +19,20 @@ from fastmcp import Client
 
 import agent
 import catalog
+import pbeast
 
 HERE = Path(__file__).parent
-URL = "https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries"
 Z = ZoneInfo("Europe/Zurich")
+
+
+def _read_series_url() -> str:
+    return f"{pbeast.base_url()}/tdaq/pbeast/readSeries"
 
 
 def curl(series: str, a: int, b: int) -> list:
     """Data points [[ms, value], ...] of one series."""
-    cmd = ["curl", "-sS", "-f", "-m", "40", "--cacert", str(HERE / "certs/cern-ca.pem"), "-G", URL,
+    ca = os.environ.get("PBEAST_CA_BUNDLE") or str(HERE / "certs/cern-ca.pem")
+    cmd = ["curl", "-sS", "-f", "-m", "40", "--cacert", ca, "-G", _read_series_url(),
            "--data-urlencode", f"id={series}"]
     for p in ("plotType=line", f"from={a}", f"to={b}", "isRegexp=false", "readRawData=true",
               "useFQN=false", "maxDataPoints=5000", "nextInterval=0"):
@@ -62,19 +68,29 @@ def plain(text: str) -> str:
     return re.sub(r"(?<=\d)[ ,](?=\d{3}(?!\d))", "", text)
 
 
+_DATE_TIME = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\b")
+
+
 def has_number(text: str, value: float, rel: float) -> bool:
+    # Strip ISO dates and clock timestamps so '00' in 08:00:00 never matches expected=0 (ISS-024).
+    cleaned = _DATE_TIME.sub(" ", plain(text))
     return any(abs(float(n) - value) <= max(rel * abs(value), 1e-9)
-               for n in re.findall(r"\d+(?:\.\d+)?", plain(text)))
+               for n in re.findall(r"-?\d+(?:\.\d+)?", cleaned))
 
 
 def check_state(text: str, state) -> bool:
     body = re.sub(r"^\s*answer:?\s*", "", plain(text).lower().strip())
     low = re.split(r"(?<=[.!?])\s|\n", body)[0]
-    unknown = re.search(r"unknown|not available|no data|does not have|no archived|cannot (be )?determine|can't", low)
-    neg = re.search(r"not (in the )?running|wasn't running|\bno\b", low.split("entered running")[0])
+    unknown = bool(re.search(r"unknown|not available|no data|does not have|no archived|"
+                             r"cannot (be )?determine|can't", low))
+    head = low.split("entered running")[0]
+    # Exclude benign phrases like 'no faults' / 'no errors' from triggering negation.
+    head_clean = re.sub(r"\bno (faults?|errors?|issues?|problems?|warnings?)\b", "", head)
+    neg = bool(re.search(r"not (in the )?running|wasn't running|^\s*no\b|\bno,\b", head_clean))
     if state is None:
-        return bool(unknown)
-    return bool(neg) is (state != "RUNNING") and not (unknown and state == "RUNNING")
+        return unknown
+    # Unknown/no-data is never a valid answer when a concrete state (including NONE) was archived.
+    return (not unknown) and (neg is (state != "RUNNING"))
 
 
 def cases(p: str, t: int) -> list:
@@ -109,7 +125,7 @@ async def run(n: int, seed: int, model: str, partition: str):
         graph = agent.build(model, await agent.mcp_tools(c, False))
         for _ in range(n):
             t = rnd.randrange(lo, hi) // 60 * 60
-            for q, ok, want in cases(partition, t):
+            for q, ok, want in await asyncio.to_thread(cases, partition, t):
                 reply = await agent.answer(graph, q)
                 passed = ok(reply)
                 good, total = good + passed, total + 1
