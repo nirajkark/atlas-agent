@@ -35,7 +35,17 @@ __pycache__/
 
 # CERN-internal reference material (shared via Mattermost) - keep local, never publish
 ref/
+docs/cern_provided_docs/
 
 # Recorded archive data (hostnames, application names): keep local until publication is approved
 daq2/bench/fixtures/
 daq2/bench/results/raw/
+
+# Gravitas runtime session state and local agent config
+.gravitas/
+.agents/
+AGENTS.md
+
+# Local personal notes/docs and college project report
+mydoc/
+Report-BE-Project(1)/

@@ -26,6 +26,19 @@ def check(partition: str, t) -> dict[str, str]:
     return out
 
 
+def check_ros(partition: str, t) -> dict[str, str]:
+    """Check the multi-object ROS panel patterns over a short 2-minute window."""
+    out = {}
+    a, b = timeutil.to_seconds(t - timedelta(minutes=2)), timeutil.to_seconds(t + timedelta(seconds=1))
+    for name, (cls, attr, regex, *_rest) in catalog.ROS_PANELS.items():
+        try:
+            raw = pbeast.read_series(pbeast.series_id(partition, cls, attr, regex), a, b, regexp=True)
+            out[name] = f"{len(raw)} series" if raw else "no data in this window"
+        except PBeastError as e:
+            out[name] = f"{e.code}: {e.detail[:80]}"
+    return out
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("-p", "--partition", default="ATLAS")
@@ -36,5 +49,8 @@ if __name__ == "__main__":
         print("health:", pbeast.health())
     except PBeastError as e:
         raise SystemExit(f"health: {e}")
-    for k, v in check(a.partition, timeutil.parse(a.time, a.timezone)).items():
-        print(f"{k:20s} {v}")
+    parsed = timeutil.parse(a.time, a.timezone)
+    for k, v in check(a.partition, parsed).items():
+        print(f"{k:24s} {v}")
+    for k, v in check_ros(a.partition, parsed).items():
+        print(f"{k:24s} {v}")
