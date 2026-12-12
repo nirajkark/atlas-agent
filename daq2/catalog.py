@@ -4,9 +4,11 @@ All entries returned data from P-BEAST for partition ATLAS on 2025-10-20 (probe.
 2026-12-01).
 """
 
+from types import MappingProxyType
+
 from tdaq_common import tdaq
 
-SERIES = {
+SERIES = MappingProxyType({
     "rc_state": ("RCStateInfo", "state", "RunCtrl.RootController"),
     "rc_fault": ("RCStateInfo", "fault", "RunCtrl.RootController"),
     "run_number": ("LumiBlock", "RunNumber", "RunParams.LumiBlock"),
@@ -37,7 +39,7 @@ SERIES = {
     "muon_calibration_rate": ("muCalServerOutput", "DataRate", "siom.MuCalServer.MuCalServerOutput"),
     "dead_time": ("CtpBusyInfo", "ctpcore_objects/CtpcoreBusyInfoObject/fraction",
                   "L1CT.CTP.Instantaneous.BusyFractions/ctpcore_objects[9]"),
-}
+})
 
 def run_control(partition: str, attribute: str = "state") -> tuple[str, str, str]:
     """(class, attribute, object) of the top run controller of a partition (tdaq_common.tdaq)."""
@@ -48,7 +50,7 @@ def run_control(partition: str, attribute: str = "state") -> tuple[str, str, str
 # is about: (partition, class, attribute, object, unit or meaning). All returned data for
 # 2025-10-20 (P-BEAST, 2026-12-10). The archive states no units; where one is given it is
 # inferred and says so.
-CONDITIONS = {
+CONDITIONS = MappingProxyType({
     "beam_mode": ("initial", "DdcStringInfo", "value", "LHC.BeamMode", "LHC beam mode"),
     "stable_beams": ("initial", "DdcIntInfo", "value", "LHC.StableBeamsFlag",
                      "1 = stable beams declared"),
@@ -61,17 +63,18 @@ CONDITIONS = {
                    "ATLAS preferred instantaneous luminosity; unit not stated in the archive"),
     "pileup_mu": ("OLC", "OCLumi", "Mu", "OLC.OLCApp/ATLAS_PREFERRED_Inst",
                   "mean interactions per bunch crossing"),
-}
+})
 
 # Units and meaning as given by the dashboard panel titles.
-RATES = {"l1_rate": "Hz", "eb_rate": "Hz", "hlt_output_rate": "Hz", "storage_rate": "Hz",
-         "storage_bandwidth": "B/s", "dead_time": "fraction (0-1)"}
+RATES = MappingProxyType({"l1_rate": "Hz", "eb_rate": "Hz", "hlt_output_rate": "Hz",
+                          "storage_rate": "Hz", "storage_bandwidth": "B/s",
+                          "dead_time": "fraction (0-1)"})
 
 # Multi-object ROS panels from the Grafana "Basic Dashboard for ATLAS" (verified live against
 # P-BEAST for ATLAS on 2025-10-20 08:19:30 CEST): (class, attribute, object_regex, is_array,
 # unit, meaning). Kept separate from SERIES because each query matches ~96-176 ROS objects.
 L1ID_UNSET = 4294967295   # 0xFFFFFFFF (uint32 max): inactive / unset ROL channel sentinel
-ROS_PANELS = {
+ROS_PANELS = MappingProxyType({
     "rol_input_bandwidth": (
         "RobinNPDescriptorReadoutModuleInfo", "rolInputBandwidth",
         "DF[.]ROS[.].*[.]ReadoutModule[0-1]", True, "MB/s",
@@ -87,4 +90,4 @@ ROS_PANELS = {
         "DF[.]ROS[.].*[.]ReadoutModule[0-1]", True, "L1ID (uint32)",
         "most recent LVL1 ID received per ROL channel (4294967295 / 0xFFFFFFFF = unset/inactive)",
     ),
-}
+})

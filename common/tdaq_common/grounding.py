@@ -1,4 +1,4 @@
-"""Grounding check: every number and clock time in an answer must come from a tool result
+"""Grounding check: every number, date and clock time in an answer must come from a tool result
 (or from the question).
 
 This replaces guessing from wording: a value the tools never returned is either invented or
@@ -11,16 +11,56 @@ import json
 import re
 
 # Model typography: non-breaking hyphens and spaces, thin spaces.
-_DASHES = re.compile("[‐-―−]")
-_SPACES = re.compile("[    ]")
+_DASHES = re.compile("[\u2010-\u2015\u2212]")
+_NBSP_BETWEEN_DIGITS = re.compile(r"(?<=\d)[\u00a0\u202f\u2009\u2007](?=\d)")
+_SPACES = re.compile("[\u00a0\u202f\u2009\u2007]")
+_URL = re.compile(r"https?://\S+", re.I)
 
-TIME = re.compile(r"(?<![\d.])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?![\d])"
+# Metadata keys in tool JSON that must not pollute telemetry numbers/dates (ISS-009).
+_META_KEYS = frozenset({
+    "source", "url", "series", "rule", "note", "cause", "is_updated_tz",
+    "description", "descriptions", "trigger_tool_url", "warning",
+})
+
+# Negative lookbehind excludes ISO-8601 UTC offsets like +01:00 or -02:00.
+TIME = re.compile(r"(?<![\d.+-])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?![\d])"
                   r"(?:\s*\(?\s*(CEST|CET|UTC|GMT|Z)\b)?")
+# Markdown-tolerant time matcher for repair_zones() (handles **01:24:05** **CET**).
+REPAIR_TIME = re.compile(
+    r"(?<![\d.+-])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?![\d])"
+    r"(?:[\s*`]*\(?\s*[\s*`]*(CEST|CET|UTC|GMT|Z)\b)"
+)
 # A source time: "08:00:00 CEST", "2025-10-20 06:00:00 UTC", "...T06:00:00+00:00".
-SOURCE_TIME = re.compile(r"(?<![\d.])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?"
+SOURCE_TIME = re.compile(r"(?<![\d.+-])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?"
                          r"(?:\s*(CEST|CET|UTC|GMT)\b|([+-]\d{2}:\d{2}|Z)\b)?")
 OFFSETS = {"+00:00": "UTC", "Z": "UTC", "+01:00": "CET", "+02:00": "CEST"}
-NUMBER = re.compile(r"(?<![\w.:\-/])(\d{1,3}(?:[,' ]\d{3})+|\d+)(\.\d+)?(?![\w:]|\.\d)")
+
+# Numbers: optional leading sign (only when not glued to a preceding digit/word), comma/apostrophe
+# thousands (NOT plain ASCII space), optional decimal, optional scientific exponent, allowing
+# attached units (99999Hz, 500ms, 1.8%), ranges (100-99999), and ratios (100/99999).
+NUMBER = re.compile(
+    r"(?:(?<![\w.])(-))?"
+    r"(?<![\w.])(\d{1,3}(?:[,']\d{3})+|\d+)(\.\d+)?([eE][+-]?\d+)?"
+    r"(?![\d:]|\.\d)"
+)
+DATE_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+DATE_SLASH = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b")
+_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
+    "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
+DATE_WORDS_DMY = re.compile(
+    r"\b(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    r"\s+(\d{4})\b", re.I
+)
+DATE_WORDS_MDY = re.compile(
+    r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    r"\s+(\d{1,2}),?\s+(\d{4})\b", re.I
+)
 DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b")
 LIST_MARK = re.compile(r"^\s*\d+[.)]\s", re.M)
 # Unit factors a model may apply to a tool value (k, M, G, %, s -> min/h, h -> min ...).
@@ -30,7 +70,9 @@ SMALL = 2           # 0, 1 and 2 are too common ("2 hours", "1 controller") to c
 
 
 def _plain(text: str) -> str:
-    text = _SPACES.sub(" ", _DASHES.sub("-", text))
+    text = _DASHES.sub("-", text)
+    text = _NBSP_BETWEEN_DIGITS.sub(",", text)
+    text = _SPACES.sub(" ", text)
     return text.replace("*", "").replace("`", "")
 
 
@@ -40,33 +82,90 @@ def _zone(z: str | None, off: str | None = None) -> str | None:
     return OFFSETS.get(off or "")
 
 
+def _strip_meta(obj):
+    if isinstance(obj, dict):
+        return {k: _strip_meta(v) for k, v in obj.items() if k not in _META_KEYS}
+    if isinstance(obj, list):
+        return [_strip_meta(x) for x in obj]
+    if isinstance(obj, str):
+        return _URL.sub(" ", obj)
+    return obj
+
+
+def _parse_dates(text: str) -> set[tuple[int, int, int]]:
+    out: set[tuple[int, int, int]] = set()
+    for m in DATE_ISO.finditer(text):
+        out.add((int(m[1]), int(m[2]), int(m[3])))
+    for m in DATE_SLASH.finditer(text):
+        d, mo, y = int(m[1]), int(m[2]), int(m[3])
+        if y < 100:
+            y += 2000
+        out.add((y, mo, d))
+    for m in DATE_WORDS_DMY.finditer(text):
+        out.add((int(m[3]), _MONTHS[m[2].lower()], int(m[1])))
+    for m in DATE_WORDS_MDY.finditer(text):
+        out.add((int(m[3]), _MONTHS[m[1].lower()], int(m[2])))
+    return out
+
+
 def _numbers(text: str) -> set[float]:
+    """Extract signed numeric telemetry values after stripping URLs, dates, and clock times."""
+    cleaned = _URL.sub(" ", text)
+    cleaned = DATE_ISO.sub(" ", cleaned)
+    cleaned = DATE_SLASH.sub(" ", cleaned)
+    cleaned = DATE_WORDS_DMY.sub(" ", cleaned)
+    cleaned = DATE_WORDS_MDY.sub(" ", cleaned)
+    cleaned = SOURCE_TIME.sub(" ", cleaned)
+    cleaned = re.sub(r"[+-]\d{2}:\d{2}\b", " ", cleaned)
     out = set()
-    for m in re.finditer(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?", text):
+    for m in NUMBER.finditer(cleaned):
+        raw = (m[1] or "") + re.sub(r"[,']", "", m[2]) + (m[3] or "") + (m[4] or "")
         try:
-            out.add(abs(float(m[0])))
+            out.add(float(raw))
         except ValueError:
             pass
     return out
 
 
 def sources_of(question: str, results) -> str:
-    """One text of everything the answer may rest on."""
-    parts = [question]
+    """One text of everything the answer may rest on (excluding URLs and metadata keys)."""
+    parts = [_URL.sub(" ", question)]
     for r in results:
-        parts.append(r if isinstance(r, str) else json.dumps(r, ensure_ascii=False, default=str))
+        if isinstance(r, str):
+            try:
+                parsed = json.loads(r)
+            except (ValueError, TypeError):
+                parts.append(_URL.sub(" ", r))
+            else:
+                parts.append(json.dumps(_strip_meta(parsed), ensure_ascii=False, default=str))
+        else:
+            parts.append(json.dumps(_strip_meta(r), ensure_ascii=False, default=str))
     return _plain("\n".join(parts))
 
 
 def _close(x: float, written: str, values: set[float]) -> bool:
-    whole, _, frac = written.partition(".")
-    if frac:
-        tol = 0.5 * 10 ** -len(frac)
+    unsigned = written.lstrip("-")
+    if "e" in unsigned.lower():
+        tol = max(abs(x) * 1e-3, 1e-9)
     else:
-        digits = whole.lstrip("0") or "0"
-        tol = 0.5 * 10 ** (len(digits) - len(digits.rstrip("0"))) if x else 0.5
-    tol += 1e-9
-    return any(abs(x - v * s) <= tol for v in values for s in SCALES)
+        whole, _, frac = unsigned.partition(".")
+        if frac:
+            tol = 0.5 * 10 ** -len(frac)
+        else:
+            digits = whole.lstrip("0") or "0"
+            tol = 0.5 * 10 ** (len(digits) - len(digits.rstrip("0"))) if x else 0.5
+        tol += 1e-9
+    for v in values:
+        if (x < 0) != (v < 0) and x != 0:
+            continue
+        if abs(x - v) <= tol:
+            return True
+        # Only scale real telemetry values (not small integers 0/1/2) so 1 cannot scale to 1e6.
+        if abs(v) > SMALL or (v != 0 and v != int(v)):
+            for s in SCALES:
+                if s != 1 and abs(x - v * s) <= tol:
+                    return True
+    return False
 
 
 def _source_times(sources: str) -> dict:
@@ -89,27 +188,24 @@ def repair_zones(answer: str, sources: str) -> tuple[str, list[str]]:
     the corrections. Times the model converted itself are left alone (they fail the check)."""
     src_times = _source_times(sources)
     out, fixed, last = [], [], 0
-    for m in TIME.finditer(answer):
-        if not m[4]:
-            continue
+    for m in REPAIR_TIME.finditer(answer):
         z = _zone(m[4])
         zones = _zones_of(src_times, int(m[1]), m[2], m[3]) - {None}
         if len(zones) == 1 and z not in zones:
             right = zones.pop()
             out += [answer[last:m.start(4)], right]
             last = m.end(4)
-            fixed.append(f"{m[0].strip()} -> {right}")
+            fixed.append(f"{_plain(m[0]).strip()} -> {right}")
     return "".join(out) + answer[last:], fixed
 
 
 def ungrounded(answer: str, sources: str) -> list[str]:
-    """Numbers and times in `answer` that no source supports, in order of appearance."""
+    """Numbers, dates and times in `answer` that no source supports, in order of appearance."""
     text = _plain(answer)
     src_times = _source_times(sources)
-    src_secs = set()
-    for m in re.finditer(r"\d+(?:\.\d+)?", sources):
-        src_secs.add(float(m[0]))
+    src_dates = _parse_dates(sources)
     values = _numbers(sources)
+    src_secs = {abs(v) for v in values}
     bad, used = [], []
 
     for m in TIME.finditer(text):
@@ -121,17 +217,36 @@ def ungrounded(answer: str, sources: str) -> list[str]:
             bad.append(m[0].strip())          # right clock time, wrong zone label
         elif not hit and not _duration(h, int(mm), int(ss or 0), ss is not None, src_secs):
             bad.append(m[0].strip())
+
+    # Mask ISO UTC offsets (+01:00 / -02:00) so their digits are not checked as numbers.
+    for m in re.finditer(r"(?<=\d)[+-]\d{2}:\d{2}\b", text):
+        used.append(m.span())
+
     for m in DATE.finditer(text):
         used.append(m.span())
+        ds = _parse_dates(m[0])
+        if ds and not (ds & src_dates):
+            bad.append(m[0])
+
+    for rx in (DATE_WORDS_DMY, DATE_WORDS_MDY):
+        for m in rx.finditer(text):
+            used.append(m.span())
+            ds = _parse_dates(m[0])
+            if ds and not (ds & src_dates):
+                bad.append(m[0])
+
     for m in LIST_MARK.finditer(text):
         used.append(m.span())
 
     for m in NUMBER.finditer(text):
         if any(a <= m.start() < b for a, b in used):
             continue
-        written = re.sub(r"[,' ]", "", m[1]) + (m[2] or "")
-        x = float(written)
-        if x <= SMALL and not m[2]:
+        written = (m[1] or "") + re.sub(r"[,']", "", m[2]) + (m[3] or "") + (m[4] or "")
+        try:
+            x = float(written)
+        except ValueError:
+            continue
+        if 0 <= x <= SMALL and not m[3] and not m[4]:
             continue
         if not _close(x, written, values):
             bad.append(m[0])

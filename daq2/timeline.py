@@ -8,6 +8,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from tdaq_common import tdaq
+
 import series
 import timeutil
 
@@ -99,9 +101,10 @@ def flat(v) -> list[str]:
 
 
 def reason(text: str) -> dict:
-    m = REASON.match(text)
+    clean = tdaq.sanitize_text(str(text), max_len=300, sep=" ")
+    m = REASON.match(clean)
     return ({"child": m["child"].strip(), "text": m["text"], "code": m["code"]} if m
-            else {"child": None, "text": text, "code": None})
+            else {"child": None, "text": clean, "code": None})
 
 
 # E4 (2 June 2025) fanned out to 200+ reasons at once; list a few per change, count the rest.
@@ -200,9 +203,10 @@ def stop_reason_events(reason_segs: list, by_segs: list, start: datetime,
     for s in reason_segs:
         if s.value is None or not start <= s.start <= end:
             continue
-        why = ", ".join(flat(s.value))
-        cause = by.get(s.start) or next((v for t, v in by.items()
-                                        if abs((t - s.start).total_seconds()) <= 5), None)
+        why = tdaq.sanitize_text(", ".join(flat(s.value)), max_len=200, sep=" ")
+        raw_cause = by.get(s.start) or next((v for t, v in by.items()
+                                             if abs((t - s.start).total_seconds()) <= 5), None)
+        cause = tdaq.sanitize_text(raw_cause, max_len=120, sep=" ") if raw_cause else None
         out.append(Event(s.start, "stop_reason",
                          f"Stop reason recorded by Run Control: {why}"
                          + (f" (caused by {cause})" if cause else ""),

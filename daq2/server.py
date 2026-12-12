@@ -12,7 +12,7 @@ import statistics
 from datetime import timedelta
 
 from fastmcp import FastMCP
-from tdaq_common import servers
+from tdaq_common import servers, tdaq
 
 import catalog
 import pbeast
@@ -623,7 +623,7 @@ def get_problem_at(time: str, timezone: str = "", partition: str = "ATLAS") -> d
                            ("fault", "errorReasons", "badChildren"))
     problem, why = _problem(fault, reasons, bad)
     when = timeutil.describe(t)["cern_local"]
-    names = _flat(bad.value) if bad.known else []
+    names = [tdaq.sanitize_text(n, max_len=120) for n in (_flat(bad.value) if bad.known else [])]
     errs = _reasons(reasons.value) if reasons.known else []
     ctl = catalog.run_control(partition)[2]
     if problem is None:
@@ -1001,9 +1001,7 @@ def get_rate_statistics(rate: str, partition: str, start: str, end: str,
 
 def _lhc_text(v):
     """LHC page 1 messages are HTML fragments with <br> as line breaks."""
-    if not isinstance(v, str):
-        return v
-    return " / ".join(x.strip() for x in v.replace("<br>", "\n").splitlines() if x.strip())
+    return tdaq.sanitize_text(v) if isinstance(v, str) else v
 
 
 @tool

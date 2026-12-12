@@ -478,10 +478,12 @@ MAX_STR, MAX_LIST = 300, 20
 
 
 def _trim(v):
-    if isinstance(v, str) and len(v) > MAX_STR:
-        return v[:MAX_STR] + f"... [truncated, {len(v)} chars]"
-    if isinstance(v, list) and len(v) > MAX_LIST:
-        return v[:MAX_LIST] + [f"... [truncated, {len(v)} items]"]
+    if isinstance(v, str):
+        v = tdaq.sanitize_text(v, max_len=MAX_STR, sep=" ")
+        return v
+    if isinstance(v, list):
+        items = [_trim(x) for x in v[:MAX_LIST]]
+        return items + [f"... [truncated, {len(v)} items]"] if len(v) > MAX_LIST else items
     return v
 
 
