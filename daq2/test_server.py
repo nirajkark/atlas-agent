@@ -283,6 +283,7 @@ def test_tool_names():
         "get_rate_statistics", "get_stream_rates_at", "get_lhc_at", "get_controllers_at",
         "get_taking_data_at", "get_taking_data_periods", "get_problem_at", "get_problem_periods",
         "get_stable_beams_at", "get_stable_beams_periods", "get_rate_anomalies", "get_data_freshness",
+        "get_incident_timeline",
         "get_ros_at"}
 
 

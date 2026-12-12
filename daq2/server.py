@@ -47,7 +47,7 @@ def tool(fn):
 MEANING = os.environ.get("TDAQ_MEANING", "on").lower() != "off"
 MEANING_TOOLS = ("get_taking_data_at", "get_taking_data_periods", "get_problem_at",
                  "get_problem_periods", "get_stable_beams_at", "get_stable_beams_periods",
-                 "get_rate_anomalies")
+                 "get_rate_anomalies", "get_incident_timeline")
 
 
 # Upgrade plan A9: the archive copy we read lags behind (a week on 2026-12-10, two days on
@@ -467,6 +467,32 @@ def get_rate_anomalies(start: str, end: str, timezone: str = "", partition: str 
             "truncated": len(found) > MAX_ANOMALIES, "anomalies": found[:MAX_ANOMALIES],
             "series": [src["series"], rsrc["series"]], "source": src["source"],
             "cause": "not recorded in the archive"}
+
+
+TIMELINE_RULE = ("events in time order from the archived series; the order of two events is "
+                 "never evidence that one caused the other")
+
+
+@tool
+def get_incident_timeline(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
+    """What happened between two times (at most 2 hours apart), in time order: Run Control state
+    changes (with the time spent in each state), the top controller's fault flag and error
+    reasons. Use it for "what happened", "sequence of events", "what went on during the stop".
+    Gives the order of events, never why: do not say one event caused another.
+    """
+    a, b = _window(start, end, timezone)
+    who = catalog.run_control(partition)[2].removeprefix("RunCtrl.")
+    ssegs, src = _load(partition, *catalog.run_control(partition), a - LOOK_BACK, b)
+    events = timeline.state_events(ssegs, a, b)
+    fsegs, _ = _load(partition, *catalog.run_control(partition, "fault"), a - LOOK_BACK, b)
+    events += timeline.fault_events(fsegs, a, b, who)
+    esegs, _ = _load(partition, *catalog.run_control(partition, "errorReasons"), a - LOOK_BACK, b)
+    events += timeline.error_events(esegs, a, b, who)
+    kept, left = timeline.cap(events)
+    return {"partition": partition, "available": bool(ssegs), "rule": TIMELINE_RULE,
+            "from": timeutil.describe(a), "to": timeutil.describe(b),
+            "counts": timeline.counts(events), "events": [timeline.as_dict(e) for e in kept],
+            "left_out": left, "source": src["source"], "cause": "not recorded in the archive"}
 
 
 MAX_REASONS = 20
