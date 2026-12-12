@@ -1,0 +1,17 @@
+[project]
+name = "assistant"
+version = "0.1.0"
+description = "One read-only assistant over current (DAQ-1, IS) and archived (DAQ-2, P-BEAST) ATLAS TDAQ data"
+requires-python = ">=3.13"
+dependencies = [
+    "tdaq-common",
+    "fastmcp>=4.2.3",
+    "httpx>=0.28.1",
+    "langchain>=1.5.2",
+    "langchain-openai>=1.8.5",
+    "langgraph>=1.2.24",
+    "pytest>=9.2.0",
+]
+
+[tool.uv.sources]
+tdaq-common = { path = "../common", editable = true }
