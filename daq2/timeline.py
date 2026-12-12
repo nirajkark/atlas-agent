@@ -81,3 +81,17 @@ def reason(text: str) -> dict:
     m = REASON.match(text)
     return ({"child": m["child"].strip(), "text": m["text"], "code": m["code"]} if m
             else {"child": None, "text": text, "code": None})
+
+
+def error_events(segs: list, start: datetime, end: datetime, who: str) -> list[Event]:
+    """Error reasons of the top controller that appear or clear in [start, end]."""
+    out = []
+    for t, old, new in series.changes(segs, start, end):
+        before, after = flat(old), flat(new)
+        for r in after:
+            if r not in before:
+                out.append(Event(t, "error", f"{who} error reported: {r}", {**reason(r), "added": True}))
+        for r in before:
+            if r not in after:
+                out.append(Event(t, "error", f"{who} error cleared: {r}", {**reason(r), "added": False}))
+    return out

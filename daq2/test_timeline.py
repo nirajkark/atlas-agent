@@ -67,3 +67,17 @@ def test_fault_flag_as_boolean_and_unknown():
     s = segs([(0, False), (60, True), (90, None)])
     ev = timeline.fault_events(s, at(0), at(600), "RootController")
     assert [e.detail["fault"] for e in ev] == [True, None]
+
+CAL = "Calorimeters: app in error (APPLICATION_ERROR)"
+LAR = "LAr: app in error (APPLICATION_ERROR)"
+
+
+def test_error_reasons_reported_and_cleared():
+    s = segs([(0, []), (60, [[CAL]]), (90, [[CAL], [LAR]]), (300, [[LAR]]), (400, [])])
+    ev = timeline.error_events(s, at(0), at(500), "RootController")
+    assert [(e.time, e.text.split(": ", 1)[0], e.detail["child"]) for e in ev] == [
+        (at(60), "RootController error reported", "Calorimeters"),
+        (at(90), "RootController error reported", "LAr"),
+        (at(300), "RootController error cleared", "Calorimeters"),
+        (at(400), "RootController error cleared", "LAr")]
+    assert ev[0].detail["code"] == "APPLICATION_ERROR"
