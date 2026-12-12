@@ -189,18 +189,22 @@ def as_dict(e: Event) -> dict:
     return {**{k: v for k, v in e.detail.items() if k not in core}, **core}
 
 
+# The five states a STOP passes through (RunControl); idle states such as NONE are not steps.
+STOP_STEPS = ("ROIBSTOPPED", "DCSTOPPED", "HLTSTOPPED", "SFOSTOPPED", "GTHSTOPPED")
+
+
 def conclusion(events: list[Event], who: str, when: str) -> str:
-    """One-paragraph summary: how many events of each kind, the longest-held state after a
-    change (where a sequence got stuck), and any recorded stop reason. No causes."""
+    """One-paragraph summary: how many events of each kind, the longest stop step (where a
+    stop got stuck), and any recorded stop reason. No causes."""
     if not events:
         return f"No recorded changes {when}."
     n = counts(events)
     parts = ", ".join(f"{v} {k.replace('_', ' ')}" for k, v in n.items())
     text = f"{who} {when}: {len(events)} events ({parts}), in time order below."
-    states = [e for e in events if e.kind == "state" and e.detail.get("to")]
-    if states:
-        e = max(states, key=lambda x: x.detail["held_seconds"])
-        text += (f" Longest step: {e.detail['to']} held {e.detail['held_seconds']} s from "
+    steps = [e for e in events if e.kind == "state" and e.detail.get("to") in STOP_STEPS]
+    if steps:
+        e = max(steps, key=lambda x: x.detail["held_seconds"])
+        text += (f" Longest stop step: {e.detail['to']} held {e.detail['held_seconds']} s from "
                  f"{timeutil.describe(e.time)['cern_local']}"
                  + (" (still at the end of the window)" if e.detail.get("held_to_end") else "") + ".")
     for e in events:

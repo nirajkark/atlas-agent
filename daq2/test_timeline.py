@@ -157,6 +157,16 @@ def test_conclusion_names_the_longest_step_and_the_recorded_reason():
         segs([(90, [["BeamDump"]])]), segs([(90, [["LHC"]])]), at(0), at(1100))
     text = timeline.conclusion(ev, "ATLAS", "between A and B")
     assert text.startswith("ATLAS between A and B: 4 events (3 state, 1 stop reason)")
-    assert "Longest step: GTHSTOPPED held 942.0 s from 2025-05-15 06:02:10 CEST." in text
+    assert "Longest stop step: GTHSTOPPED held 942.0 s from 2025-05-15 06:02:10 CEST." in text
     assert "BeamDump (caused by LHC)" in text and "does not show what caused what" in text
     assert timeline.conclusion([], "ATLAS", "between A and B") == "No recorded changes between A and B."
+
+
+def test_idle_state_is_not_the_longest_step():
+    """Found on E1: NONE held 1010 s at the end of the window was named instead of GTHSTOPPED."""
+    s = segs([(0, "RUNNING"), (100, "GTHSTOPPED"), (1044, "CONNECTED"), (1100, "NONE"),
+              (3000, "NONE")])
+    text = timeline.conclusion(timeline.state_events(s, at(0), at(3000)), "ATLAS", "w")
+    assert "Longest stop step: GTHSTOPPED held 944.0 s" in text and "NONE held" not in text
+    no_stop = timeline.state_events(segs([(0, "NONE"), (100, "INITIAL")]), at(0), at(500))
+    assert "Longest" not in timeline.conclusion(no_stop, "ATLAS", "w")
