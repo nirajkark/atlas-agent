@@ -231,8 +231,16 @@ the previous one is done, except where marked "in parallel".
   after the newest archived time (archive 49.9 h behind on 2026-12-12). A prompt rule to call
   it first backfired (the model does not know today's date) and was replaced. Causal-word
   check widened after an invented cause. Dev with both: 110/112. Full record: plan/analysis.md.
-  Next: A1 incident timeline, A2 follow the error down (needs recordings of child
-  controllers, which also give real-fault cases for an unseen test of problem detection).
+  *Incident timeline (A1)* done (2026-12-12): `get_incident_timeline` (`timeline.py`): state
+  changes with time spent in each, fault flag, error reasons (at most 10 per change), rate
+  drops, new runs, beam mode, recorded stop reasons, the longest stop step; never causes. On E1
+  it gives the BeamDump stop at 06:02:15 and GTHSTOPPED held 944.7 s with the Calorimeters
+  error. 20 questions with key moments from raw points (tool alone 20/20); first run 20/20
+  with the layer, 6/20 without (only state changes listed; E4 called "no events").
+  **Done-when check:** E1 (timeline a188ccfe), E4 (taking data) and E5 (rate drop cc021058,
+  timeline 2164cb44) answered correctly from fixtures; the switch works. Stage 3 version 1 is
+  done. Open: A2 follow the error down (recordings of child controllers; also gives
+  real-fault cases for an unseen test of problem detection).
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:
