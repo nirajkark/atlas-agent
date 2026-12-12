@@ -31,7 +31,7 @@ def points(reply: list) -> list[Point]:
     try:
         return sorted((Point(timeutil.from_millis(ms), v) for ms, v in reply[0]["datapoints"]),
                       key=lambda p: p.time)
-    except (KeyError, TypeError, ValueError) as e:
+    except (KeyError, TypeError, ValueError, OverflowError) as e:
         raise PBeastError("bad_response", f"unexpected data points: {e}") from e
 
 
@@ -93,17 +93,29 @@ def next_entry(segs: list[Segment], t: datetime, value) -> datetime | None:
     return None
 
 
-def durations(segs: list[Segment], start: datetime, end: datetime) -> dict:
-    """Seconds per value inside the window; time without a known value is 'unknown'."""
+def durations(segs: list[Segment], start: datetime, end: datetime,
+              max_staleness: timedelta = MAX_STALENESS) -> dict:
+    """Seconds per value inside the window; time without a known value is 'unknown'.
+
+    If a series literally publishes the string 'unknown', it is stored under
+    'state:unknown' so it is never overwritten by unpublished gap time.
+    """
+    if end <= start:
+        raise PBeastError("bad_window", "the end of the window must be after its start")
     total: dict = {}
+    known_total = 0.0
     for i, s in enumerate(segs):
         nxt = segs[i + 1].start if i + 1 < len(segs) else end
-        stop = min(nxt, end, nxt if s.value is None else s.end + MAX_STALENESS)
+        stop = min(nxt, end, nxt if s.value is None else s.end + max_staleness)
         sec = (stop - max(s.start, start)).total_seconds()
         if s.value is not None and sec > 0:
-            total[str(s.value)] = total.get(str(s.value), 0.0) + sec
-    unknown = (end - start).total_seconds() - sum(total.values())
-    if unknown > 0.001:
+            label = str(s.value)
+            if label == "unknown":
+                label = "state:unknown"
+            total[label] = total.get(label, 0.0) + sec
+            known_total += sec
+    unknown = (end - start).total_seconds() - known_total
+    if unknown > 1e-6:
         total["unknown"] = unknown
     return total
 

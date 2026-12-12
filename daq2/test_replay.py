@@ -110,6 +110,22 @@ def test_invalid_and_redos_regex_raise_pbeast_error():
         assert e.value.code == "bad_request"
 
 
+def test_multichunk_three_point_held_span_survives_save_load(tmp_path):
+    """ISS-001: overlapping 2-hour chunks merging into 3 identical points must keep the full span."""
+    st = replay.Store()
+    chunk1 = [{"label": "x", "isString": True, "tags": {},
+               "datapoints": [[S * 1000, "RUNNING"], [(S + 7190) * 1000, "RUNNING"]]}]
+    chunk2 = [{"label": "x", "isString": True, "tags": {},
+               "datapoints": [[S * 1000, "RUNNING"], [(S + 10000) * 1000, "RUNNING"]]}]
+    st.add_series(SID, chunk1, S * 1000, (S + 7200) * 1000)
+    st.add_series(SID, chunk2, (S + 7200) * 1000, (S + 14400) * 1000)
+    out = tmp_path / "chunked.json"
+    st.save(out)
+    loaded = replay.Store.load([out])
+    pts = read(loaded, 8000, 9000, prev=0)
+    assert pts == [(0, "RUNNING"), (10000, "RUNNING")]
+
+
 # -- judge --------------------------------------------------------------------------------
 
 def test_judge_taking_data():

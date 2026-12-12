@@ -170,3 +170,32 @@ def test_idle_state_is_not_the_longest_step():
     assert "Longest stop step: GTHSTOPPED held 944.0 s" in text and "NONE held" not in text
     no_stop = timeline.state_events(segs([(0, "NONE"), (100, "INITIAL")]), at(0), at(500))
     assert "Longest" not in timeline.conclusion(no_stop, "ATLAS", "w")
+
+
+def test_error_eov_is_unknown_not_cleared():
+    """ISS-002: controller crash (None EOV) must never emit 'error cleared'."""
+    s = segs([(0, []), (60, [[LAR]]), (90, None), (150, [[LAR]])])
+    ev = timeline.error_events(s, at(0), at(200), "RC")
+    assert not any("cleared" in e.text for e in ev)
+    eov = [e for e in ev if e.time == at(90)][0]
+    assert "no longer published" in eov.text and eov.detail["unknown"] is True
+    repub = [e for e in ev if e.time == at(150)][0]
+    assert "unknown before" in repub.text and repub.detail["unknown_before"] is True
+
+
+def test_fault_run_beam_eov_recovery_and_stale_state_cap():
+    """ISS-016: None->False is not 'cleared'; run EOV recovery not new run; stale tail capped."""
+    fev = timeline.fault_events(segs([(0, None), (60, False)]), at(0), at(100), "RC")
+    assert len(fev) == 1 and "cleared" not in fev[0].text and "unknown before" in fev[0].text
+
+    rev = timeline.run_events(segs([(0, 498011), (60, None), (120, 498011), (200, 498012)]),
+                              at(0), at(300))
+    assert len(rev) == 1 and rev[0].text == "Run number 498011 -> 498012"
+
+    bev = timeline.beam_events(segs([(0, None), (60, "STABLE BEAMS")]), at(0), at(100))
+    assert "None ->" not in bev[0].text and "unknown before" in bev[0].text
+
+    sev = timeline.state_events(segs([(0, "RUNNING"), (50, None), (100, "CONNECTED")]),
+                                at(0), at(1000))
+    assert "held_seconds" not in sev[0].detail
+    assert sev[1].detail["held_seconds"] == 300.0 and "held_to_end" not in sev[1].detail

@@ -1,6 +1,7 @@
 """Time handling: every input needs a time zone, every output names one."""
 
 from datetime import datetime, timedelta, timezone
+import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from tdaq_common import tdaq
@@ -37,12 +38,25 @@ def _localise(t: datetime, z: ZoneInfo, text: str) -> datetime:
     return first
 
 
+_ISO_DATETIME = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[Tt ]\d{2}(?::\d{2}(?::\d{2}(?:\.\d+)?)?|\d{2}(?:\d{2}(?:\.\d+)?)?)"
+    r"(?:[Zz]|[+-]\d{2}:?\d{2})?$"
+)
+
+
 def parse(text: str, tz: str | None = None) -> datetime:
     """Parse an ISO time to an aware UTC datetime."""
-    if ":" not in text:
+    if not isinstance(text, str):
+        raise PBeastError("bad_time", f"cannot read time {text!r}; use ISO format, "
+                          "e.g. '2025-10-20T08:00'")
+    cleaned = text.strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[Zz]|[+-]\d{2}:?\d{2})?", cleaned):
         raise PBeastError("bad_time", f"{text!r} has no time of day; give e.g. '2025-10-20T08:00'")
+    if not _ISO_DATETIME.fullmatch(cleaned):
+        raise PBeastError("bad_time", f"cannot read time {text!r}; use ISO format, "
+                          "e.g. '2025-10-20T08:00'")
     try:
-        t = datetime.fromisoformat(text.strip())
+        t = datetime.fromisoformat(cleaned)
     except ValueError:
         raise PBeastError("bad_time", f"cannot read time {text!r}; use ISO format, "
                           "e.g. '2025-10-20T08:00'") from None
@@ -81,6 +95,8 @@ def to_seconds(t: datetime) -> int:
 
 
 def from_millis(ms: int) -> datetime:
+    if isinstance(ms, bool) or not isinstance(ms, (int, float)):
+        raise TypeError(f"milliseconds must be numeric, got {ms!r}")
     return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=ms)
 
 

@@ -192,3 +192,22 @@ def test_silent_gaps():
     assert series.silent_gaps(u, at(0), at(720)) == [(at(20), at(700))]
     assert series.silent_gaps([], at(0), at(400)) == [(at(0), at(400))]
     assert series.silent_gaps(u, at(0), at(30)) == []
+
+
+def test_microsecond_overflow_becomes_bad_response():
+    """ISS-015: out-of-range integer timestamp must raise PBeastError, not OverflowError."""
+    with pytest.raises(PBeastError) as e:
+        series.points([{"datapoints": [[1760940000000000, "A"]]}])
+    assert e.value.code == "bad_response"
+
+
+def test_durations_preserves_literal_unknown_state_and_1ms_gap():
+    """ISS-014: literal 'unknown' state must not be overwritten by unpublished gap time."""
+    s = segs((0, "unknown"), (50, "unknown"), (60, None), (100, "RUNNING"))
+    d = series.durations(s, at(0), at(100))
+    assert d["state:unknown"] == pytest.approx(60.0)
+    assert d["unknown"] == pytest.approx(40.0)
+    assert sum(d.values()) == pytest.approx(100.0)
+    # 1 ms gap at window start is preserved
+    d_ms = series.durations(segs((0.001, "A"), (10, "A")), at(0), at(10))
+    assert d_ms["unknown"] == pytest.approx(0.001)

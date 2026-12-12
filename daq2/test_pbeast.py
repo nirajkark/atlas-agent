@@ -143,3 +143,7 @@ def test_updates_are_inside_the_window_and_in_milliseconds(server):
     assert pbeast.read_updates("A.C.a.o", 1, 5) == [1500]
     server(body=[{"datapoints": [[1760940000000000, "A"]]}])
     assert pbeast.read_updates("A.C.a.o", 1760940000, 1760940001) == [1760940000000]
+    server(body=[{"bad": 1}])
+    assert code(pbeast.read_updates, "A.C.a.o", 1, 5) == "bad_response"
+    server(body=[{"datapoints": []}, {"datapoints": []}])
+    assert code(pbeast.read_updates, "A.C.a.o", 1, 5) == "ambiguous_series"

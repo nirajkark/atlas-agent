@@ -52,14 +52,16 @@ class Store:
     # -- recording -----------------------------------------------------------------------
     def add_series(self, sid: str, reply: list, lo_ms: int, hi_ms: int):
         """One raw readSeries reply for exactly one id, covering [lo_ms, hi_ms]."""
-        s = self.series.setdefault(sid, {"points": [], "updates": [], "covered": [],
-                                         "is_string": None})
+        s = self.series.setdefault(sid, {"points": [], "intervals": [], "updates": [],
+                                         "covered": [], "is_string": None})
+        if "intervals" not in s:
+            s["intervals"] = _intervals(s["points"])
         for one in reply:
-            s["is_string"] = one.get("isString")
-            s["points"] = _merge(s["points"] + [list(p) for p in one["datapoints"]])
-            if "intervals" in s:              # added to a loaded store: keep both in step
-                s["intervals"] = _join(s["intervals"] + _intervals(
-                    _merge([list(p) for p in one["datapoints"]])))
+            if one.get("isString") is not None:
+                s["is_string"] = one.get("isString")
+            chunk_pts = _merge([list(p) for p in one["datapoints"]])
+            s["points"] = _merge(s["points"] + chunk_pts)
+            s["intervals"] = _join(s["intervals"] + _intervals(chunk_pts))
         s["covered"] = _union(s["covered"] + [[lo_ms, hi_ms]])
 
     def add_updates(self, sid: str, ms: list[int], lo_ms: int, hi_ms: int):
@@ -88,14 +90,16 @@ class Store:
         for p in paths:
             d = json.loads(pathlib.Path(p).read_text())
             for sid, s in d["series"].items():
-                t = st.series.setdefault(sid, {"points": [], "updates": [], "covered": [],
-                                               "is_string": s.get("is_string"),
+                t = st.series.setdefault(sid, {"points": [], "intervals": [], "updates": [],
+                                               "covered": [], "is_string": s.get("is_string"),
                                                "updates_covered": []})
+                if t["is_string"] is None and s.get("is_string") is not None:
+                    t["is_string"] = s.get("is_string")
                 t["points"] = _merge(t["points"] + s["points"])
-                # Held values are found per file, then combined: pairing equal points across
-                # files would join the end of one recording to the start of another and shift
-                # every later pair (found 2026-12-12 when fixtures of other dates were added).
-                t["intervals"] = _join(t.get("intervals", []) + _intervals(s["points"]))
+                # Prefer canonical intervals persisted per raw server reply; fall back to
+                # per-file _intervals(s["points"]) for legacy fixtures without "intervals".
+                file_iv = s["intervals"] if "intervals" in s else _intervals(s["points"])
+                t["intervals"] = _join(t["intervals"] + file_iv)
                 t["updates"] = sorted(set(t["updates"]) | set(s["updates"]))
                 t["covered"] = _union(t["covered"] + s["covered"])
                 t["updates_covered"] = _union(t["updates_covered"] + s.get("updates_covered", []))

@@ -59,38 +59,77 @@ FRESH_CACHE = timedelta(minutes=10)
 _fresh: dict = {}
 
 
+_FRESH_OFFSETS = (
+    timedelta(hours=0),
+    timedelta(hours=4),
+    timedelta(hours=24),
+    timedelta(days=5),
+    timedelta(days=20),
+    FRESH_SEARCH,
+)
+
+
 def _newest(sid: str, now) -> tuple:
-    """(newest publication time or None, requests made)."""
+    """(newest publication time or None, requests made).
+
+    Probes exponentially backward from `now` in 1-hour slices so a gap at `now - 60d` or an
+    older outage inside the 60-day range cannot abort or skew the search, then refines inside
+    the most recent non-empty interval without duplicate `pubs(lo)` calls.
+    """
     n = 0
 
     def pubs(x):
         nonlocal n
         n += 1
         return pbeast.read_updates(sid, timeutil.to_seconds(x), timeutil.to_seconds(x + FRESH_STEP))
-    last = pubs(now - FRESH_STEP)
-    if last:
-        return timeutil.from_millis(max(last)), n
-    lo, hi = now - FRESH_SEARCH, now - FRESH_STEP
-    if not pubs(lo):
+
+    hi = None
+    lo = None
+    best_vals = None
+    for off in _FRESH_OFFSETS:
+        probe_start = now - off - FRESH_STEP
+        vals = pubs(probe_start)
+        if vals:
+            lo = probe_start
+            best_vals = vals
+            break
+        hi = probe_start
+    if best_vals is None:
         return None, n
+    if hi is None:
+        return timeutil.from_millis(max(best_vals)), n
     while hi - lo > FRESH_STEP:
         mid = lo + (hi - lo) / 2
-        if pubs(mid):
+        vals = pubs(mid)
+        if vals:
             lo = mid
+            best_vals = vals
         else:
             hi = mid
-    return timeutil.from_millis(max(pubs(lo))), n
+    return timeutil.from_millis(max(best_vals)), n
 
 
 LAG_CHECK = timedelta(days=14)
+
+
+def _is_empty_data_reason(reason) -> bool:
+    """Allowlist of reasons that genuinely represent missing/stale archive data."""
+    if reason is None or reason == "no_data":
+        return True
+    return isinstance(reason, str) and reason.startswith((
+        "no archived value",
+        "the object was not published",
+        "the last archived value is",
+        "RUNNING was archived before",
+    ))
 
 
 def _add_lag(r, kwargs) -> dict:
     """Add the archive's newest time to a no-data reply about a recent time after it."""
     if not isinstance(r, dict) or r.get("available", True) is not False:
         return r
-    if r.get("reason") in ("future_time", "bad_time", "window_too_large", "bad_request"):
-        return r                          # the question itself is the problem, not the archive
+    if not _is_empty_data_reason(r.get("reason")):
+        return r
     when = kwargs.get("time") or kwargs.get("end")
     try:
         t = timeutil.parse(when, kwargs.get("timezone", "")) if when else None
@@ -516,7 +555,14 @@ def get_incident_timeline(start: str, end: str, timezone: str = "", partition: s
          rates)
     kept, left = timeline.cap(events)
     when = f"between {timeutil.describe(a)['cern_local']} and {timeutil.describe(b)['cern_local']}"
-    text = (timeline.conclusion(events, partition, when) if ssegs
+    ongoing_stop = None
+    if ssegs:
+        at_a = series.value_at(ssegs, a)
+        if at_a.known and at_a.value in timeline.STOP_STEPS:
+            first_ch = next((e.time for e in events if e.kind == "state"), None)
+            stop_end = first_ch or b
+            ongoing_stop = (at_a.value, max(0.0, (stop_end - a).total_seconds()), first_ch is None)
+    text = (timeline.conclusion(events, partition, when, ongoing_stop_step=ongoing_stop) if ssegs
             else f"Unknown: no run state of {partition} was archived {when}.")
     if left:
         text += f" Only the first {len(kept)} events are listed; ask for a shorter window."
@@ -751,14 +797,20 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
     total = series.durations(segs, a, b)
     silent = 0.0
     for i, s in enumerate(segs):
-        lo, hi = max(s.start, a), min(segs[i + 1].start if i + 1 < len(segs) else s.end, b)
+        nxt = segs[i + 1].start if i + 1 < len(segs) else b
+        lo = max(s.start, a)
+        # Match series.durations() cap exactly so stale periods are never double-subtracted,
+        # and include trailing silent gaps on the final segment up to s.end + MAX_STALENESS.
+        hi = min(nxt, b, s.end + series.MAX_STALENESS)
         if s.value == "RUNNING" and hi > lo:
             ups = [timeutil.from_millis(m) for m in pbeast.read_updates(
                 src["series"], timeutil.to_seconds(lo), timeutil.to_seconds(hi) + 1)]
-            silent += sum((y - x).total_seconds() for x, y in series.silent_gaps(ups, lo, hi))
+            seg_silent = sum((y - x).total_seconds() for x, y in series.silent_gaps(ups, lo, hi))
+            silent += min(seg_silent, (hi - lo).total_seconds())
     if silent:
-        total["RUNNING"] -= silent
-        total["unknown"] = total.get("unknown", 0.0) + silent
+        deduct = min(silent, total.get("RUNNING", 0.0))
+        total["RUNNING"] = max(0.0, total.get("RUNNING", 0.0) - deduct)
+        total["unknown"] = total.get("unknown", 0.0) + deduct
     return {"partition": partition, "available": bool(segs),
             "seconds_per_state": total, **src}
 
