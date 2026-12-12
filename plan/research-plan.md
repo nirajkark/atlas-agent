@@ -216,7 +216,15 @@ the previous one is done, except where marked "in parallel".
   38/46 vs 46/46 (45/46 on the first, unseen run). Every failure with the layer off is a layer
   question (problem, taking data, stable beams); all other categories are equal. The few
   "problem" passes with the layer off are guesses from the run state.
-  Next: a fresh held-out set (new cases) for an unseen score.
+  *Fresh unseen test* (2026-12-12): 10 times drawn at random in 2025 (seed fixed before looking
+  at data), 135 questions, split "fresh", run once: 135/135 with the layer, 114/135 without
+  (20 of 21 failures are layer questions). Limit: random times are normal operation (no fault
+  to find; all "problem" answers are "no"). Building it exposed a replay bug: recordings of
+  different dates were paired across unrecorded gaps (one dev answer key, 8dfe4ddc, was wrong
+  because of it); fixed, regression test added, 199/200 random requests match the live server
+  (the 1 difference predates the fix). Dev rerun on the fixed replay: 105/106 (wording).
+  Next: incident cases with real faults for an unseen test of problem detection; UTC times the
+  model converts itself.
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:

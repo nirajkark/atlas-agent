@@ -25,7 +25,13 @@ uv run python bench/run.py --split dev   # baseline; -m MODEL, -k REPEATS, --onl
 
 - **Splits.** About a third of the questions (fixed by a hash of the question) is `heldout`.
   Do not run or look at those results while developing; they are for the final evaluation.
-- **How replies are replayed.** A held value comes back as its first and last publication. A
+- **Fresh split.** Cases F1–F10 (`cases.FRESH`) are 10 times drawn at random in 2025 (seed and
+  rule in `cases.py`, fixed before their data was looked at). Their 135 questions form split
+  `fresh`, an unseen test added on 2026-12-12 without changing the other questions. Random
+  times are mostly normal operation: no root-controller fault occurs in them.
+- **How replies are replayed.** Held values are found in each fixture file separately, then
+  combined: pairing equal points of two files would invent a value held across the unrecorded
+  gap between them (bug fixed 2026-12-12). A held value comes back as its first and last publication. A
   request returns every held value overlapping the window, with both ends. If no value
   published before the window start is still held there, the last publication within the
   look-back is added. Publication times exclude the window end. On 2026-12-11, 200 random

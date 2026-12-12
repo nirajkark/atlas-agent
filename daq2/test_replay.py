@@ -80,6 +80,20 @@ def test_save_and_load(tmp_path):
     assert read(replay.Store.load([tmp_path / "c.json"]), 50, 60) == [(0, "NONE"), (100, "NONE")]
 
 
+def test_two_recordings_are_not_joined_across_the_gap(tmp_path):
+    """Found 2026-12-12: a lone 0 in one recording and a lone 0 in a recording months later
+    were paired into "0 held for months", and every later pair was shifted by one."""
+    for name, t, v in (("a", 0, 0), ("b", 5000, 0), ("c", 9000, 1)):
+        st = replay.Store()
+        st.add_series(SID, [{"label": "x", "isString": False, "tags": {},
+                             "datapoints": [[(S + t) * 1000, v]]}], (S + t - 10) * 1000,
+                      (S + t + 100) * 1000)
+        st.save(tmp_path / f"{name}.json")
+    both = replay.Store.load(sorted(tmp_path.glob("*.json")))
+    both.add_series(SID, [], (S + 2000) * 1000, (S + 2100) * 1000)   # recorded, nothing there
+    assert read(both, 2000, 2100) == []
+
+
 def test_client_uses_fixtures_when_asked(tmp_path, monkeypatch):
     store().save(tmp_path / "c.json")
     monkeypatch.setenv("PBEAST_REPLAY", str(tmp_path))

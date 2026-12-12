@@ -1,6 +1,6 @@
 """Ask the test questions through the DAQ-2 agent against recorded fixtures, and score them.
 
-    uv run python bench/run.py [--split dev|heldout|all] [-m MODEL] [-k REPEATS] [--only CAT]
+    uv run python bench/run.py [--split dev|heldout|fresh|all] [-m MODEL] [-k REPEATS] [--only CAT]
 
 TDAQ_MEANING=off runs without the meaning layer (Stage 2 tools and prompt); the file names then
 end in -meaning-off.
@@ -36,7 +36,7 @@ GATEWAY_FAILURES = 3          # in a row: the run is stopped, not scored
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--split", default="dev", choices=["dev", "heldout", "all"])
+    ap.add_argument("--split", default="dev", choices=["dev", "heldout", "fresh", "all"])
     ap.add_argument("-m", "--model", default="gpt-oss-20b")
     ap.add_argument("-k", "--repeats", type=int, default=1)
     ap.add_argument("--only", help="only this category")

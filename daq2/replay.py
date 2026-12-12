@@ -42,6 +42,9 @@ class Store:
         for one in reply:
             s["is_string"] = one.get("isString")
             s["points"] = _merge(s["points"] + [list(p) for p in one["datapoints"]])
+            if "intervals" in s:              # added to a loaded store: keep both in step
+                s["intervals"] = _join(s["intervals"] + _intervals(
+                    _merge([list(p) for p in one["datapoints"]])))
         s["covered"] = _union(s["covered"] + [[lo_ms, hi_ms]])
 
     def add_updates(self, sid: str, ms: list[int], lo_ms: int, hi_ms: int):
@@ -74,6 +77,10 @@ class Store:
                                                "is_string": s.get("is_string"),
                                                "updates_covered": []})
                 t["points"] = _merge(t["points"] + s["points"])
+                # Held values are found per file, then combined: pairing equal points across
+                # files would join the end of one recording to the start of another and shift
+                # every later pair (found 2026-12-12 when fixtures of other dates were added).
+                t["intervals"] = _join(t.get("intervals", []) + _intervals(s["points"]))
                 t["updates"] = sorted(set(t["updates"]) | set(s["updates"]))
                 t["covered"] = _union(t["covered"] + s["covered"])
                 t["updates_covered"] = _union(t["updates_covered"] + s.get("updates_covered", []))
@@ -103,7 +110,7 @@ class Store:
             if s is None or not _inside(s["covered"], lo - prev, hi):
                 raise PBeastError("not_recorded", f"{i} was not recorded for "
                                   f"{(lo - prev) // MS}..{hi // MS}")
-            pts = _select(s["points"], lo - prev, lo, hi)
+            pts = _select(s["points"], lo - prev, lo, hi, s.get("intervals"))
             if pts:
                 out.append(_reply(i, pts, s.get("is_string")))
         return out
@@ -170,11 +177,23 @@ def _intervals(points):
     return merged
 
 
-def _select(points, start, lo, hi):
+def _join(intervals):
+    """Union of [first, last, value] intervals of several files: same value and overlapping
+    (or the same point) become one."""
+    out = []
+    for a, b, v in sorted(intervals, key=lambda x: (x[0], x[1])):
+        if out and json.dumps(out[-1][2]) == json.dumps(v) and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b, v])
+    return out
+
+
+def _select(points, start, lo, hi, intervals=None):
     """Every held value overlapping [lo, hi], with both ends; if no value published before lo
     is still held at lo, also the last publication before lo but not before `start`
     (= lo - prevInterval). Checked against the real server (check_replay.py)."""
-    iv = _intervals(points)
+    iv = intervals if intervals is not None else _intervals(points)
     pts = []
     for a, b, v in iv:
         if b >= lo and a <= hi:
