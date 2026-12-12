@@ -7,7 +7,8 @@ Every answer is computed from the recorded raw points with the simple rules of c
 values count as held for up to 2 hours (they are published only when they change).
 
 About a third of the questions (fixed by a hash of the id) is marked "heldout": not to be run
-until the final evaluation (plan, Stage 5).
+until the final evaluation (plan, Stage 5). Questions from the random-time cases (cases.FRESH)
+are split "fresh": a later unseen test, added without changing the other questions.
 """
 
 import hashlib
@@ -24,7 +25,7 @@ import catalog  # noqa: E402
 import check_llm  # noqa: E402
 import pbeast  # noqa: E402
 import replay  # noqa: E402
-from cases import CASES, CERN  # noqa: E402
+from cases import BY_NAME, CASES, CERN  # noqa: E402
 
 STORE = None
 LHC_HELD = 7200
@@ -249,7 +250,10 @@ def build():
     qs += reference() + special()
     for i, x in enumerate(qs):
         x["id"] = hashlib.sha1(x["question"].encode()).hexdigest()[:8]
-        x["split"] = "heldout" if int(x["id"], 16) % 3 == 0 else "dev"
+        if x["case"] in BY_NAME and BY_NAME[x["case"]].fresh:
+            x["split"] = "fresh"
+        else:
+            x["split"] = "heldout" if int(x["id"], 16) % 3 == 0 else "dev"
     ids = [x["id"] for x in qs]
     assert len(ids) == len(set(ids)), "duplicate questions"
     return qs

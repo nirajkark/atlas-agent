@@ -6,7 +6,7 @@ earlier, run parameters) and 1 h after (look-ahead of get_state_at).
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 CERN = ZoneInfo("Europe/Zurich")
@@ -24,6 +24,7 @@ class Case:
     about: str
     light: bool = False               # record only state, run number, L1 rate and counter
     service_partitions: bool = False  # also record initial, initialL1CT and OLC controllers
+    fresh: bool = False               # unseen test: random time, questions in split "fresh"
     tags: tuple = field(default_factory=tuple)
 
 
@@ -49,5 +50,16 @@ CASES = [
     Case("E10", t("2025-11-12 10:00"), t("2025-11-12 19:00"),
          "Ten runs in a day (CET)", light=True),
 ]
+
+# Fresh unseen test (2026-12-12): times drawn at random, not chosen by what happened, so the
+# score is not tuned to known incidents. Fixed before any of their data was looked at:
+#   r = random.Random(20261212); 10 x (2025-04-01 + 15 min * r.randrange(span)) up to
+#   2025-11-30, sorted; each window 75 min. Questions from them form split "fresh".
+FRESH = [Case(f"F{i}", t(s), t(s) + timedelta(minutes=75), "random time", fresh=True)
+         for i, s in enumerate(["2025-05-04 21:45", "2025-05-24 17:15", "2025-07-02 04:45",
+                                "2025-07-07 03:30", "2025-07-13 19:45", "2025-09-14 06:30",
+                                "2025-10-02 19:15", "2025-11-04 23:45", "2025-11-07 16:00",
+                                "2025-11-22 01:30"], start=1)]
+CASES += FRESH
 
 BY_NAME = {c.name: c for c in CASES}
