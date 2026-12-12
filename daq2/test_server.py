@@ -246,6 +246,12 @@ def test_known_series_by_name(server):
     assert call("get_known_series", name="lumiblock", **WIN)["segments"][0]["value"] == 11
 
 
+def test_known_run_control_series_uses_the_partitions_root_controller(server):
+    server(body=body((0.5, "RUNNING")))
+    r = call("get_known_series", name="rc_state", **{**WIN, "partition": "initial"})
+    assert "RunCtrl.DefaultRootController" in r["series"]
+
+
 def test_unknown_series_name_lists_the_valid_ones():
     r = call("get_known_series", name="nope", **WIN)
     assert r["reason"] == "unknown_series" and "rc_state" in r["detail"]
