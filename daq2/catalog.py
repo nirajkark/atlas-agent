@@ -66,3 +66,25 @@ CONDITIONS = {
 # Units and meaning as given by the dashboard panel titles.
 RATES = {"l1_rate": "Hz", "eb_rate": "Hz", "hlt_output_rate": "Hz", "storage_rate": "Hz",
          "storage_bandwidth": "B/s", "dead_time": "fraction (0-1)"}
+
+# Multi-object ROS panels from the Grafana "Basic Dashboard for ATLAS" (verified live against
+# P-BEAST for ATLAS on 2025-10-20 08:19:30 CEST): (class, attribute, object_regex, is_array,
+# unit, meaning). Kept separate from SERIES because each query matches ~96-176 ROS objects.
+L1ID_UNSET = 4294967295   # 0xFFFFFFFF (uint32 max): inactive / unset ROL channel sentinel
+ROS_PANELS = {
+    "rol_input_bandwidth": (
+        "RobinNPDescriptorReadoutModuleInfo", "rolInputBandwidth",
+        "DF[.]ROS[.].*[.]ReadoutModule[0-1]", True, "MB/s",
+        "per-ROL input bandwidth on each ROS ReadoutModule (12 channels per module)",
+    ),
+    "ros_request_rate": (
+        "NPTriggerInfo", "requestRate",
+        "DF[.]ROS[.].*", False, "Hz",
+        "HLT request rate received by each ROS TriggerIn",
+    ),
+    "most_recent_l1id": (
+        "RobinNPDescriptorReadoutModuleInfo", "mostRecentId",
+        "DF[.]ROS[.].*[.]ReadoutModule[0-1]", True, "L1ID (uint32)",
+        "most recent LVL1 ID received per ROL channel (4294967295 / 0xFFFFFFFF = unset/inactive)",
+    ),
+}

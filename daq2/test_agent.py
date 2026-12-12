@@ -13,7 +13,7 @@ def test_bridge_calls_the_server_tools():
             tools = {t.name: t for t in await agent.mcp_tools(c, False)}
             return len(tools), await tools["list_known_series"].ainvoke({"name_contains": "lumi"})
     n, out = asyncio.run(go())
-    assert n == 22 and "lumiblock" in json.loads(out)["series"]
+    assert n == 25 and "lumiblock" in json.loads(out)["series"]
 
 
 def test_environment_reaches_the_server(monkeypatch):
@@ -22,6 +22,23 @@ def test_environment_reaches_the_server(monkeypatch):
     env = agent.server_transport().env
     assert env["PBEAST_URL"] == "http://localhost:1"
     assert "AIGW_API_KEY" not in env       # the server does not need the LLM key
+
+
+def test_meaning_layer_can_be_switched_off(monkeypatch):
+    """TDAQ_MEANING=off: the server drops the 6 rule tools and the prompt the 3 rule lines."""
+    monkeypatch.setenv("TDAQ_MEANING", "off")
+    assert agent.server_transport().env["TDAQ_MEANING"] == "off"
+
+    async def names():
+        async with Client(agent.server_transport()) as c:
+            return {t.name for t in await c.list_tools()}
+    off = asyncio.run(names())
+    assert len(off) == 19 and not off & set(srv.MEANING_TOOLS)
+    p = agent.system_prompt()
+    assert "get_taking_data" not in p and "get_problem" not in p and "get_stable_beams" not in p
+    assert "Stable beams is the LHC beam mode" in p and "CEST (UTC+2)" in p   # zone rule stays
+    monkeypatch.setenv("TDAQ_MEANING", "on")
+    assert agent.system_prompt() == agent.SYSTEM_PROMPT
 
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa: E402

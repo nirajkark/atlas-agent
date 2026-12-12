@@ -281,7 +281,9 @@ def test_tool_names():
         "get_state_at", "get_state_transitions", "get_state_durations", "get_run_at",
         "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at",
         "get_rate_statistics", "get_stream_rates_at", "get_lhc_at", "get_controllers_at",
-        "get_taking_data_at", "get_taking_data_periods", "get_problem_at", "get_problem_periods"}
+        "get_taking_data_at", "get_taking_data_periods", "get_problem_at", "get_problem_periods",
+        "get_stable_beams_at", "get_stable_beams_periods",
+        "get_ros_at"}
 
 
 def test_simulator_matches_the_documented_scenario(monkeypatch):
@@ -501,6 +503,83 @@ def test_controllers_refuses_a_large_partition(monkeypatch):
     assert r["reason"] == "too_many_objects" and read == []
 
 
+def ros_series(obj, *pts):
+    return {"label": obj, "tags": {"object": obj},
+            "datapoints": [[MS0 + int(s * 1000), v] for s, v in pts]}
+
+
+def test_ros_rol_bandwidth_unpacks_nested_arrays_and_filters(server):
+    # Real RobinNP shape: 12-element nested [[v], ...] array per ReadoutModule
+    server(body=[
+        ros_series("DF.ROS.ROS-FWD-AFP-00.ReadoutModule0",
+                   (-5.5, [[2.5], [4.5], [0], [0], [0], [0], [0], [0], [0], [0], [0], [0]])),
+        ros_series("DF.ROS.ROS-IBL-B-00.ReadoutModule0",
+                   (-5.5, [[10.0], [15.0], [5.0], [0], [0], [0], [0], [0], [0], [0], [0], [0]])),
+    ])
+    r = call("get_ros_at", **PDF, metric="rol_input_bandwidth", top_n=1)
+    bw = r["rol_input_bandwidth"]
+    assert r["available"] is True and bw["available"] is True
+    assert bw["module_count"] == 2 and bw["active_rol_count"] == 5
+    assert bw["total_bandwidth_mb_s"] == 37.0 and bw["max_rol_mb_s"] == 15.0
+    assert bw["top_modules"] == {"ROS-IBL-B-00.ReadoutModule0": 30.0}
+    filtered = call("get_ros_at", **PDF, metric="rol_input_bandwidth", ros_filter="afp")
+    assert filtered["ros_filter"] == "afp"
+    assert filtered["rol_input_bandwidth"]["total_bandwidth_mb_s"] == 7.0
+
+
+def test_ros_request_rate_summary(server):
+    server(body=[
+        ros_series("DF.ROS.ROS-FWD-AFP-00.TriggerIn0", (-5.5, 40.0)),
+        ros_series("DF.ROS.ROS-IBL-B-00.TriggerIn0", (-5.5, 100.0)),
+        ros_series("DF.ROS.ROS-IDLE-00.TriggerIn0", (-5.5, 0.0)),
+    ])
+    r = call("get_ros_at", **PDF, metric="ros_request_rate", top_n=2)
+    req = r["ros_request_rate"]
+    assert req["available"] is True and req["unit"] == "Hz"
+    assert req["ros_count"] == 3 and req["zero_rate_count"] == 1
+    assert req["total_rate_hz"] == 140.0 and req["min_hz"] == 0.0 and req["max_hz"] == 100.0
+    assert list(req["top_ros"]) == ["ROS-IBL-B-00.TriggerIn0", "ROS-FWD-AFP-00.TriggerIn0"]
+
+
+def test_ros_l1id_filters_unset_sentinel_and_surfaces_lagging_modules(server):
+    u = 4294967295
+    server(body=[
+        ros_series("DF.ROS.ROS-FWD-AFP-00.ReadoutModule0",
+                   (-5.5, [[84061417], [84061418], [u], [u]])),
+        ros_series("DF.ROS.ROS-IBL-B-00.ReadoutModule0",
+                   (-5.5, [[84064244], [84064248], [u], [u]])),
+    ])
+    r = call("get_ros_at", **PDF, metric="most_recent_l1id")
+    l1 = r["most_recent_l1id"]
+    assert l1["available"] is True and l1["unset_sentinel"] == u
+    assert l1["active_rol_count"] == 4 and l1["inactive_rol_count"] == 4
+    assert l1["min_l1id"] == 84061417 and l1["max_l1id"] == 84064248
+    assert l1["spread"] == 84064248 - 84061417
+    assert list(l1["lowest_l1id_modules"]) == [
+        "ROS-FWD-AFP-00.ReadoutModule0", "ROS-IBL-B-00.ReadoutModule0"]
+
+
+def test_ros_l1id_all_unset_is_not_reported_as_active(server):
+    u = 4294967295
+    server(body=[ros_series("DF.ROS.ROS-IDLE.ReadoutModule0", (-5.5, [[u], [u], [u]]))])
+    r = call("get_ros_at", **PDF, metric="most_recent_l1id")
+    assert r["available"] is False
+    assert r["most_recent_l1id"]["reason"] == "no_active_channels"
+    assert r["most_recent_l1id"]["inactive_rol_count"] == 3
+
+
+def test_ros_error_cases(server):
+    assert call("get_ros_at", **PDF, metric="nope")["reason"] == "unknown_metric"
+    assert call("get_ros_at", **PDF, metric="ros_request_rate", top_n=0)["reason"] == "bad_limit"
+    assert call("get_ros_at", **PDF, metric="ros_request_rate", top_n=99)["reason"] == "bad_limit"
+    server(body=[])
+    r = call("get_ros_at", **PDF, metric="all")
+    assert r["available"] is False
+    assert set(r) >= {"rol_input_bandwidth", "ros_request_rate", "most_recent_l1id"}
+    assert all(r[m]["reason"] == "no_data"
+               for m in ("rol_input_bandwidth", "ros_request_rate", "most_recent_l1id"))
+
+
 def test_results_have_the_shared_provenance_fields(server):
     """tdaq_common.provenance: the same field names and types in DAQ-1 and DAQ-2."""
     from tdaq_common import provenance
@@ -622,3 +701,57 @@ def test_problem_periods(monkeypatch):
     assert [x["problem"] for x in p] == [False, True, False]
     assert p[1]["from"]["cern_local"] == "2025-10-20 08:10:00 CEST" and p[1]["seconds"] == 930.0
     assert p[1]["bad_children"] == ["Calorimeters"]
+
+
+# -- stable beams: the LHC beam mode, the flag only as fallback -------------------------------
+
+def test_stale_flag_does_not_override_the_beam_mode(monkeypatch):
+    """Like 20 Oct 2025 09:02: mode INJECTION PHYSICS BEAM, flag still 1 since 17 September."""
+    month = 33 * 86400
+    fake_attrs(monkeypatch, value=[])
+    import series
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        pts = ([(-1700, "INJECTION PHYSICS BEAM")] if obj == "LHC.BeamMode"
+               else [(-month, 1), (2700, 1)])
+        return (series.segments([series.Point(T0 + timedelta(seconds=s), v) for s, v in pts]),
+                {"series": obj, "source": "fake"})
+    monkeypatch.setattr(srv, "_load", load)
+    r = call("get_stable_beams_at", time="2025-10-20T08:00", timezone="CERN")
+    assert r["stable_beams"] is False and "INJECTION PHYSICS BEAM" in r["basis"]
+    assert any("disagrees" in w for w in r["warnings"]) and any("stale" in w for w in r["warnings"])
+
+
+def test_stable_beams_from_the_beam_mode(monkeypatch):
+    import series
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        pts = [(-60, "STABLE BEAMS"), (60, "STABLE BEAMS")] if obj == "LHC.BeamMode" else [(-60, 1)]
+        return (series.segments([series.Point(T0 + timedelta(seconds=s), v) for s, v in pts]),
+                {"series": obj, "source": "fake"})
+    monkeypatch.setattr(srv, "_load", load)
+    r = call("get_stable_beams_at", time="2025-10-20T08:00", timezone="CERN")
+    assert r["stable_beams"] is True and r["warnings"] is None
+
+
+def test_flag_is_the_fallback_when_the_mode_is_unknown(monkeypatch):
+    import series
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        pts = [] if obj == "LHC.BeamMode" else [(-60, 0), (60, 0)]
+        return (series.segments([series.Point(T0 + timedelta(seconds=s), v) for s, v in pts]),
+                {"series": obj, "source": "fake"})
+    monkeypatch.setattr(srv, "_load", load)
+    r = call("get_stable_beams_at", time="2025-10-20T08:00", timezone="CERN")
+    assert r["stable_beams"] is False and "flag" in r["basis"]
+
+
+def test_stable_beams_periods(monkeypatch):
+    import series
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        pts = ([(-600, "ADJUST"), (1500, "STABLE BEAMS"), (3600, "STABLE BEAMS")]
+               if obj == "LHC.BeamMode" else [])
+        return (series.segments([series.Point(T0 + timedelta(seconds=s), v) for s, v in pts]),
+                {"series": obj, "source": "fake"})
+    monkeypatch.setattr(srv, "_load", load)
+    r = call("get_stable_beams_periods", start="2025-10-20T08:00", end="2025-10-20T09:00",
+             timezone="CERN")
+    assert [p["stable_beams"] for p in r["periods"]] == [False, True]
+    assert r["periods"][1]["from"]["cern_local"] == "2025-10-20 08:25:00 CEST"

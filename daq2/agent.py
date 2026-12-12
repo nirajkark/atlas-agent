@@ -20,7 +20,7 @@ from tdaq_common.trace import Trace
 HERE = pathlib.Path(__file__).parent
 AIGW_URL = "https://aigw.cern.ch/"
 
-SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system from P-BEAST.
+PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system from P-BEAST.
 
 - Use a tool for every fact. Never guess, and never write example names or values.
 - Times: CERN time means timezone='CERN'. If the user gives a time without a zone, ask which
@@ -33,25 +33,19 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
   tool's utc field.
 - "Was X running at T?" -> get_state_at. If running=false and next_running is set, also say
   when it entered RUNNING.
-- "Was ATLAS taking data / collecting data?" or "when did it stop taking data?" ->
-  get_taking_data_at (one time) or get_taking_data_periods (a period). Taking data = Run Control
-  RUNNING AND L1 rate above 0. RUNNING alone only means a run was in progress: never call it
-  taking data.
-- "Did the root controller report a problem / fault / error?" or "was something wrong?" ->
-  get_problem_at (one time) or get_problem_periods (a period). A problem is the fault flag, never
-  the run state: a stopped or idle state (NONE, GTHSTOPPED, ...) is not a problem by itself.
-- The top controller differs per partition; get_state_at knows the names. Partitions such as
+{taking}- The top controller differs per partition; get_state_at knows the names. Partitions such as
   initial, initialL1CT and OLC are service partitions: RUNNING there means their services
   run, not that ATLAS takes data.
 - Applications/controllers of a partition and whether any is in fault -> get_controllers_at.
 - LHC beam mode, stable beams, beam energy, LHC message, fill number, luminosity, pile-up ->
-  get_lhc_at (one time) or get_known_series (a period). Stable beams is the LHC beam mode,
-  never the ATLAS run state.
-- If you did not find something, say "I could not find it with my tools". Never say the
+{stable}- If you did not find something, say "I could not find it with my tools". Never say the
   archive does not contain, record or have it: you only searched part of it. (Saying the
   archive does not record the CAUSE of a change is correct.)
 - Rates and dead time: get_rates_at, get_rate_statistics, get_stream_rates_at. Give the unit.
   Never say whether a value is normal, typical, high or low: the archive does not tell.
+- ROS / ROL input bandwidth (MB/s), ROS request rate (Hz), and most recent LVL1 ID received ->
+  get_ros_at (pass a single `metric` when only one is asked; use `ros_filter` for a specific
+  ROS/subsystem like 'IBL'). Never report 4294967295 (0xFFFFFFFF) as an active LVL1 ID.
 - Never give a reason WHY something happened. Report the recorded changes and say that the
   archive does not record the cause.
 - If the user says CET or CEST, pass exactly that as `timezone`; do not replace it by CERN.
@@ -69,6 +63,42 @@ SYSTEM_PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system 
 - Lead with a one-sentence answer, then only relevant details.
 """
 
+# Meaning layer (Stage 3): agreed rules for taking data, problem and stable beams, each with its
+# own tools. TDAQ_MEANING=off gives the Stage 2 prompt and tools, to measure what the layer adds.
+MEANING_RULES = {
+    "taking": """- "Was ATLAS taking data / collecting data?" or "when did it stop taking data?" ->
+  get_taking_data_at (one time) or get_taking_data_periods (a period). Taking data = Run Control
+  RUNNING AND L1 rate above 0. RUNNING alone only means a run was in progress: never call it
+  taking data.
+- "Did the root controller report a problem / fault / error?" or "was something wrong?" ->
+  get_problem_at (one time) or get_problem_periods (a period). A problem is the fault flag, never
+  the run state: a stopped or idle state (NONE, GTHSTOPPED, ...) is not a problem by itself.
+""",
+    "stable": """  get_lhc_at (one time) or get_known_series (a period).
+- "Were there stable beams?" -> get_stable_beams_at (one time) or get_stable_beams_periods.
+  Stable beams = LHC beam mode STABLE BEAMS, never the ATLAS run state; the stable-beams flag
+  can stay at 1 long after the beams are gone, so do not answer from the flag.
+""",
+}
+NO_MEANING_RULES = {
+    "taking": "",
+    "stable": """  get_lhc_at (one time) or get_known_series (a period). Stable beams is the LHC beam mode,
+  never the ATLAS run state.
+""",
+}
+
+
+def meaning_on() -> bool:
+    return os.environ.get("TDAQ_MEANING", "on").lower() != "off"
+
+
+def system_prompt(meaning: bool | None = None) -> str:
+    on = meaning_on() if meaning is None else meaning
+    return PROMPT.format(**(MEANING_RULES if on else NO_MEANING_RULES))
+
+
+SYSTEM_PROMPT = system_prompt(True)
+
 
 mcp_tools = bridge.mcp_tools
 TRACE = Trace(model="")
@@ -76,7 +106,8 @@ TRACE = Trace(model="")
 
 def server_transport() -> PythonStdioTransport:
     """MCP stdio does not forward the environment (DAQ-1 lesson), so pass what is needed."""
-    env = {k: os.environ[k] for k in ("PBEAST_URL", "PBEAST_CA_BUNDLE", "PBEAST_REPLAY") if k in os.environ}
+    env = {k: os.environ[k] for k in ("PBEAST_URL", "PBEAST_CA_BUNDLE", "PBEAST_REPLAY",
+                                           "TDAQ_MEANING") if k in os.environ}
     return PythonStdioTransport(HERE / "server.py", env=env)
 
 
@@ -132,7 +163,7 @@ def build(model: str, tools):
     TRACE.model = model
     llm = ChatOpenAI(model=model, base_url=AIGW_URL, api_key=load_key(), temperature=0, timeout=60,
                      max_retries=1)
-    return create_agent(llm, tools, system_prompt=SYSTEM_PROMPT).with_config(
+    return create_agent(llm, tools, system_prompt=system_prompt()).with_config(
         recursion_limit=checks.recursion_limit())
 
 

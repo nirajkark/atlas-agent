@@ -4,7 +4,7 @@ Read-only FastMCP server answering questions about the **past**, e.g. "Was the p
 running around 08:00 CERN local time on 20 October 2025?"
 
 ```
-question -> agent.py (LLM) -MCP/stdio-> server.py (18 tools) -> pbeast.py -HTTPS-> P-BEAST
+question -> agent.py (LLM) -MCP/stdio-> server.py (25 tools) -> pbeast.py -HTTPS-> P-BEAST
                                            timeutil.py  series.py  catalog.py
 ```
 
@@ -31,9 +31,11 @@ question -> agent.py (LLM) -MCP/stdio-> server.py (18 tools) -> pbeast.py -HTTPS
 2. **Every time has a zone.** Input without one is refused; hours skipped or repeated by the
    clock change are refused; output gives CERN local time (CET/CEST) and UTC.
 3. **No massive queries.** Windows are at most 2 h, enforced before any request.
-4. **Exact series.** Raw data is requested and regular expressions are off, except two fixed
+4. **Exact series.** Raw data is requested and regular expressions are off, except three fixed
    patterns of our own: the run controllers of one partition (`get_controllers_at`, refused
-   above 100 controllers) and the storage streams (`get_stream_rates_at`).
+   above 100 controllers), the storage streams (`get_stream_rates_at`) and the ROS objects
+   `DF.ROS.*` (`get_ros_at`: about 96 ROSes and 176 readout modules for ATLAS, a 2-minute
+   window only, user filters applied after the reply, never put into the pattern).
 5. **Traceable.** Replies name the series, the window and the endpoint.
    A date without a time, an offset contradicting the zone, and CET/CEST out of season are
    refused too.
@@ -119,7 +121,8 @@ optional traces (`TDAQ_TRACE`) and call logs (`TDAQ_SERVER_LOG`).
   silence is unknown. An idle controller may be silent for hours (ATLAS on 2025-10-20
   published NONE at 01:45:15 and next at 08:09:14), so an idle state rests on the
   publications before and after. `get_run_at` and other series are not checked.
-- Grafana "Basic Dashboard for ATLAS" (18 panels): 14 are readable by name or with a
-  dedicated tool; storage bandwidth only as the total, not per stream; the three ROS panels
-  (patterns over many objects) are not supported. Series names were compared, not plots.
+- Grafana "Basic Dashboard for ATLAS" (18 panels): 17 are readable by name or with a
+  dedicated tool (including all 3 ROS Information panels via `get_ros_at`); storage
+  bandwidth is readable only as the Global total, not per stream. Series names were
+  compared, not plots.
 - Run type and recording are unknown when set more than 2 h before the requested time.

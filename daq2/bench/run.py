@@ -2,6 +2,9 @@
 
     uv run python bench/run.py [--split dev|heldout|all] [-m MODEL] [-k REPEATS] [--only CAT]
 
+TDAQ_MEANING=off runs without the meaning layer (Stage 2 tools and prompt); the file names then
+end in -meaning-off.
+
 P-BEAST is replaced by the fixtures (PBEAST_REPLAY), so runs need no VPN for data and repeat
 the same archive replies. The LLM runs live on the CERN AI Gateway. Writes
 bench/results/<time>-<model>-<split>.md (summary) and bench/results/raw/<same>.jsonl.
@@ -49,9 +52,10 @@ async def main():
         qs = [q for q in qs if q["category"] == a.only]
     qs = qs[:a.limit] if a.limit else qs
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    mode = "" if agent.meaning_on() else "-meaning-off"
     out = HERE / "results"
     (out / "raw").mkdir(parents=True, exist_ok=True)
-    raw = (out / "raw" / f"{stamp}-{a.model}-{a.split}.jsonl").open("w")
+    raw = (out / "raw" / f"{stamp}-{a.model}-{a.split}{mode}.jsonl").open("w")
     rows = []
     async with Client(agent.server_transport()) as client:
         calls = []
@@ -85,7 +89,7 @@ async def main():
         print(f"ABORTED: the LLM gateway failed {down} times in a row; no summary written. "
               "Check the VPN and run again.")
         return
-    write_summary(out / f"{stamp}-{a.model}-{a.split}.md", rows, a)
+    write_summary(out / f"{stamp}-{a.model}-{a.split}{mode}.md", rows, a)
 
 
 def rejudge(raw, a):
@@ -98,7 +102,9 @@ def rejudge(raw, a):
         r["expected"] = q["expected"]
         r["passed"], r["judge"] = verdict(q, r["answer"])
         rows.append(r)
-    a.model, a.split = raw.stem.split("-", 2)[2].rsplit("-", 1)
+    stem = raw.stem.removesuffix("-meaning-off")
+    a.model, a.split = stem.split("-", 2)[2].rsplit("-", 1)
+    a.meaning = stem == raw.stem
     a.repeats = 1 + max(r["repeat"] for r in rows)
     write_summary(raw.parent.parent / f"{raw.stem}-rejudged.md", rows, a)
 
@@ -109,7 +115,8 @@ def write_summary(path, rows, a):
         by[r["category"]].append(r["passed"])
     total = sum(r["passed"] for r in rows)
     lines = [f"# Test set run: {a.model}, split {a.split}, {a.repeats} repeat(s)", "",
-             f"{datetime.now():%Y-%m-%d %H:%M}; P-BEAST replayed from bench/fixtures; LLM live.", "",
+             f"{datetime.now():%Y-%m-%d %H:%M}; P-BEAST replayed from bench/fixtures; LLM live; "
+             f"meaning layer {'on' if getattr(a, 'meaning', agent.meaning_on()) else 'OFF'}.", "",
              f"**{total}/{len(rows)} passed**", "", "| category | passed |", "|---|---|"]
     lines += [f"| {c} | {sum(v)}/{len(v)} |" for c, v in sorted(by.items())]
     miss = sum(r["not_recorded"] for r in rows)

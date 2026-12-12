@@ -206,7 +206,17 @@ the previous one is done, except where marked "in parallel".
   wrong zone labels fixed (8 -> 0 flagged answers; repair plus prompt rule); the on/off switch
   for the comparison. Held-out split run once: 44/46; 45/46 after fixing an answer-key bug
   (hidden seconds in question times). The remaining failure is real: a stale stable-beams flag
-  (held since 2025-09-17) trusted over the beam mode; next concept: *stable beams*.
+  (held since 2025-09-17) trusted over the beam mode. *Stable beams* done:
+  `get_stable_beams_at` and `get_stable_beams_periods` (beam mode first, flag as fallback, with
+  warnings). Dev 106/106; held-out 46/46, but held-out is no longer unseen (run once before).
+  *On/off switch* done (2026-12-12): `TDAQ_MEANING=off` removes the 6 rule tools, their hints
+  in other tools, and the 3 rule lines of the prompt, giving the Stage 2 agent (zone rule kept,
+  as it is not part of the layer). Bench files of such runs end in `-meaning-off`.
+  Comparison (same questions, same fixtures, layer off vs on): dev 96/106 vs 106/106; held-out
+  38/46 vs 46/46 (45/46 on the first, unseen run). Every failure with the layer off is a layer
+  question (problem, taking data, stable beams); all other categories are equal. The few
+  "problem" passes with the layer off are guesses from the run state.
+  Next: a fresh held-out set (new cases) for an unseen score.
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:

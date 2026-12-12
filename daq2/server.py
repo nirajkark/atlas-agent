@@ -1,10 +1,11 @@
 """DAQ-2: read-only MCP server for archived ATLAS TDAQ data in P-BEAST.
 
 Run (stdio):  uv run python server.py
-Environment:  PBEAST_URL, PBEAST_CA_BUNDLE
+Environment:  PBEAST_URL, PBEAST_CA_BUNDLE, TDAQ_MEANING (on|off, default on)
 """
 
 import logging
+import os
 import re
 from datetime import timedelta
 
@@ -24,6 +25,12 @@ mcp = FastMCP("atlas-pbeast", instructions=(
 
 # Read-only registration, errors as available=false, long text cut, optional call log.
 tool = servers.read_only_tool(mcp, PBeastError, PBeastError.as_dict)
+
+# Meaning layer (Stage 3): tools that apply an agreed rule (taking data, problem, stable beams).
+# TDAQ_MEANING=off removes them and their hints, to measure what they add on the same questions.
+MEANING = os.environ.get("TDAQ_MEANING", "on").lower() != "off"
+MEANING_TOOLS = ("get_taking_data_at", "get_taking_data_periods", "get_problem_at",
+                 "get_problem_periods", "get_stable_beams_at", "get_stable_beams_periods")
 
 
 @tool
@@ -153,7 +160,7 @@ def get_state_at(partition: str, time: str, timezone: str = "",
             "next_running": timeutil.describe(nxt) if nxt else None,
             **({"note": "RUNNING means a run is in progress; it does not show that data was "
                         "taken. For that use get_taking_data_at."}
-               if at.known and at.value == "RUNNING" else {}),
+               if MEANING and at.known and at.value == "RUNNING" else {}),
             **src}
 
 
@@ -373,6 +380,91 @@ def get_problem_periods(start: str, end: str, timezone: str = "", partition: str
             "periods": periods[:MAX_PERIODS],
             "cause": "the archive records which child reported an error, not why",
             "series": vals["fault"][1]["series"], "source": vals["fault"][1]["source"]}
+
+
+STABLE_RULE = ("stable beams = LHC beam mode STABLE BEAMS; the stable-beams flag is used only "
+               "when the beam mode is unknown")
+FLAG_OLD = timedelta(days=1)
+
+
+def _lhc(key: str, a, b):
+    part, cls, attr, obj, _ = catalog.CONDITIONS[key]
+    return _load(part, cls, attr, obj, a, b, prev=RUN_PREV)
+
+
+def _stable(mode: series.At, flag: series.At, t) -> tuple[bool | None, str, list[str]]:
+    """(stable beams?, basis, warnings) at one instant."""
+    warn = []
+    flag_says = flag.value in (1, True) if flag.known else None
+    if flag.known and flag.seen and t - flag.seen > FLAG_OLD:
+        warn.append(f"the stable-beams flag was last published {timeutil.describe(flag.seen)['cern_local']}, "
+                    "more than a day earlier: it may be stale")
+    if mode.known:
+        stable = mode.value == "STABLE BEAMS"
+        if flag_says is not None and flag_says != stable:
+            warn.append(f"the stable-beams flag ({flag.value}) disagrees with the beam mode; "
+                        "the beam mode is used")
+        return stable, f"LHC beam mode was {mode.value}", warn
+    if flag_says is None:
+        return None, "neither the beam mode nor the stable-beams flag is known", warn
+    warn.append("the beam mode is unknown; the stable-beams flag is used instead")
+    return flag_says, f"beam mode unknown; stable-beams flag was {flag.value}", warn
+
+
+@tool
+def get_stable_beams_at(time: str, timezone: str = "") -> dict:
+    """Were there stable beams in the LHC at a time? Use this for every "stable beams" question.
+
+    Rule: stable beams = LHC beam mode STABLE BEAMS. The stable-beams flag is only a fallback
+    when the beam mode is unknown (it can stay at 1 long after the beams are gone). Says nothing
+    about ATLAS: whether ATLAS was running or taking data is get_state_at / get_taking_data_at.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    a, b = t - LOOK_BACK, t + timedelta(seconds=1)
+    msegs, msrc = _lhc("beam_mode", a, b)
+    fsegs, fsrc = _lhc("stable_beams", a, b)
+    mode, flag = series.value_at(msegs, t, RUN_STALENESS), series.value_at(fsegs, t, RUN_STALENESS)
+    stable, why, warn = _stable(mode, flag, t)
+    when = timeutil.describe(t)["cern_local"]
+    text = (f"It is unknown whether there were stable beams at {when}: {why}." if stable is None
+            else f"{'There were' if stable else 'There were no'} stable beams at {when}: {why}.")
+    return {"conclusion": text, "time": timeutil.describe(t), "available": stable is not None,
+            "stable_beams": stable, "basis": why, "rule": STABLE_RULE,
+            "beam_mode": {"value": mode.value, "basis": mode.reason, **_published(mode)},
+            "stable_beams_flag": {"value": flag.value, "basis": flag.reason, **_published(flag)},
+            "warnings": warn or None, "series": [msrc["series"], fsrc["series"]],
+            "note": "LHC values are archived in partition initial, whatever partition is asked about"}
+
+
+@tool
+def get_stable_beams_periods(start: str, end: str, timezone: str = "") -> dict:
+    """When were there stable beams between two times (at most 2 hours)? Periods with and without
+    stable beams, by the LHC beam mode (flag only where the mode is unknown)."""
+    a, b = _window(start, end, timezone)
+    msegs, msrc = _lhc("beam_mode", a - LOOK_BACK, b)
+    fsegs, fsrc = _lhc("stable_beams", a - LOOK_BACK, b)
+    marks = {a}
+    for sg in [*msegs, *fsegs]:
+        for m in (sg.start, sg.end + RUN_STALENESS):
+            if a < m < b:
+                marks.add(m)
+    periods = []
+    for m in sorted(marks):
+        stable, why, _ = _stable(series.value_at(msegs, m, RUN_STALENESS),
+                                 series.value_at(fsegs, m, RUN_STALENESS), m)
+        if periods and periods[-1]["stable_beams"] is stable and periods[-1]["basis"] == why:
+            continue
+        periods.append({"stable_beams": stable, "basis": why, "from": m})
+    for p, nxt in zip(periods, [*periods[1:], None]):
+        p["to"] = nxt["from"] if nxt else b
+        p["seconds"] = round((p["to"] - p["from"]).total_seconds(), 1)
+        p["from"], p["to"] = timeutil.describe(p["from"]), timeutil.describe(p["to"])
+    return {"available": bool(msegs or fsegs), "rule": STABLE_RULE,
+            "from": timeutil.describe(a), "to": timeutil.describe(b),
+            "total_periods": len(periods), "truncated": len(periods) > MAX_PERIODS,
+            "periods": periods[:MAX_PERIODS], "series": [msrc["series"], fsrc["series"]]}
 
 
 MAX_LISTED = 100
@@ -658,8 +750,9 @@ def get_controllers_at(partition: str, time: str, timezone: str = "") -> dict:
                            timeutil.to_seconds(b))
     if len(names) > MAX_CONTROLLERS:
         raise PBeastError("too_many_objects", f"{partition} has more than {MAX_CONTROLLERS} "
-                          "run controllers; use get_problem_at for the top controller's fault and errors, "
-                          "or get_state_at for its state")
+                          + ("run controllers; use get_problem_at for the top controller's fault "
+                             "and errors, or get_state_at for its state" if MEANING else
+                             "run controllers; ask about one controller or use get_state_at"))
     if not names:
         raise PBeastError("no_data", f"no run controller of {partition} was archived in the "
                           "two minutes before this time")
@@ -711,6 +804,148 @@ def get_stream_rates_at(partition: str, time: str, timezone: str = "") -> dict:
     return {"partition": partition, "available": True, "time": timeutil.describe(t), "unit": "Hz",
             "total": total, "streams": dict(sorted(rates.items(), key=lambda x: -x[1])),
             "series": sid}
+
+
+ROS_PREFIX = "DF.ROS."
+MAX_ROS_TOP = 50
+
+
+def _unpack_channels(value) -> list[int | float]:
+    """Flatten P-BEAST RobinNP array datapoints ([[v0], [v1], ...]) into numeric channel values."""
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value:
+        v = item[0] if isinstance(item, list) and len(item) == 1 else item
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out.append(v)
+    return out
+
+
+def _ros_metric(partition: str, t, a, b, metric: str, ros_filter: str, top_n: int) -> dict:
+    cls, attr, regex, is_array, unit, meaning = catalog.ROS_PANELS[metric]
+    sid = pbeast.series_id(partition, cls, attr, regex)
+    raw = pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b), regexp=True)
+    needle = ros_filter.lower()
+    matched = {}
+    for one in raw:
+        obj = one.get("tags", {}).get("object", "") or one.get("label", "")
+        short = obj.removeprefix(ROS_PREFIX)
+        if needle and needle not in short.lower():
+            continue
+        at = series.value_at(series.segments(series.points([one])), t)
+        if at.known:
+            matched[short] = at.value
+    if not matched:
+        return {"available": False, "reason": "no_data",
+                "detail": "no matching ROS data archived in the two minutes before this time",
+                "unit": unit, "meaning": meaning, "series": sid}
+
+    if metric == "rol_input_bandwidth":
+        modules = {}
+        active_rols = 0
+        max_rol = 0.0
+        for name, val in matched.items():
+            ch = _unpack_channels(val)
+            active = [x for x in ch if x > 0]
+            active_rols += len(active)
+            if active:
+                max_rol = max(max_rol, max(active))
+            modules[name] = round(sum(ch), 4)
+        ranked = sorted(modules.items(), key=lambda x: (-x[1], x[0]))
+        return {
+            "available": True, "unit": unit, "meaning": meaning, "series": sid,
+            "module_count": len(modules), "active_rol_count": active_rols,
+            "total_bandwidth_mb_s": round(sum(modules.values()), 4),
+            "max_rol_mb_s": round(max_rol, 4),
+            "top_modules": dict(ranked[:top_n]),
+        }
+
+    if metric == "ros_request_rate":
+        vals = {n: v for n, v in matched.items()
+                if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        if not vals:
+            return {"available": False, "reason": "no_data",
+                    "detail": "no numeric ROS request rates archived at this time",
+                    "unit": unit, "meaning": meaning, "series": sid}
+        ranked = sorted(vals.items(), key=lambda x: (-x[1], x[0]))
+        nums = list(vals.values())
+        return {
+            "available": True, "unit": unit, "meaning": meaning, "series": sid,
+            "ros_count": len(vals), "zero_rate_count": sum(1 for x in nums if x == 0),
+            "total_rate_hz": round(sum(nums), 3),
+            "min_hz": round(min(nums), 3), "max_hz": round(max(nums), 3),
+            "mean_hz": round(sum(nums) / len(nums), 3),
+            "top_ros": dict(ranked[:top_n]),
+        }
+
+    # metric == "most_recent_l1id": filter out 0xFFFFFFFF (4294967295) inactive-channel sentinel
+    active_ids: list[int] = []
+    inactive_rols = 0
+    mod_min: dict[str, int] = {}
+    for name, val in matched.items():
+        ch = _unpack_channels(val)
+        good = [int(x) for x in ch if int(x) != catalog.L1ID_UNSET]
+        inactive_rols += len(ch) - len(good)
+        if good:
+            active_ids.extend(good)
+            mod_min[name] = min(good)
+    if not active_ids:
+        return {"available": False, "reason": "no_active_channels",
+                "detail": "all archived ROL channels hold the unset sentinel (4294967295 / 0xFFFFFFFF)",
+                "unit": unit, "meaning": meaning, "unset_sentinel": catalog.L1ID_UNSET,
+                "module_count": len(matched), "inactive_rol_count": inactive_rols, "series": sid}
+    lo, hi = min(active_ids), max(active_ids)
+    lagging = sorted(mod_min.items(), key=lambda x: (x[1], x[0]))
+    return {
+        "available": True, "unit": unit, "meaning": meaning, "series": sid,
+        "unset_sentinel": catalog.L1ID_UNSET,
+        "module_count": len(matched), "active_module_count": len(mod_min),
+        "active_rol_count": len(active_ids), "inactive_rol_count": inactive_rols,
+        "min_l1id": lo, "max_l1id": hi, "spread": hi - lo,
+        "lowest_l1id_modules": dict(lagging[:top_n]),
+    }
+
+
+@tool
+def get_ros_at(partition: str, time: str, metric: str = "all", timezone: str = "",
+               ros_filter: str = "", top_n: int = 10) -> dict:
+    """ROS (Read-Out System) snapshot at a time covering the three Grafana ROS panels:
+    rol_input_bandwidth (MB/s), ros_request_rate (Hz), and most_recent_l1id (uint32 L1ID).
+
+    Pass a single `metric` name when only one is asked (faster), or 'all' for all three.
+    Uses a 2-minute snapshot window. `ros_filter` filters ROS/module names by case-insensitive
+    substring (e.g. 'IBL', 'ROS-FWD-AFP-00'). `top_n` (1-50) bounds how many top/lagging
+    modules are listed. For most_recent_l1id, 4294967295 (0xFFFFFFFF) is the inactive-channel
+    sentinel and is excluded from min/max/spread.
+    """
+    t = timeutil.parse(time, timezone)
+    if t > timeutil.now():
+        raise PBeastError("future_time", "the requested time is in the future")
+    if metric != "all" and metric not in catalog.ROS_PANELS:
+        raise PBeastError("unknown_metric",
+                          f"{metric!r} is not 'all' or one of {list(catalog.ROS_PANELS)}")
+    if not 1 <= top_n <= MAX_ROS_TOP:
+        raise PBeastError("bad_limit", f"top_n must be between 1 and {MAX_ROS_TOP}")
+    a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
+    chosen = list(catalog.ROS_PANELS) if metric == "all" else [metric]
+    results = {}
+    for m in chosen:
+        try:
+            results[m] = _ros_metric(partition, t, a, b, m, ros_filter, top_n)
+        except PBeastError as e:
+            results[m] = e.as_dict()
+    return {
+        "partition": partition, "time": timeutil.describe(t),
+        "available": any(v.get("available") for v in results.values()),
+        **({"ros_filter": ros_filter} if ros_filter else {}),
+        **results,
+    }
+
+
+if not MEANING:
+    for _name in MEANING_TOOLS:
+        mcp.local_provider.remove_tool(_name)
 
 
 if __name__ == "__main__":
