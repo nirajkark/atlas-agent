@@ -5,6 +5,7 @@ A raw point is [milliseconds, value]. The server writes an unchanged value as tw
 the object was not published, so its value is unknown.
 """
 
+import bisect
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import math
@@ -73,10 +74,10 @@ class At:
 
 
 def value_at(segs: list[Segment], t: datetime, max_staleness: timedelta = MAX_STALENESS) -> At:
-    before = [s for s in segs if s.start <= t]
-    if not before:
+    idx = bisect.bisect_right(segs, t, key=lambda s: s.start)
+    if idx == 0:
         return At(False, None, "no archived value at or before this time", None)
-    s = before[-1]
+    s = segs[idx - 1]
     if s.value is None:
         return At(False, None, "the object was not published at this time", s.start)
     if t - s.end > max_staleness:

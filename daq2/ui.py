@@ -7,6 +7,7 @@ Listens on this computer only. The LLM key stays in this process; the page never
 import argparse
 import asyncio
 import contextlib
+import contextvars
 import os
 import time
 
@@ -20,20 +21,48 @@ from starlette.routing import Route
 import agent
 
 MAX_QUESTION = 500
+MAX_CONCURRENT = 4
+_REQ_CALLS: contextvars.ContextVar[list[dict] | None] = contextvars.ContextVar(
+    "ui_req_calls", default=None
+)
 
 
 def make_app(model: str, transport=None) -> Starlette:
-    calls: list[dict] = []
-    lock = asyncio.Lock()          # one question at a time: the call list is shared
-    state: dict = {}
+    sem = asyncio.Semaphore(MAX_CONCURRENT)
+    reconnect_lock = asyncio.Lock()
+    state: dict = {"stack": None}
+
+    def _record_call(n, a, r):
+        bucket = _REQ_CALLS.get()
+        if bucket is not None:
+            bucket.append({"tool": n, "args": a, "result": r})
+
+    async def _connect():
+        stack = contextlib.AsyncExitStack()
+        client = await stack.enter_async_context(Client(transport or agent.server_transport()))
+        tools = await agent.mcp_tools(client, False, _record_call)
+        state.update(stack=stack, client=client, graph=agent.build(model, tools))
+
+    async def _ensure_connected():
+        async with reconnect_lock:
+            c = state.get("client")
+            if c is not None and getattr(c, "is_connected", lambda: True)():
+                return
+            old = state.get("stack")
+            if old is not None:
+                with contextlib.suppress(Exception):
+                    await old.aclose()
+            await _connect()
 
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        async with Client(transport or agent.server_transport()) as client:
-            tools = await agent.mcp_tools(client, False, lambda n, a, r: calls.append(
-                {"tool": n, "args": a, "result": r}))
-            state.update(client=client, graph=agent.build(model, tools))
+        await _connect()
+        try:
             yield
+        finally:
+            if state.get("stack") is not None:
+                with contextlib.suppress(Exception):
+                    await state["stack"].aclose()
 
     async def index(request):
         return FileResponse(agent.HERE / "ui.html", headers={
@@ -42,13 +71,21 @@ def make_app(model: str, transport=None) -> Starlette:
             "base-uri 'none'; form-action 'none'"})
 
     async def status(request):
-        r = (await state["client"].call_tool("pbeast_health", {})).data
-        return JSONResponse({"pbeast": bool(r.get("healthy")), "detail": r.get("reason", ""),
-                             "model": model, "simulated": "PBEAST_URL" in os.environ})
+        try:
+            await _ensure_connected()
+            r = (await asyncio.wait_for(state["client"].call_tool("pbeast_health", {}), 15)).data
+            return JSONResponse({"pbeast": bool(r.get("healthy")), "detail": r.get("reason", ""),
+                                 "model": model, "simulated": "PBEAST_URL" in os.environ})
+        except TimeoutError:
+            return JSONResponse({"pbeast": False, "detail": "health check timed out",
+                                 "model": model, "simulated": "PBEAST_URL" in os.environ}, 504)
+        except Exception as e:
+            return JSONResponse({"pbeast": False, "detail": type(e).__name__,
+                                 "model": model, "simulated": "PBEAST_URL" in os.environ}, 503)
 
     async def ask(request):
         # Requiring JSON makes browsers refuse such requests from other websites.
-        if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
             return JSONResponse({"error": "JSON required"}, 415)
         try:
             q = (await request.json())["question"].strip()
@@ -56,8 +93,10 @@ def make_app(model: str, transport=None) -> Starlette:
             return JSONResponse({"error": "bad request"}, 400)
         if not 0 < len(q) <= MAX_QUESTION:
             return JSONResponse({"error": f"1 to {MAX_QUESTION} characters, please"}, 400)
-        async with lock:
-            calls.clear()
+        async with sem:
+            await _ensure_connected()
+            req_calls: list[dict] = []
+            token = _REQ_CALLS.set(req_calls)
             t0 = time.monotonic()
             try:
                 reply = await asyncio.wait_for(agent.answer(state["graph"], q), 180)
@@ -66,7 +105,9 @@ def make_app(model: str, transport=None) -> Starlette:
             except Exception as e:      # shown without details: they could contain settings
                 print("error:", type(e).__name__)
                 return JSONResponse({"error": f"The assistant failed ({type(e).__name__})."}, 500)
-            return JSONResponse({"answer": reply, "calls": list(calls),
+            finally:
+                _REQ_CALLS.reset(token)
+            return JSONResponse({"answer": reply, "calls": req_calls,
                                  "seconds": round(time.monotonic() - t0, 1)})
 
     app = Starlette(lifespan=lifespan, routes=[

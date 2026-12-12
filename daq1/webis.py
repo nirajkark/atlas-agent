@@ -11,11 +11,26 @@ Rule: never invent values. Any failure raises WebisError; nothing is defaulted.
 """
 
 import os
+import threading
 from urllib.parse import quote
 
 import httpx
 
 WEBIS_URL = os.environ.get("WEBIS_URL", "http://127.0.0.1:8080")
+_ORIG_HTTPX_GET = httpx.get
+_POOL_LOCK = threading.Lock()
+_POOLED_CLIENT: httpx.Client | None = None
+
+
+def _shared_client() -> httpx.Client:
+    global _POOLED_CLIENT
+    with _POOL_LOCK:
+        if _POOLED_CLIENT is None or _POOLED_CLIENT.is_closed:
+            _POOLED_CLIENT = httpx.Client(
+                limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+                follow_redirects=False,
+            )
+        return _POOLED_CLIENT
 
 
 class WebisError(Exception):
@@ -65,7 +80,10 @@ def parse_object(raw: list) -> dict:
 def _get_json(url: str, timeout: float):
     """GET a Webis URL as JSON. Raises WebisError on any failure."""
     try:
-        r = httpx.get(url, params={"format": "json"}, timeout=timeout)
+        if httpx.get is _ORIG_HTTPX_GET:
+            r = _shared_client().get(url, params={"format": "json"}, timeout=timeout)
+        else:
+            r = httpx.get(url, params={"format": "json"}, timeout=timeout)
     except httpx.HTTPError as e:
         raise WebisError("unreachable", f"cannot reach Webis: {e}", url) from e
 

@@ -226,3 +226,12 @@ def test_secondary_series_math_fixes():
 
     gaps = series.silent_gaps([at(500), at(10)], at(0), at(600))
     assert gaps == [(at(10), at(500))]
+
+
+def test_weighted_median_and_fast_bisect_value_at():
+    """ISS-020: O(N log N) weighted median & O(log N) value_at on 5000 segments."""
+    import analytics
+    assert analytics.weighted_median([(10.0, 1.0), (100.0, 99.0)]) == 100.0
+    assert analytics.weighted_median([(10.0, 5.0), (20.0, 5.0)]) == 15.0
+    big = [series.Segment(float(i), at(i), at(i)) for i in range(5000)]
+    assert series.value_at(big, at(4999)).value == 4999.0

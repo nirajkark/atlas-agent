@@ -147,3 +147,28 @@ def test_updates_are_inside_the_window_and_in_milliseconds(server):
     assert code(pbeast.read_updates, "A.C.a.o", 1, 5) == "bad_response"
     server(body=[{"datapoints": []}, {"datapoints": []}])
     assert code(pbeast.read_updates, "A.C.a.o", 1, 5) == "ambiguous_series"
+
+
+def test_pbeast_retry_on_transient_503_and_url_redaction(monkeypatch):
+    """ISS-018, ISS-032: retries transient 503 and strips basic-auth userinfo from error.source."""
+    monkeypatch.delenv("PBEAST_REPLAY", raising=False)
+    monkeypatch.setenv("PBEAST_URL", "https://user:supersecret@example.cern.ch/api")
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        if len(calls) == 1:
+            return httpx.Response(503, text="<html><body>Busy</body></html>")
+        return httpx.Response(200, json={"healthy": True})
+
+    monkeypatch.setattr(pbeast, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
+    assert pbeast.health()["healthy"] is True and len(calls) == 2
+
+    def fail_handler(req):
+        return httpx.Response(500, text="<PRE>boom</PRE>")
+
+    monkeypatch.setattr(pbeast, "_client", lambda: httpx.Client(transport=httpx.MockTransport(fail_handler)))
+    with pytest.raises(PBeastError) as e:
+        pbeast.health()
+    assert "supersecret" not in (e.value.source or "") and e.value.detail == "boom"
+    assert code(pbeast.get_json, "../../etc/passwd") == "bad_request"

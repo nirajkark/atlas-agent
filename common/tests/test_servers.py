@@ -55,3 +55,24 @@ def test_sanitize_text_strips_html_and_controls():
     raw = "<b>Beam</b><BR/>Dump &amp; test\x00\x07<script>alert(1)</script>"
     clean = tdaq.sanitize_text(raw)
     assert "<" not in clean and "\x00" not in clean and "Beam / Dump & testalert(1)" == clean
+
+
+def test_trace_isolates_concurrent_async_tasks():
+    """ISS-019: ContextVar-backed Trace keeps concurrent async call lists isolated."""
+    import asyncio
+    from tdaq_common.trace import Trace
+
+    tr = Trace(path="")
+
+    async def worker(tag: str):
+        tr.start()
+        tr.record(f"tool_{tag}_1", {}, {"available": True})
+        await asyncio.sleep(0.01)
+        tr.record(f"tool_{tag}_2", {}, {"available": True})
+        return [c["tool"] for c in tr.calls]
+
+    async def go():
+        return await asyncio.gather(worker("A"), worker("B"))
+
+    a, b = asyncio.run(go())
+    assert a == ["tool_A_1", "tool_A_2"] and b == ["tool_B_1", "tool_B_2"]

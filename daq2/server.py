@@ -8,14 +8,14 @@ import functools
 import logging
 import math
 import os
-import re
-import statistics
 from datetime import timedelta
 
 from fastmcp import FastMCP
 from tdaq_common import servers, tdaq
 
+import analytics
 import catalog
+import freshness
 import pbeast
 import series
 import timeline
@@ -24,157 +24,75 @@ from errors import PBeastError
 
 mcp = FastMCP("atlas-pbeast", instructions=(
     "Read-only access to ARCHIVED ATLAS TDAQ data (P-BEAST). Answer only from tool results. "
-    "Every time needs a time zone; always state the zone in your answer. If available=false "
-    "or a value is unknown, say so and why; missing data never means 'not running'."))
+    "All times accept ISO-8601 with offset or timezone ('CERN'/'UTC'); windows are capped at 2 hours. "
+    "Null or available=false means unknown, never 'not running'."
+))
 
-# Read-only registration, errors as available=false, long text cut, optional call log.
-_registered = servers.read_only_tool(mcp, PBeastError, PBeastError.as_dict)
+MEANING = os.environ.get("TDAQ_MEANING", "on").lower() != "off"
+MEANING_TOOLS = (
+    "get_taking_data_at", "get_taking_data_periods",
+    "get_problem_at", "get_problem_periods",
+    "get_stable_beams_at", "get_stable_beams_periods",
+    "get_rate_anomalies", "get_incident_timeline",
+)
+
+# Re-export freshness/analytics constants & cache for callers and tests.
+FRESH_SEARCH = freshness.FRESH_SEARCH
+FRESH_STEP = freshness.FRESH_STEP
+FRESH_CACHE = freshness.FRESH_CACHE
+LAG_CHECK = freshness.LAG_CHECK
+_fresh = freshness._fresh
+_newest = freshness._newest
+_freshness = freshness._freshness
+TAKING_DATA_RULE = analytics.TAKING_DATA_RULE
+DIP_FRACTION = analytics.DIP_FRACTION
+ANOMALY_RULE = analytics.ANOMALY_RULE
+STABLE_RULE = analytics.STABLE_RULE
+FLAG_OLD = analytics.FLAG_OLD
+_taking = analytics.taking_data
+_rate_kind = analytics.rate_kind
+_scan_rates = analytics.scan_rates
+_problem = analytics.problem_state
+_stable = analytics.stable_beams
+
+_base_tool = servers.read_only_tool(mcp, PBeastError, lambda e: e.as_dict())
 
 
-def tool(fn):
-    """Register a read-only tool; a reply without data for a recent time that the archive copy
-    does not reach yet says so (A9), instead of leaving the model to guess "not running"."""
+def _add_lag(r, kwargs) -> dict:
+    return freshness._add_lag(r, kwargs, freshness_fn=_freshness)
+
+
+def _wrap_lag(fn):
     @functools.wraps(fn)
     def with_lag(*args, **kwargs):
         try:
             r = fn(*args, **kwargs)
         except PBeastError as e:
-            r = PBeastError.as_dict(e)
+            r = e.as_dict()
         return _add_lag(r, kwargs)
-    return _registered(with_lag)
-
-# Meaning layer (Stage 3): tools that apply an agreed rule (taking data, problem, stable beams).
-# TDAQ_MEANING=off removes them and their hints, to measure what they add on the same questions.
-MEANING = os.environ.get("TDAQ_MEANING", "on").lower() != "off"
-MEANING_TOOLS = ("get_taking_data_at", "get_taking_data_periods", "get_problem_at",
-                 "get_problem_periods", "get_stable_beams_at", "get_stable_beams_periods",
-                 "get_rate_anomalies", "get_incident_timeline")
+    return with_lag
 
 
-# Upgrade plan A9: the archive copy we read lags behind (a week on 2026-12-10, two days on
-# 2026-12-12). The newest data is found with a binary search of 1-hour windows over a series
-# published every second all year (LHC beam energy), about 13 small requests, cached.
-FRESH_SEARCH = timedelta(days=60)
-FRESH_STEP = timedelta(hours=1)
-FRESH_CACHE = timedelta(minutes=10)
-_fresh: dict = {}
+def tool(fn):
+    """Read-only tool registered on mcp (always active)."""
+    return _base_tool(_wrap_lag(fn))
 
 
-_FRESH_OFFSETS = (
-    timedelta(hours=0),
-    timedelta(hours=4),
-    timedelta(hours=24),
-    timedelta(days=5),
-    timedelta(days=20),
-    FRESH_SEARCH,
-)
+def meaning_tool(fn):
+    """Domain-meaning tool registered on mcp only when TDAQ_MEANING != 'off'
+    (avoids mutating FastMCP private local_provider internals, ISS-021)."""
+    wrapped = _wrap_lag(fn)
+    if MEANING:
+        return _base_tool(wrapped)
+    return wrapped
 
 
-def _newest(sid: str, now) -> tuple:
-    """(newest publication time or None, requests made).
-
-    Probes exponentially backward from `now` in 1-hour slices so a gap at `now - 60d` or an
-    older outage inside the 60-day range cannot abort or skew the search, then refines inside
-    the most recent non-empty interval without duplicate `pubs(lo)` calls.
-    """
-    n = 0
-
-    def pubs(x):
-        nonlocal n
-        n += 1
-        return pbeast.read_updates(sid, timeutil.to_seconds(x), timeutil.to_seconds(x + FRESH_STEP))
-
-    hi = None
-    lo = None
-    best_vals = None
-    for off in _FRESH_OFFSETS:
-        probe_start = now - off - FRESH_STEP
-        vals = pubs(probe_start)
-        if vals:
-            lo = probe_start
-            best_vals = vals
-            break
-        hi = probe_start
-    if best_vals is None:
-        return None, n
-    if hi is None:
-        return timeutil.from_millis(max(best_vals)), n
-    while hi - lo > FRESH_STEP:
-        mid = lo + (hi - lo) / 2
-        vals = pubs(mid)
-        if vals:
-            lo = mid
-            best_vals = vals
-        else:
-            hi = mid
-    return timeutil.from_millis(max(best_vals)), n
-
-
-LAG_CHECK = timedelta(days=14)
-
-
-def _is_empty_data_reason(reason) -> bool:
-    """Allowlist of reasons that genuinely represent missing/stale archive data."""
-    if reason is None or reason == "no_data":
-        return True
-    return isinstance(reason, str) and reason.startswith((
-        "no archived value",
-        "the object was not published",
-        "the last archived value is",
-        "RUNNING was archived before",
-    ))
-
-
-def _add_lag(r, kwargs) -> dict:
-    """Add the archive's newest time to a no-data reply about a recent time after it."""
-    if not isinstance(r, dict) or r.get("available", True) is not False:
-        return r
-    if not _is_empty_data_reason(r.get("reason")):
-        return r
-    when = kwargs.get("time") or kwargs.get("end")
-    try:
-        t = timeutil.parse(when, kwargs.get("timezone", "")) if when else None
-        if t is None or timeutil.now() - t > LAG_CHECK:
-            return r
-        newest = _freshness()["newest"]
-    except (PBeastError, ValueError, KeyError):
-        return r
-    if t <= _fresh["newest"]:
-        return r
-    note = (f"Not archived yet: the newest archived data is from {newest['cern_local']}; "
-            "the archive copy lags behind, so this says nothing about what happened then.")
-    return {**r, "conclusion": note, "archive_newest": newest, "reason": "not_archived_yet"}
-
+# ---------------------------------------------------------------- freshness & discovery
 
 @tool
 def get_data_freshness(refresh: bool = False) -> dict:
-    """How recent is the archive? The newest archived time. The archive is a copy that lags
-    behind: for any question about the last days, check this first. A time after `newest` is
-    not archived YET; never say that nothing happened then. refresh=true skips the 10-minute
-    cache."""
+    """Newest archived timestamp and lag behind now (cached 10 min; refresh=true skips cache)."""
     return _freshness(refresh)
-
-
-def _freshness(refresh: bool = False) -> dict:
-    now = timeutil.now()
-    if _fresh and not refresh and now - _fresh["checked"] < FRESH_CACHE:
-        return _fresh["reply"]
-    p, c, a, o, _ = catalog.CONDITIONS["beam_energy"]
-    sid = pbeast.series_id(p, c, a, o)
-    newest, n = _newest(sid, now)
-    if newest is None:
-        raise PBeastError("no_data", f"no archived data in the last {FRESH_SEARCH.days} days")
-    behind = now - newest
-    hours = round(behind.total_seconds() / 3600, 1)
-    reply = {"conclusion": f"The newest archived data is from {timeutil.describe(newest)['cern_local']}"
-                           f" ({hours} hours ago). Times after that are not in the archive yet.",
-             "available": True, "newest": timeutil.describe(newest),
-             "checked_at": timeutil.describe(now), "behind_hours": hours,
-             "basis": f"last publication of {sid}, published about every second; found with "
-                      f"{n} requests of {int(FRESH_STEP.total_seconds() // 3600)} h",
-             "series": sid}
-    _fresh.update(checked=now, reply=reply, newest=newest)
-    return reply
 
 
 @tool
@@ -187,21 +105,24 @@ def pbeast_health(list_servers: bool = False) -> dict:
     return r
 
 
-def _filtered(names: list[str], contains: str, limit: int = 100) -> dict:
-    hit = [n for n in names if contains.lower() in n.lower()]
-    return {"available": True, "total": len(hit), "names": hit[:limit],
-            "truncated": len(hit) > limit or len(names) >= pbeast.MAX_NAMES}
+MAX_LIST = 100
+
+
+def _filtered(names: list[str], needle: str) -> dict:
+    m = [x for x in names if needle.lower() in x.lower()]
+    return {"available": True, "total": len(m), "names": m[:MAX_LIST],
+            "truncated": len(m) > MAX_LIST or len(names) >= pbeast.MAX_NAMES}
 
 
 @tool
 def list_partitions(name_contains: str = "") -> dict:
-    """Partitions that have archived data. Being listed does not mean it was running."""
+    """Partitions archived in P-BEAST (e.g. ATLAS, initial)."""
     return _filtered(pbeast.partitions(), name_contains)
 
 
 @tool
 def list_classes(partition: str, name_contains: str = "") -> dict:
-    """IS classes (types) archived for a partition, e.g. RCStateInfo."""
+    """IS classes archived for a partition (e.g. RCStateInfo)."""
     return _filtered(pbeast.classes(partition), name_contains)
 
 
@@ -220,13 +141,15 @@ def _window(start: str, end: str, tz: str | None):
 @tool
 def list_objects(partition: str, is_class: str, attribute: str, start: str, end: str,
                  timezone: str = "", name_contains: str = "") -> dict:
-    """Objects whose attribute was archived between two times (at most 2 hours apart)."""
+    """Objects updated in a window (max 2h)."""
     a, b = _window(start, end, timezone)
     names = pbeast.objects(partition, is_class, attribute, timeutil.to_seconds(a),
                            timeutil.to_seconds(b))
     return {**_filtered(names, name_contains), "from": timeutil.describe(a),
             "to": timeutil.describe(b)}
 
+
+# ---------------------------------------------------------------- shared series loaders
 
 def _load(partition: str, cls: str, attr: str, obj: str, a, b, prev: int = 60):
     """(segments, provenance) for one series in a window."""
@@ -241,28 +164,25 @@ def _load(partition: str, cls: str, attr: str, obj: str, a, b, prev: int = 60):
 
 
 def _published(at) -> dict:
-    """When the value really was published around the time asked about.
-
-    Between the two, P-BEAST archived no change; nothing need have been published then.
-    """
     return {"published_before": timeutil.describe(at.seen) if at.seen else None,
             "published_after": timeutil.describe(at.after) if at.after else None}
 
 
 LOOK_BACK = timedelta(minutes=15)
+RATE_LOOK_BACK = timedelta(minutes=2)
+RUN_STALENESS = timeutil.MAX_WINDOW
+NO_RUN = ("NONE", "INITIAL", "CONFIGURED", "CONNECTED")
+RUN_PREV = int(RUN_STALENESS.total_seconds())
 
 
 def _state_at(partition: str, t, look_ahead: timedelta = timedelta(seconds=1)):
-    """(At, segments, provenance) of the top controller's state at t, with the staleness rule."""
+    """(At, segments, provenance) of top controller state at t, with RUNNING heartbeat check."""
     a, b = t - LOOK_BACK, t + look_ahead
     timeutil.check_window(a, b)
     b = min(b, timeutil.now())
     segs, src = _load(partition, *catalog.run_control(partition), a, b)
     at = series.value_at(segs, t)
     if at.known and at.value == "RUNNING":
-        # A running controller publishes about every 20 s (checked on real data); an idle one
-        # may be silent for hours, so this applies to RUNNING only. Skip the extra query if a
-        # known endpoint is already within MAX_STALENESS of t.
         near_endpoint = (
             (at.seen is not None and abs(t - at.seen) <= series.MAX_STALENESS)
             or (at.after is not None and abs(at.after - t) <= series.MAX_STALENESS)
@@ -276,21 +196,15 @@ def _state_at(partition: str, t, look_ahead: timedelta = timedelta(seconds=1)):
     return at, segs, src
 
 
+# ---------------------------------------------------------------- state & taking data
+
 @tool
 def get_state_at(partition: str, time: str, timezone: str = "",
                  look_ahead_minutes: int = 60) -> dict:
-    """Was a partition running at (or around) a time? Archived run-control state then, and
-    when it next entered RUNNING.
-
-    `time` is ISO; give an offset or `timezone` ('CERN' or 'UTC'). `running` is true only for
-    state RUNNING, and null when the state is unknown: no archived data does NOT mean "not
-    running". `next_running` is null if RUNNING was not entered in the part searched.
-    """
-    t = timeutil.parse(time, timezone)
+    """Archived Run Control state at a time and when it next entered RUNNING (running=null if unknown)."""
+    t = analytics.parse_past_instant(time, timezone)
     if look_ahead_minutes < 0:
         raise PBeastError("bad_window", "look_ahead_minutes must not be negative")
-    if t > timeutil.now():
-        raise PBeastError("future_time", "the requested time is in the future")
     at, segs, src = _state_at(partition, t, timedelta(minutes=look_ahead_minutes))
     nxt = series.next_entry(segs, t, "RUNNING")
     when = timeutil.describe(t)["cern_local"]
@@ -314,39 +228,11 @@ def get_state_at(partition: str, time: str, timezone: str = "",
             **src}
 
 
-# Supervisor (TDAQ expert), 2026-12-11: "RunControl in RUNNING state, but no L1 rate = not taking
-# data". The L1 rate is the one of the Basic Dashboard (catalog l1_rate, HLTSV Rate).
-TAKING_DATA_RULE = "taking data = Run Control state RUNNING and L1 rate above 0"
-RATE_LOOK_BACK = timedelta(minutes=2)
-
-
-def _taking(state: series.At, rate: series.At) -> tuple[bool | None, str]:
-    """(taking data?, why) from the state and the L1 rate at one instant."""
-    if not state.known:
-        return None, f"the run state is unknown ({state.reason})"
-    if state.value != "RUNNING":
-        return False, f"no run in progress (state {state.value})"
-    if not rate.known:
-        return None, f"a run was in progress, but the L1 rate is unknown ({rate.reason})"
-    if not isinstance(rate.value, (int, float)):
-        return None, f"unexpected L1 rate value {rate.value!r}"
-    if rate.value > 0:
-        return True, f"run in progress (RUNNING) and L1 rate {rate.value} Hz"
-    return False, "run in progress (RUNNING), but the L1 rate was 0 Hz: no triggers"
-
-
-@tool
+@meaning_tool
 def get_taking_data_at(time: str, timezone: str = "", partition: str = "ATLAS") -> dict:
-    """Was ATLAS taking data at a time? Use this, not get_state_at, for "taking data",
-    "collecting data" or "data taking" questions.
-
-    Rule: taking data = Run Control state RUNNING AND L1 rate above 0. RUNNING with an L1 rate
-    of 0 is NOT taking data. `taking_data` is null when the state, or the rate while RUNNING, is
-    unknown. Says nothing about beams: stable beams is get_lhc_at.
-    """
-    t = timeutil.parse(time, timezone)
-    if t > timeutil.now():
-        raise PBeastError("future_time", "the requested time is in the future")
+    """Was ATLAS taking data at a time? Rule: Run Control RUNNING AND L1 rate > 0.
+    For LHC beams use get_stable_beams_at / get_lhc_at."""
+    t = analytics.parse_past_instant(time, timezone)
     state, _, src = _state_at(partition, t)
     rate, rsrc = series.At(False, None, "not needed", None), None
     if state.known and state.value == "RUNNING":
@@ -374,31 +260,20 @@ def get_taking_data_at(time: str, timezone: str = "", partition: str = "ATLAS") 
 MAX_PERIODS = 50
 
 
-@tool
+@meaning_tool
 def get_taking_data_periods(start: str, end: str, timezone: str = "",
                             partition: str = "ATLAS") -> dict:
-    """When was ATLAS taking data between two times (at most 2 hours apart)? Periods of taking
-    data, not taking data and unknown, with their reasons.
-
-    Same rule as get_taking_data_at: Run Control RUNNING and L1 rate above 0. Use it for "when
-    did ATLAS stop/start taking data" and "was it RUNNING without triggers".
-    """
+    """Periods of taking data (RUNNING and L1 rate > 0), not taking data, and unknown (max 2h)."""
     a, b = _window(start, end, timezone)
     ssegs, src = _load(partition, *catalog.run_control(partition), a - LOOK_BACK, b)
     rsegs, rsrc = _load(partition, *catalog.SERIES["l1_rate"], a - RATE_LOOK_BACK, b)
-    # Values change only at a segment start, or become unknown when they grow stale.
-    marks = {a}
-    for s in [*ssegs, *rsegs]:
-        for m in (s.start, s.end + series.MAX_STALENESS):
-            if a < m < b:
-                marks.add(m)
     periods = []
-    for m in sorted(marks):
+    for m in analytics.sweep_marks([ssegs, rsegs], a, b):
         taking, why = _taking(series.value_at(ssegs, m), series.value_at(rsegs, m))
         if periods and periods[-1]["taking_data"] is taking and periods[-1]["basis"] == why:
             continue
         if periods and periods[-1]["taking_data"] is taking and taking is True:
-            continue                     # the rate value changed, still taking data
+            continue
         periods.append({"taking_data": taking, "basis": why, "from": m})
     for p, nxt in zip(periods, [*periods[1:], None]):
         p["to"] = nxt["from"] if nxt else b
@@ -416,72 +291,14 @@ def get_taking_data_periods(start: str, end: str, timezone: str = "",
             "cause": "not recorded in the archive"}
 
 
-# Upgrade plan A3: rate anomalies found in code, not by the model (it misses short dips in long
-# series). Thresholds are part of every reply so a person can judge them.
-DIP_FRACTION = 0.10
-ANOMALY_RULE = ("zero_while_running = Run Control RUNNING and L1 rate 0; dip = RUNNING and L1 "
-                f"rate above 0 but below {DIP_FRACTION:.0%} of the median L1 rate while RUNNING "
-                "in the asked window; rate_unknown = RUNNING but no L1 rate in force")
+# ---------------------------------------------------------------- anomalies & incident timeline
+
 MAX_ANOMALIES = 30
 
 
-def _rate_kind(state: series.At, rate: series.At, dip_below: float | None) -> str | None:
-    """Anomaly at one instant, or None (no run, unknown state, or a normal rate)."""
-    if not state.known or state.value != "RUNNING":
-        return None
-    if not rate.known or not isinstance(rate.value, (int, float)):
-        return "rate_unknown"
-    if rate.value <= 0:
-        return "zero_while_running"
-    if dip_below is not None and rate.value < dip_below:
-        return "dip"
-    return None
-
-
-def _scan_rates(ssegs, rsegs, a, b) -> tuple[list[dict], float | None, bool]:
-    """(anomalies with datetime "_from"/"_to", median rate while RUNNING, any run with a rate)
-    in [a, b], from the run-state and L1-rate segments. Shared by get_rate_anomalies and the
-    incident timeline."""
-    marks = {a}
-    for s in [*ssegs, *rsegs]:
-        for m in (s.start, s.end + series.MAX_STALENESS):
-            if a < m < b:
-                marks.add(m)
-    marks = sorted(marks)
-    at = [(m, series.value_at(ssegs, m), series.value_at(rsegs, m)) for m in marks]
-    running = [r.value for _, st, r in at if st.known and st.value == "RUNNING" and r.known
-               and isinstance(r.value, (int, float)) and r.value > 0]
-    # Median over marks weighted by how long each value held, so a dip does not lower it much.
-    weighted = []
-    for (m, st, r), nxt in zip(at, [*marks[1:], b]):
-        if st.known and st.value == "RUNNING" and r.known and isinstance(r.value, (int, float)) \
-                and r.value > 0:
-            weighted += [r.value] * max(1, int((nxt - m).total_seconds()))
-    median = statistics.median(weighted) if weighted else None
-    dip_below = median * DIP_FRACTION if median else None
-    found = []
-    for (m, st, r), nxt in zip(at, [*marks[1:], b]):
-        kind = _rate_kind(st, r, dip_below)
-        low = r.value if r.known and isinstance(r.value, (int, float)) else None
-        if found and found[-1]["kind"] == kind and found[-1]["_to"] == m:
-            found[-1]["_to"] = nxt
-            if low is not None:
-                found[-1]["lowest_hz"] = min(found[-1]["lowest_hz"], low) \
-                    if found[-1]["lowest_hz"] is not None else low
-        elif kind:
-            found.append({"kind": kind, "_from": m, "_to": nxt, "lowest_hz": low})
-    return found, median, bool(running)
-
-
-@tool
+@meaning_tool
 def get_rate_anomalies(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
-    """Find L1 rate problems during runs between two times (at most 2 hours apart): zero rate
-    while RUNNING, short dips, and RUNNING with no rate. Use it for "was the rate OK", "were
-    there rate drops/dips/glitches", "did the trigger stop during the run".
-
-    Rule (also in `rule`): a dip is a rate below 10% of the median rate while RUNNING in this
-    window. Reports what happened and when, never why.
-    """
+    """Find L1 rate anomalies during RUNNING: zero rate, dips (<10% of RUNNING median), or missing rate."""
     a, b = _window(start, end, timezone)
     ssegs, src = _load(partition, *catalog.run_control(partition), a - LOOK_BACK, b)
     rsegs, rsrc = _load(partition, *catalog.SERIES["l1_rate"], a - RATE_LOOK_BACK, b)
@@ -495,8 +312,7 @@ def get_rate_anomalies(start: str, end: str, timezone: str = "", partition: str 
             f["note"] = "still going at the end of the asked window"
     counts = {k: sum(f["kind"] == k for f in found)
               for k in ("zero_while_running", "dip", "rate_unknown")}
-    when = (f"between {timeutil.describe(a)['cern_local']} and "
-            f"{timeutil.describe(b)['cern_local']}")
+    when = f"between {timeutil.describe(a)['cern_local']} and {timeutil.describe(b)['cern_local']}"
     if not ssegs:
         text = f"Unknown: no run state of {partition} was archived {when}."
     elif not running and not found:
@@ -515,51 +331,66 @@ def get_rate_anomalies(start: str, end: str, timezone: str = "", partition: str 
             "cause": "not recorded in the archive"}
 
 
-TIMELINE_RULE = ("events in time order from the archived series; the order of two events is "
-                 "never evidence that one caused the other")
+TIMELINE_RULE = ("events from run state, fault flag, error reasons, L1 rate anomalies, LHC beam "
+                 "mode, recorded stop reason and run number, in time order; order does not show cause")
 
 
-@tool
-def get_incident_timeline(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
-    """What happened between two times (at most 2 hours apart), in time order: Run Control state
-    changes (with the time spent in each state), the top controller's fault flag and error
-    reasons, L1 rate drops (zero or dips, as get_rate_anomalies), new run numbers, LHC beam mode
-    changes, and stop reasons recorded by Run Control (e.g. BeamDump caused
-    by LHC: the only cause the archive records; quote it as recorded). Use it for "what happened", "sequence of events", "what went on during the stop".
-    Gives the order of events, never why: do not say one event caused another.
-    """
+@meaning_tool
+def get_incident_timeline(start: str, end: str, timezone: str = "",
+                          partition: str = "ATLAS") -> dict:
+    """Chronological timeline of RC state, faults, errors, L1 anomalies, LHC beam, recorded stop
+    reason, and run number (max 2h). Order never proves cause; quote recorded stop_reason as recorded."""
     a, b = _window(start, end, timezone)
-    who = catalog.run_control(partition)[2].removeprefix("RunCtrl.")
+    who = catalog.run_control(partition)[2]
     ssegs, src = _load(partition, *catalog.run_control(partition), a - LOOK_BACK, b)
     events = timeline.state_events(ssegs, a, b)
-    unavailable = []
 
-    def part(name, read, to_events):
-        """One more source; if it cannot be read, say so instead of failing the timeline."""
-        nonlocal events
+    tasks = {
+        "fault flag": (
+            lambda: _load(partition, *catalog.run_control(partition, "fault"), a - LOOK_BACK, b)[0],
+            lambda g: timeline.fault_events(g, a, b, who),
+        ),
+        "error reasons": (
+            lambda: _load(partition, *catalog.run_control(partition, "errorReasons"), a - LOOK_BACK, b)[0],
+            lambda g: timeline.error_events(g, a, b, who),
+        ),
+        "LHC beam mode": (
+            lambda: _lhc("beam_mode", a - LOOK_BACK, b)[0],
+            lambda g: timeline.beam_events(g, a, b),
+        ),
+        "stop reason": (
+            lambda: [
+                _load(partition, "StopWhileBeamInfo", attr, "RunParams.StopWhileBeam", a, b, prev=0)[0]
+                for attr in ("reasonString", "causedByString")
+            ],
+            lambda g: timeline.stop_reason_events(*g, a, b),
+        ),
+        "run number": (
+            lambda: _load(partition, *catalog.SERIES["run_number"], a - LOOK_BACK, b, prev=RUN_PREV)[0],
+            lambda g: timeline.run_events(g, a, b),
+        ),
+        "L1 rate": (
+            lambda: _load(partition, *catalog.SERIES["l1_rate"], a - RATE_LOOK_BACK, b)[0],
+            lambda rsegs: _rate_timeline_events(ssegs, rsegs, a, b),
+        ),
+    }
+
+    def _run_task(name: str):
+        read_fn, to_events = tasks[name]
         try:
-            events += to_events(read())
+            return True, to_events(read_fn())
         except PBeastError as e:
-            unavailable.append({"source": name, "reason": e.code, "detail": e.detail})
+            return False, {"source": name, "reason": e.code, "detail": e.detail}
 
-    rc = lambda attr: _load(partition, *catalog.run_control(partition, attr), a - LOOK_BACK, b)[0]
-    part("fault flag", lambda: rc("fault"), lambda g: timeline.fault_events(g, a, b, who))
-    part("error reasons", lambda: rc("errorReasons"), lambda g: timeline.error_events(g, a, b, who))
-    part("LHC beam mode", lambda: _lhc("beam_mode", a - LOOK_BACK, b)[0],
-         lambda g: timeline.beam_events(g, a, b))
-    part("stop reason", lambda: [
-        _load(partition, "StopWhileBeamInfo", attr, "RunParams.StopWhileBeam", a, b, prev=0)[0]
-        for attr in ("reasonString", "causedByString")],
-        lambda g: timeline.stop_reason_events(*g, a, b))
-    part("run number", lambda: _load(partition, *catalog.SERIES["run_number"], a - LOOK_BACK, b,
-                                     prev=RUN_PREV)[0],
-         lambda g: timeline.run_events(g, a, b))
+    results = analytics.parallel_map(tasks.keys(), _run_task)
+    unavailable = []
+    for name in tasks:
+        ok, payload = results[name]
+        if ok:
+            events += payload
+        else:
+            unavailable.append(payload)
 
-    def rates(rsegs):
-        found, median, _ = _scan_rates(ssegs, rsegs, a, b)
-        return timeline.rate_events(found, b, median * DIP_FRACTION if median else None)
-    part("L1 rate", lambda: _load(partition, *catalog.SERIES["l1_rate"], a - RATE_LOOK_BACK, b)[0],
-         rates)
     kept, left = timeline.cap(events)
     when = f"between {timeutil.describe(a)['cern_local']} and {timeutil.describe(b)['cern_local']}"
     ongoing_stop = None
@@ -581,6 +412,13 @@ def get_incident_timeline(start: str, end: str, timezone: str = "", partition: s
             "cause": "not recorded in the archive"}
 
 
+def _rate_timeline_events(ssegs, rsegs, a, b):
+    found, median, _ = _scan_rates(ssegs, rsegs, a, b)
+    return timeline.rate_events(found, b, median * DIP_FRACTION if median else None)
+
+
+# ---------------------------------------------------------------- problem / faults
+
 MAX_REASONS = 20
 
 
@@ -593,36 +431,16 @@ def _reasons(v) -> list[dict]:
 
 
 def _problem_values(partition: str, a, b) -> dict:
-    """Segments of the top controller's fault, errorReasons and badChildren in [a, b]."""
-    out = {}
-    for attr in ("fault", "errorReasons", "badChildren"):
-        out[attr] = _load(partition, *catalog.run_control(partition, attr), a, b)
-    return out
+    return analytics.parallel_map(
+        ("fault", "errorReasons", "badChildren"),
+        lambda attr: _load(partition, *catalog.run_control(partition, attr), a, b),
+    )
 
 
-def _problem(fault: series.At, reasons: series.At, bad: series.At) -> tuple[bool | None, str]:
-    if not fault.known:
-        return None, f"the fault flag is unknown ({fault.reason})"
-    if fault.value in (1, True):
-        return True, "the top run controller had its fault flag set"
-    if fault.value in (0, False):
-        return False, "the top run controller's fault flag was not set"
-    return None, f"unexpected fault value {fault.value!r}"
-
-
-@tool
+@meaning_tool
 def get_problem_at(time: str, timezone: str = "", partition: str = "ATLAS") -> dict:
-    """Did the top run controller (RootController) report a problem at a time? Use this for
-    "problem", "fault", "error" or "was something wrong" questions about a partition.
-
-    problem = the controller's fault flag (set when it has error reasons). Gives the error
-    reasons (child: text (CODE)) and the bad children it named. `problem` is null when the flag
-    is unknown. The run state is NOT a problem: a stopped run (GTHSTOPPED, NONE, ...) is not a
-    fault. The archive records which child reported an error, not why.
-    """
-    t = timeutil.parse(time, timezone)
-    if t > timeutil.now():
-        raise PBeastError("future_time", "the requested time is in the future")
+    """Did the top Run Controller report a fault/error at a time? (Run state alone is not a fault.)"""
+    t = analytics.parse_past_instant(time, timezone)
     a, b = t - LOOK_BACK, t + timedelta(seconds=1)
     timeutil.check_window(a, b)
     vals = _problem_values(partition, a, b)
@@ -651,26 +469,18 @@ def get_problem_at(time: str, timezone: str = "", partition: str = "ATLAS") -> d
             "series": vals["fault"][1]["series"], "source": vals["fault"][1]["source"]}
 
 
-@tool
+@meaning_tool
 def get_problem_periods(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
-    """When did the top run controller report a problem between two times (at most 2 hours)?
-    Periods with and without its fault flag, each with the error reasons and bad children.
-    """
+    """Periods with/without top Run Controller fault flag, error reasons, and bad children (max 2h)."""
     a, b = _window(start, end, timezone)
     vals = _problem_values(partition, a - LOOK_BACK, b)
-    marks = {a}
-    for segs, _ in vals.values():
-        for sg in segs:
-            for m in (sg.start, sg.end + series.MAX_STALENESS):
-                if a < m < b:
-                    marks.add(m)
     periods = []
-    for m in sorted(marks):
+    for m in analytics.sweep_marks([v[0] for v in vals.values()], a, b):
         f, r, c = (series.value_at(vals[k][0], m) for k in ("fault", "errorReasons", "badChildren"))
         problem, why = _problem(f, r, c)
         item = {"problem": problem, "basis": why,
                 "error_reasons": _reasons(r.value) if r.known else None,
-                "bad_children": _flat(c.value) if c.known else None}
+                "bad_children": [tdaq.sanitize_text(n, max_len=120) for n in _flat(c.value)] if c.known else None}
         if periods and all(periods[-1][k] == item[k] for k in item):
             continue
         periods.append({**item, "from": m})
@@ -687,46 +497,17 @@ def get_problem_periods(start: str, end: str, timezone: str = "", partition: str
             "series": vals["fault"][1]["series"], "source": vals["fault"][1]["source"]}
 
 
-STABLE_RULE = ("stable beams = LHC beam mode STABLE BEAMS; the stable-beams flag is used only "
-               "when the beam mode is unknown")
-FLAG_OLD = timedelta(days=1)
-
+# ---------------------------------------------------------------- stable beams & LHC
 
 def _lhc(key: str, a, b):
     part, cls, attr, obj, _ = catalog.CONDITIONS[key]
     return _load(part, cls, attr, obj, a, b, prev=RUN_PREV)
 
 
-def _stable(mode: series.At, flag: series.At, t) -> tuple[bool | None, str, list[str]]:
-    """(stable beams?, basis, warnings) at one instant."""
-    warn = []
-    flag_says = flag.value in (1, True) if flag.known else None
-    if flag.known and flag.seen and t - flag.seen > FLAG_OLD:
-        warn.append(f"the stable-beams flag was last published {timeutil.describe(flag.seen)['cern_local']}, "
-                    "more than a day earlier: it may be stale")
-    if mode.known:
-        stable = mode.value == "STABLE BEAMS"
-        if flag_says is not None and flag_says != stable:
-            warn.append(f"the stable-beams flag ({flag.value}) disagrees with the beam mode; "
-                        "the beam mode is used")
-        return stable, f"LHC beam mode was {mode.value}", warn
-    if flag_says is None:
-        return None, "neither the beam mode nor the stable-beams flag is known", warn
-    warn.append("the beam mode is unknown; the stable-beams flag is used instead")
-    return flag_says, f"beam mode unknown; stable-beams flag was {flag.value}", warn
-
-
-@tool
+@meaning_tool
 def get_stable_beams_at(time: str, timezone: str = "") -> dict:
-    """Were there stable beams in the LHC at a time? Use this for every "stable beams" question.
-
-    Rule: stable beams = LHC beam mode STABLE BEAMS. The stable-beams flag is only a fallback
-    when the beam mode is unknown (it can stay at 1 long after the beams are gone). Says nothing
-    about ATLAS: whether ATLAS was running or taking data is get_state_at / get_taking_data_at.
-    """
-    t = timeutil.parse(time, timezone)
-    if t > timeutil.now():
-        raise PBeastError("future_time", "the requested time is in the future")
+    """Were there LHC stable beams at a time? Rule: LHC beam mode STABLE BEAMS (flag fallback only)."""
+    t = analytics.parse_past_instant(time, timezone)
     a, b = t - LOOK_BACK, t + timedelta(seconds=1)
     msegs, msrc = _lhc("beam_mode", a, b)
     fsegs, fsrc = _lhc("stable_beams", a, b)
@@ -743,20 +524,14 @@ def get_stable_beams_at(time: str, timezone: str = "") -> dict:
             "note": "LHC values are archived in partition initial, whatever partition is asked about"}
 
 
-@tool
+@meaning_tool
 def get_stable_beams_periods(start: str, end: str, timezone: str = "") -> dict:
-    """When were there stable beams between two times (at most 2 hours)? Periods with and without
-    stable beams, by the LHC beam mode (flag only where the mode is unknown)."""
+    """Periods with/without LHC stable beams by LHC beam mode (max 2h)."""
     a, b = _window(start, end, timezone)
     msegs, msrc = _lhc("beam_mode", a - LOOK_BACK, b)
     fsegs, fsrc = _lhc("stable_beams", a - LOOK_BACK, b)
-    marks = {a}
-    for sg in [*msegs, *fsegs]:
-        for m in (sg.start, sg.end + RUN_STALENESS):
-            if a < m < b:
-                marks.add(m)
     periods = []
-    for m in sorted(marks):
+    for m in analytics.sweep_marks([msegs, fsegs], a, b, staleness=RUN_STALENESS):
         stable, why, _ = _stable(series.value_at(msegs, m, RUN_STALENESS),
                                  series.value_at(fsegs, m, RUN_STALENESS), m)
         if periods and periods[-1]["stable_beams"] is stable and periods[-1]["basis"] == why:
@@ -772,15 +547,14 @@ def get_stable_beams_periods(start: str, end: str, timezone: str = "") -> dict:
             "periods": periods[:MAX_PERIODS], "series": [msrc["series"], fsrc["series"]]}
 
 
+# ---------------------------------------------------------------- transitions, durations & runs
+
 MAX_LISTED = 100
 
 
 @tool
 def get_state_transitions(partition: str, start: str, end: str, timezone: str = "") -> dict:
-    """Changes of run-control state between two times (at most 2 hours apart).
-
-    A null state means the controller was not published, so its state was unknown.
-    """
+    """Run Control state transitions in a window (max 2h; null = not published/unknown)."""
     a, b = _window(start, end, timezone)
     segs, src = _load(partition, *catalog.run_control(partition), a, b)
     ch = series.changes(segs, a, b)
@@ -795,10 +569,7 @@ def get_state_transitions(partition: str, start: str, end: str, timezone: str = 
 
 @tool
 def get_state_durations(partition: str, start: str, end: str, timezone: str = "") -> dict:
-    """Seconds spent in each run-control state between two times (at most 2 hours apart).
-
-    'unknown' is time without archived information; do not count it as stopped.
-    """
+    """Seconds spent in each Run Control state in a window (max 2h; 'unknown' = no archived info)."""
     a, b = _window(start, end, timezone)
     segs, src = _load(partition, *catalog.run_control(partition), a, b)
     total = series.durations(segs, a, b)
@@ -806,8 +577,6 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
     for i, s in enumerate(segs):
         nxt = segs[i + 1].start if i + 1 < len(segs) else b
         lo = max(s.start, a)
-        # Match series.durations() cap exactly so stale periods are never double-subtracted,
-        # and include trailing silent gaps on the final segment up to s.end + MAX_STALENESS.
         hi = min(nxt, b, s.end + series.MAX_STALENESS)
         if s.value == "RUNNING" and hi > lo:
             ups = [timeutil.from_millis(m) for m in pbeast.read_updates(
@@ -822,28 +591,12 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
             "seconds_per_state": total, **src}
 
 
-# Run type and recording are published once per run, so an older update may still be in force.
-# The search stays within the query limit: for a longer run they are reported as unknown
-# rather than fetched with a massive query.
-RUN_STALENESS = timeutil.MAX_WINDOW
-# States before a run. The *STOPPED states are a run being stopped, so they are not listed.
-NO_RUN = ("NONE", "INITIAL", "CONFIGURED", "CONNECTED")
-RUN_PREV = int(RUN_STALENESS.total_seconds())
-
-
 @tool
 def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
-    """Run number, run type, recording flag and lumiblock archived at a time.
-
-    The run-control state is checked first: values left over from an earlier run are not
-    reported. `run_active` is null if the state is unknown; the values may then belong to an
-    earlier run. Each value has its own availability.
-    """
-    t = timeutil.parse(time, timezone)
+    """Run number, run type, recording flag, and lumiblock at a time (checks RC state first)."""
+    t = analytics.parse_past_instant(time, timezone)
     a, b = t - LOOK_BACK, t + timedelta(seconds=1)
     timeutil.check_window(a, b)
-    if t > timeutil.now():
-        raise PBeastError("future_time", "the requested time is in the future")
     try:
         st, _, _ = _state_at(partition, t)
         state = st.value if st.known else None
@@ -860,24 +613,28 @@ def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
     text = (f"It is unknown whether a run was active in {partition} at {when}; the values may "
             "belong to an earlier run." if active is None else
             f"A run was active in {partition} at {when} (state {state}).")
-    items = {}
-    for key in ("run_number", "run_type", "recording_enabled", "lumiblock"):
+
+    def _read_run_field(key: str):
         try:
             segs, src = _load(partition, *catalog.SERIES[key], a, b, prev=RUN_PREV)
             at = series.value_at(segs, t, RUN_STALENESS)
-            items[key] = {"available": at.known, "value": at.value, "basis": at.reason,
-                          **_published(at),
-                          "series": src["series"]}
+            return {"available": at.known, "value": at.value, "basis": at.reason,
+                    **_published(at), "series": src["series"]}
         except PBeastError as e:
-            items[key] = e.as_dict()
+            return e.as_dict()
+
+    items = analytics.parallel_map(("run_number", "run_type", "recording_enabled", "lumiblock"),
+                                   _read_run_field)
     return {"conclusion": text, "partition": partition, "time": timeutil.describe(t),
             "run_active": active, "state": state,
             "available": any(i["available"] for i in items.values()), **items}
 
 
+# ---------------------------------------------------------------- raw series & counters
+
 @tool
 def list_known_series(name_contains: str = "") -> dict:
-    """Series that get_known_series accepts by name, with their IS class/attribute/object."""
+    """Named series accepted by get_known_series (with IS class/attribute/object)."""
     found = {k: {"is_class": c, "attribute": a, "object": o}
              for k, (c, a, o) in catalog.SERIES.items() if name_contains.lower() in k}
     found.update({k: {"partition": p, "is_class": c, "attribute": a, "object": o, "meaning": m}
@@ -907,21 +664,13 @@ def _series_reply(partition, cls, attr, obj, start, end, tz) -> dict:
 @tool
 def get_series(partition: str, is_class: str, attribute: str, object_name: str, start: str,
                end: str, timezone: str = "") -> dict:
-    """Archived values of any attribute between two times (at most 2 hours apart).
-
-    Consecutive equal values are merged; a null value means "not published". Use the list_*
-    tools to find names. `is_class` is the IS type (RCStateInfo), not the IS server (RunCtrl).
-    """
+    """Raw archived values of any IS attribute in a window (max 2h; is_class is IS type)."""
     return _series_reply(partition, is_class, attribute, object_name, start, end, timezone)
 
 
 @tool
 def get_known_series(name: str, partition: str, start: str, end: str, timezone: str = "") -> dict:
-    """Like get_series, for a name from list_known_series (e.g. 'lumiblock', 'beam_mode').
-
-    LHC and luminosity names (beam_mode, stable_beams, beam_energy, lhc_message,
-    fill_number, luminosity, pileup_mu) are always read from their own partition.
-    """
+    """Archived values of a named series from list_known_series (max 2h)."""
     if name in catalog.CONDITIONS:
         part, c, a, o, meaning = catalog.CONDITIONS[name]
         return {**_series_reply(part, c, a, o, start, end, timezone), "meaning": meaning,
@@ -939,11 +688,7 @@ COUNTERS = ("l1_triggers", "accepted_events", "recorded_events")
 @tool
 def get_counter_change(counter: str, partition: str, start: str, end: str,
                        timezone: str = "") -> dict:
-    """First and last archived value of an event counter in a window (at most 2 hours).
-
-    counter: l1_triggers, accepted_events or recorded_events. Counters restart with a run:
-    if the value dropped, `change` is null because the difference would be meaningless.
-    """
+    """First/last value and delta of an event counter in a window (change=null if counter reset)."""
     if counter not in COUNTERS:
         raise PBeastError("unknown_counter", f"{counter!r} is not one of {list(COUNTERS)}")
     a, b = _window(start, end, timezone)
@@ -961,28 +706,24 @@ def get_counter_change(counter: str, partition: str, start: str, end: str,
             "reset_seen": reset, "change": None if reset else values[-1] - values[0], **src}
 
 
+# ---------------------------------------------------------------- rates, LHC, controllers & ROS
+
 @tool
 def get_rates_at(partition: str, time: str, timezone: str = "") -> dict:
-    """Trigger, event-building, HLT output and storage rates, and total dead time, at a time.
+    """L1, EB, HLT output, storage rates/bandwidth, and dead_time (fraction 0-1) at a time."""
+    t = analytics.parse_past_instant(time, timezone)
+    a, b = t - RATE_LOOK_BACK, t + timedelta(seconds=1)
 
-    Values are the last ones archived at or before the time (see published_before). dead_time is a
-    fraction: 0.018 means 1.8 %. A rate says nothing about the run state: use get_state_at.
-    """
-    t = timeutil.parse(time, timezone)
-    if t > timeutil.now():
-        raise PBeastError("future_time", "the requested time is in the future")
-    a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
-    items = {}
-    for key, unit in catalog.RATES.items():
+    def _read_rate(name: str):
         try:
-            segs, src = _load(partition, *catalog.SERIES[key], a, b)
+            segs, src = _load(partition, *catalog.SERIES[name], a, b)
             at = series.value_at(segs, t)
-            items[key] = {"available": at.known, "value": at.value, "unit": unit,
-                          "basis": at.reason,
-                          **_published(at),
-                          "series": src["series"]}
+            return {"available": at.known, "value": at.value, "unit": catalog.RATES[name],
+                    "basis": at.reason, **_published(at), "series": src["series"]}
         except PBeastError as e:
-            items[key] = e.as_dict()
+            return e.as_dict()
+
+    items = analytics.parallel_map(catalog.RATES.keys(), _read_rate)
     return {"partition": partition, "time": timeutil.describe(t),
             "available": any(i["available"] for i in items.values()), **items}
 
@@ -990,12 +731,7 @@ def get_rates_at(partition: str, time: str, timezone: str = "") -> dict:
 @tool
 def get_rate_statistics(rate: str, partition: str, start: str, end: str,
                         timezone: str = "") -> dict:
-    """Minimum, maximum and time-weighted mean of a rate between two times (at most 2 hours).
-
-    rate: l1_rate, eb_rate, hlt_output_rate, storage_rate, storage_bandwidth or dead_time.
-    Time without data is left out of the mean and reported as unknown_seconds. The mean
-    covers the whole period, including any part when no run was active.
-    """
+    """Min, max, and time-weighted mean of a rate from RATES in a window (max 2h)."""
     if rate not in catalog.RATES:
         raise PBeastError("unknown_rate", f"{rate!r} is not one of {list(catalog.RATES)}")
     a, b = _window(start, end, timezone)
@@ -1008,35 +744,28 @@ def get_rate_statistics(rate: str, partition: str, start: str, end: str,
 
 
 def _lhc_text(v):
-    """LHC page 1 messages are HTML fragments with <br> as line breaks."""
     return tdaq.sanitize_text(v) if isinstance(v, str) else v
 
 
 @tool
 def get_lhc_at(time: str, timezone: str = "") -> dict:
-    """LHC beam mode, stable-beams flag, beam energy, operator message, fill number, ATLAS
-    luminosity and pile-up (mu) at a time.
-
-    These are archived in partitions initial (LHC) and OLC (fill, luminosity), whatever
-    partition the question is about. Each value has its own availability; a value set up to
-    2 hours before the time counts as still in force. Beam mode and the stable-beams flag are
-    about the LHC, not about whether ATLAS was running: use get_state_at for that.
-    """
-    t = timeutil.parse(time, timezone)
-    if t > timeutil.now():
-        raise PBeastError("future_time", "the requested time is in the future")
+    """LHC beam mode, stable-beams flag, beam energy, operator message, fill, luminosity, and mu."""
+    t = analytics.parse_past_instant(time, timezone)
     a, b = t - LOOK_BACK, t + timedelta(seconds=1)
-    items = {}
-    for key, (part, cls, attr, obj, meaning) in catalog.CONDITIONS.items():
+
+    def _read_cond(key: str):
+        part, cls, attr, obj, meaning = catalog.CONDITIONS[key]
         try:
             segs, src = _load(part, cls, attr, obj, a, b, prev=RUN_PREV)
             at = series.value_at(segs, t, RUN_STALENESS)
-            items[key] = {"available": at.known,
-                          "value": _lhc_text(at.value) if key == "lhc_message" else at.value,
-                          "meaning": meaning, "basis": at.reason, **_published(at),
-                          "series": src["series"]}
+            return {"available": at.known,
+                    "value": _lhc_text(at.value) if key == "lhc_message" else at.value,
+                    "meaning": meaning, "basis": at.reason, **_published(at),
+                    "series": src["series"]}
         except PBeastError as e:
-            items[key] = e.as_dict()
+            return e.as_dict()
+
+    items = analytics.parallel_map(catalog.CONDITIONS.keys(), _read_cond)
     return {"time": timeutil.describe(t),
             "available": any(i["available"] for i in items.values()), **items}
 
@@ -1046,15 +775,8 @@ MAX_CONTROLLERS = 100
 
 @tool
 def get_controllers_at(partition: str, time: str, timezone: str = "") -> dict:
-    """Every run controller of a partition at a time: its state and whether it is in fault.
-
-    For partitions with at most 100 controllers (e.g. initial, initialL1CT, OLC); for a
-    large one such as ATLAS it refuses instead of making a massive query. `in_fault` lists
-    controllers with fault=true; a controller with an unknown state is listed in `unknown`.
-    """
-    t = timeutil.parse(time, timezone)
-    if t > timeutil.now():
-        raise PBeastError("future_time", "the requested time is in the future")
+    """All run controllers of a partition (<=100 controllers, e.g. initial/OLC; refuses ATLAS)."""
+    t = analytics.parse_past_instant(time, timezone)
     a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
     names = pbeast.objects(partition, "RCStateInfo", "state", timeutil.to_seconds(a),
                            timeutil.to_seconds(b))
@@ -1071,14 +793,13 @@ def get_controllers_at(partition: str, time: str, timezone: str = "") -> dict:
         sid = pbeast.series_id(partition, "RCStateInfo", attr, "RunCtrl[.].*")
         for one in pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b),
                                       regexp=True):
-            obj = one.get("tags", {}).get("object", "")
+            obj = one.get("tags", {}).get("object", "").removeprefix("RunCtrl.")
             at = series.value_at(series.segments(series.points([one])), t)
-            found.setdefault(obj.removeprefix("RunCtrl."), {})[attr] = (
-                at.value if at.known else None)
+            found.setdefault(obj, {})[attr] = at.value if at.known else None
     states: dict = {}
     for name, v in found.items():
         states.setdefault(v.get("state") or "unknown", []).append(name)
-    fault = sorted(n for n, v in found.items() if v.get("fault") in (1, True))   # archived as 0/1
+    fault = sorted(n for n, v in found.items() if v.get("fault") in (1, True))
     return {"partition": partition, "available": True, "time": timeutil.describe(t),
             "total": len(found), "count_per_state": {k: len(v) for k, v in states.items()},
             "in_fault": fault, "unknown": sorted(states.get("unknown", [])),
@@ -1091,14 +812,8 @@ STREAMS = "DF.TopMIG-IS:HLT.Counters."
 
 @tool
 def get_stream_rates_at(partition: str, time: str, timezone: str = "") -> dict:
-    """Storage event rate (Hz) of each data stream at a time, highest first.
-
-    'Global' is the total of all streams and is given separately. Only streams archived in the
-    two minutes before the time are listed.
-    """
-    t = timeutil.parse(time, timezone)
-    if t > timeutil.now():
-        raise PBeastError("future_time", "the requested time is in the future")
+    """Storage event rate (Hz) per data stream at a time (highest first; 'Global' separate)."""
+    t = analytics.parse_past_instant(time, timezone)
     a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
     sid = pbeast.series_id(partition, "SFOngCounters", "WritingEventRate",
                            STREAMS.replace(".", "[.]") + ".*")
@@ -1174,8 +889,7 @@ def _ros_metric(partition: str, t, a, b, metric: str, ros_filter: str, top_n: in
             "module_count": len(modules), "active_rol_count": active_rols,
             "total_bandwidth_mb_s": round(sum(modules.values()), 4),
             "max_rol_mb_s": round(max_rol, 4),
-            "top_modules": dict(ranked[:top_n]),
-            **warn,
+            "top_modules": dict(ranked[:top_n]), **warn,
         }
 
     if metric == "ros_request_rate":
@@ -1193,11 +907,9 @@ def _ros_metric(partition: str, t, a, b, metric: str, ros_filter: str, top_n: in
             "total_rate_hz": round(sum(nums), 3),
             "min_hz": round(min(nums), 3), "max_hz": round(max(nums), 3),
             "mean_hz": round(sum(nums) / len(nums), 3),
-            "top_ros": dict(ranked[:top_n]),
-            **warn,
+            "top_ros": dict(ranked[:top_n]), **warn,
         }
 
-    # metric == "most_recent_l1id": filter out 0xFFFFFFFF (4294967295) inactive-channel sentinel
     active_ids: list[int] = []
     inactive_rols = 0
     mod_min: dict[str, int] = {}
@@ -1221,26 +933,16 @@ def _ros_metric(partition: str, t, a, b, metric: str, ros_filter: str, top_n: in
         "module_count": len(matched), "active_module_count": len(mod_min),
         "active_rol_count": len(active_ids), "inactive_rol_count": inactive_rols,
         "min_l1id": lo, "max_l1id": hi, "spread": hi - lo,
-        "lowest_l1id_modules": dict(lagging[:top_n]),
-        **warn,
+        "lowest_l1id_modules": dict(lagging[:top_n]), **warn,
     }
 
 
 @tool
 def get_ros_at(partition: str, time: str, metric: str = "all", timezone: str = "",
                ros_filter: str = "", top_n: int = 10) -> dict:
-    """ROS (Read-Out System) snapshot at a time covering the three Grafana ROS panels:
-    rol_input_bandwidth (MB/s), ros_request_rate (Hz), and most_recent_l1id (uint32 L1ID).
-
-    Pass a single `metric` name when only one is asked (faster), or 'all' for all three.
-    Uses a 2-minute snapshot window. `ros_filter` filters ROS/module names by case-insensitive
-    substring (e.g. 'IBL', 'ROS-FWD-AFP-00'). `top_n` (1-50) bounds how many top/lagging
-    modules are listed. For most_recent_l1id, 4294967295 (0xFFFFFFFF) is the inactive-channel
-    sentinel and is excluded from min/max/spread.
-    """
-    t = timeutil.parse(time, timezone)
-    if t > timeutil.now():
-        raise PBeastError("future_time", "the requested time is in the future")
+    """ROS snapshot: rol_input_bandwidth (MB/s), ros_request_rate (Hz), most_recent_l1id (or 'all').
+    Filters by substring `ros_filter`; `top_n` in 1-50; excludes 4294967295 (0xFFFFFFFF) unset L1ID."""
+    t = analytics.parse_past_instant(time, timezone)
     if metric != "all" and metric not in catalog.ROS_PANELS:
         raise PBeastError("unknown_metric",
                           f"{metric!r} is not 'all' or one of {list(catalog.ROS_PANELS)}")
@@ -1248,23 +950,20 @@ def get_ros_at(partition: str, time: str, metric: str = "all", timezone: str = "
         raise PBeastError("bad_limit", f"top_n must be between 1 and {MAX_ROS_TOP}")
     a, b = t - timedelta(minutes=2), t + timedelta(seconds=1)
     chosen = list(catalog.ROS_PANELS) if metric == "all" else [metric]
-    results = {}
-    for m in chosen:
+
+    def _run_ros(m: str):
         try:
-            results[m] = _ros_metric(partition, t, a, b, m, ros_filter, top_n)
+            return _ros_metric(partition, t, a, b, m, ros_filter, top_n)
         except PBeastError as e:
-            results[m] = e.as_dict()
+            return e.as_dict()
+
+    results = analytics.parallel_map(chosen, _run_ros)
     return {
         "partition": partition, "time": timeutil.describe(t),
         "available": any(v.get("available") for v in results.values()),
         **({"ros_filter": ros_filter} if ros_filter else {}),
         **results,
     }
-
-
-if not MEANING:
-    for _name in MEANING_TOOLS:
-        mcp.local_provider.remove_tool(_name)
 
 
 if __name__ == "__main__":
