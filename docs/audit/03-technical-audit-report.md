@@ -9,7 +9,7 @@
 ## A. Architecture & System Design
 - **Verdict:** Sound read-only MCP foundation undermined by a 1,205-LOC `daq2/server.py` monolith, unused/broken `provenance.py`, global mutable singletons, and workspace dependency drift.
 - **Key Findings:** `ISS-021` (monolith + tool bloat + prompt contradictions), `ISS-022` (dead `provenance.py` schema mismatch), `ISS-025` (missing direct deps, `pytest` in runtime deps, 21-package lockfile drift, env forwarding gaps), `ISS-038` (`catalog.py` `RootController` contradiction for `initial` partition & mutable globals).
-- **Detail:** See [02-architecture-assessment.md](file:///home/suyash/codes/atlas-agent/docs/audit/02-architecture-assessment.md).
+- **Detail:** See [02-architecture-assessment.md](02-architecture-assessment.md).
 
 ## B. Code Quality & Engineering Standards
 - **Verdict:** Clean, readable Python style with strong domain awareness, but brittle edge-case handling where raw Python exceptions (`OverflowError`, `KeyError`, `TypeError`, `re.PatternError`, `ValueError`, `OSError`) escape domain error wrappers.
@@ -49,17 +49,17 @@
 ## F. AI/ML/LLM Engineering
 - **Verdict:** Pragmatic anti-hallucination design (read-only tools + deterministic domain math + post-answer checks), but severely undermined by grounding false negatives, contradictory guardrails, 7.2k-token tool schema bloat, and methodologically flawed benchmarks.
 - **Key Findings:** `ISS-003` (confounded `TDAQ_MEANING` ablation), `ISS-004` (contaminated `heldout`, 0 `timeline` in `heldout`, only 4 `problem=True` across 329 questions), `ISS-007` (indirect prompt injection via untrusted IS/LHC strings + verbatim `conclusion`), `ISS-009` (grounding false negatives & false positives), `ISS-012` (`timeline` vs `CAUSAL` contradiction), `ISS-021` (~7.2k fixed tokens/turn & prompt contradictions), `ISS-024` (`judge.py` FPs/FNs & missing `pass^k`/token tracking), `ISS-028` (`checks.py` state-machine bugs).
-- **Detail:** See [07-ai-ml-assessment.md](file:///home/suyash/codes/atlas-agent/docs/audit/07-ai-ml-assessment.md).
+- **Detail:** See [07-ai-ml-assessment.md](07-ai-ml-assessment.md).
 
 ## G. Security & Reliability
 - **Verdict:** Good TLS pinning (`cern-ca.pem`, valid until Mar 29, 2032) and read-only posture, but multiple High-severity injection, secret-parsing, and web hardening flaws.
 - **Key Findings:** `ISS-005` (`webis.py` URL path traversal), `ISS-006` (`pbeast.py`/`replay.py` regex injection & ReDoS), `ISS-007` (indirect prompt injection via IS/LHC/`conclusion`), `ISS-008` (broken `.env` parser loading commented keys), `ISS-023` (Web UI CSP `'unsafe-inline'`, missing security headers/CSRF/body cap), `ISS-026` (`sim_pbeast.py` single-threaded Slowloris), `ISS-027` (CERN username `<personal-cern-login>` in public docs), `ISS-030` (`partition.sh` unanchored `pkill` & unquoted IPC ref), `ISS-032` (`PBEAST_URL` basic-auth leak in `PBeastError.source`).
-- **Detail:** See [05-security-assessment.md](file:///home/suyash/codes/atlas-agent/docs/audit/05-security-assessment.md).
+- **Detail:** See [05-security-assessment.md](05-security-assessment.md).
 
 ## H. Testing & Quality Assurance
 - **Verdict:** Strong baseline test velocity (344 passing tests in ~10s total), but sharp blind spots around adversarial inputs, EOV/staleness/DST edge cases, concurrency, `sim_pbeast.py` (0% coverage), and fixture-env isolation.
 - **Key Findings:** `ISS-039`, `ISS-024`, `ISS-037`.
-- **Detail:** See [10-testing-strategy.md](file:///home/suyash/codes/atlas-agent/docs/audit/10-testing-strategy.md).
+- **Detail:** See [10-testing-strategy.md](10-testing-strategy.md).
 
 ## I. DevOps, Deployment & Infrastructure
 - **Status: DEFERRED PER USER SCOPE.**

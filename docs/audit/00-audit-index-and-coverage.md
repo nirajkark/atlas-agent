@@ -1,6 +1,6 @@
 # 00 — Audit Index, Executive Summary & Coverage Checklist
 
-> **Project:** `atlas-agent` (`/home/suyash/codes/atlas-agent`)  
+> **Project:** `atlas-agent`  
 > **Audited Commit:** `8d27b4f` on branch `suyash`  
 > **Audit Posture:** Read-only code & static audit + offline test execution (**344/344 passed**). Zero application files modified. Zero live CERN API calls executed. `daq1/.env` never inspected.  
 > **Explicit Scope Deferral:** Category **I (DevOps, Deployment, Docker, CI/CD)** is deferred per user instruction. `docs/audit/` is gitignored locally.
@@ -24,18 +24,18 @@ However, deep code-level inspection and in-memory proof verification uncovered *
 
 | # | Report | Focus |
 | :---: | :--- | :--- |
-| 00 | [00-audit-index-and-coverage.md](file:///home/suyash/codes/atlas-agent/docs/audit/00-audit-index-and-coverage.md) | Executive summary, navigation index, and Phase 7 audit coverage checklist |
-| 01 | [01-project-understanding.md](file:///home/suyash/codes/atlas-agent/docs/audit/01-project-understanding.md) | Complete system overview, architecture diagram, end-to-end flows, dependency matrix |
-| 02 | [02-architecture-assessment.md](file:///home/suyash/codes/atlas-agent/docs/audit/02-architecture-assessment.md) | Modularity, coupling/cohesion, concurrency limits, WP4 extensibility |
-| 03 | [03-technical-audit-report.md](file:///home/suyash/codes/atlas-agent/docs/audit/03-technical-audit-report.md) | Category-by-category technical findings (A–K; Category I deferred) |
-| 04 | [04-issue-register.md](file:///home/suyash/codes/atlas-agent/docs/audit/04-issue-register.md) | Complete 40-issue prioritized register with all 10 required fields |
-| 05 | [05-security-assessment.md](file:///home/suyash/codes/atlas-agent/docs/audit/05-security-assessment.md) | Threat model, verified vulnerabilities, TLS/CA verification, mitigations |
-| 06 | [06-performance-assessment.md](file:///home/suyash/codes/atlas-agent/docs/audit/06-performance-assessment.md) | Transport, concurrency, algorithmic & LLM token bottlenecks |
-| 07 | [07-ai-ml-assessment.md](file:///home/suyash/codes/atlas-agent/docs/audit/07-ai-ml-assessment.md) | Guardrails, prompts/tools, benchmark rigor, critical review of `plan/*.md` |
-| 08 | [08-upgrade-roadmap.md](file:///home/suyash/codes/atlas-agent/docs/audit/08-upgrade-roadmap.md) | Priority 0–4 dependency-aware roadmap & trade-off analysis |
-| 09 | [09-file-level-change-plan.md](file:///home/suyash/codes/atlas-agent/docs/audit/09-file-level-change-plan.md) | Exact file/symbol change plan grouped into 9 clean commit checkpoints |
-| 10 | [10-testing-strategy.md](file:///home/suyash/codes/atlas-agent/docs/audit/10-testing-strategy.md) | Pre/post-upgrade TDD test matrix & offline verification gates |
-| 11 | [11-production-readiness.md](file:///home/suyash/codes/atlas-agent/docs/audit/11-production-readiness.md) | Honest readiness scorecard & mandatory blockers vs. optional enhancements |
+| 00 | [00-audit-index-and-coverage.md](00-audit-index-and-coverage.md) | Executive summary, navigation index, and Phase 7 audit coverage checklist |
+| 01 | [01-project-understanding.md](01-project-understanding.md) | Complete system overview, architecture diagram, end-to-end flows, dependency matrix |
+| 02 | [02-architecture-assessment.md](02-architecture-assessment.md) | Modularity, coupling/cohesion, concurrency limits, WP4 extensibility |
+| 03 | [03-technical-audit-report.md](03-technical-audit-report.md) | Category-by-category technical findings (A–K; Category I deferred) |
+| 04 | [04-issue-register.md](04-issue-register.md) | Complete 40-issue prioritized register with all 10 required fields |
+| 05 | [05-security-assessment.md](05-security-assessment.md) | Threat model, verified vulnerabilities, TLS/CA verification, mitigations |
+| 06 | [06-performance-assessment.md](06-performance-assessment.md) | Transport, concurrency, algorithmic & LLM token bottlenecks |
+| 07 | [07-ai-ml-assessment.md](07-ai-ml-assessment.md) | Guardrails, prompts/tools, benchmark rigor, critical review of `plan/*.md` |
+| 08 | [08-upgrade-roadmap.md](08-upgrade-roadmap.md) | Priority 0–4 dependency-aware roadmap & trade-off analysis |
+| 09 | [09-file-level-change-plan.md](09-file-level-change-plan.md) | Exact file/symbol change plan grouped into 9 clean commit checkpoints |
+| 10 | [10-testing-strategy.md](10-testing-strategy.md) | Pre/post-upgrade TDD test matrix & offline verification gates |
+| 11 | [11-production-readiness.md](11-production-readiness.md) | Honest readiness scorecard & mandatory blockers vs. optional enhancements |
 
 ---
 

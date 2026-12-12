@@ -1,6 +1,6 @@
 # 01 — Project Understanding Document
 
-> **Repository:** `atlas-agent` (`/home/suyash/codes/atlas-agent`)  
+> **Repository:** `atlas-agent`  
 > **Audited Commit:** `8d27b4f` on branch `suyash`  
 > **Scope Note:** DevOps / containerization / CI-CD deployment engineering is explicitly deferred per user instruction.
 

@@ -503,7 +503,7 @@
 - **Evidence:** `daq2/conftest.py:9-25`, `daq2/test_replay.py:10-11,105-168`.
 - **Impact:** Developer environment leakage causes flaky test runs; regressions in simulator, judge, and core edge cases go undetected.
 - **Severity:** Low
-- **Recommended Solution:** Clear `PBEAST_REPLAY`/`PBEAST_URL` in `conftest.py`, split judge tests into `daq2/bench/test_judge.py`, add `test_sim_pbeast.py`, and add targeted regression tests per [10-testing-strategy.md](file:///home/suyash/codes/atlas-agent/docs/audit/10-testing-strategy.md).
+- **Recommended Solution:** Clear `PBEAST_REPLAY`/`PBEAST_URL` in `conftest.py`, split judge tests into `daq2/bench/test_judge.py`, add `test_sim_pbeast.py`, and add targeted regression tests per [10-testing-strategy.md](10-testing-strategy.md).
 - **Implementation Complexity:** Low
 - **Dependencies:** None
 - **Expected Outcome:** Hermetic, comprehensive offline test suite.
