@@ -212,8 +212,11 @@ the previous one is done, except where marked "in parallel".
   *On/off switch* done (2026-12-12): `TDAQ_MEANING=off` removes the 6 rule tools, their hints
   in other tools, and the 3 rule lines of the prompt, giving the Stage 2 agent (zone rule kept,
   as it is not part of the layer). Bench files of such runs end in `-meaning-off`.
-  Next: run dev and held-out with the layer off for the comparison (needs the AI Gateway), then
-  a fresh held-out set (new cases) for an unseen score.
+  Comparison (same questions, same fixtures, layer off vs on): dev 96/106 vs 106/106; held-out
+  38/46 vs 46/46 (45/46 on the first, unseen run). Every failure with the layer off is a layer
+  question (problem, taking data, stable beams); all other categories are equal. The few
+  "problem" passes with the layer off are guesses from the run state.
+  Next: a fresh held-out set (new cases) for an unseen score.
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:
