@@ -55,7 +55,7 @@ def plain(text: str) -> str:
 
 def judge_running(ans: str, t: dict) -> bool:
     first = re.split(r"(?<=[.!?])\s|\n", plain(ans).strip())[0]
-    says_not = bool(re.search(r"\bnot running\b|\bis not\b|\bisn't\b|\bno\b", first))
+    says_not = bool(re.search(r"^\s*no\b|\bnot running\b|\bis not running\b|\bisn't running\b", first))
     says_yes = "running" in first and not says_not
     if t["state"] is None:
         return says_not or "unknown" in first or "not available" in first
@@ -66,7 +66,10 @@ def judge_number(ans: str, t: dict) -> bool:
     n = t["run_number"]
     if n is None:
         return bool(re.search(r"not available|unknown|no run", plain(ans)))
-    return str(n) in re.sub(r"[,'  ]", "", ans)
+    # Strip ISO dates/times so digits in timestamps never falsely match small run numbers.
+    cleaned = re.sub(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}:\d{2}(?::\d{2})?\b", " ", ans)
+    cleaned = re.sub(r"(?<=\d)[,' \u202f](?=\d)", "", cleaned)
+    return bool(re.search(rf"(?<!\d){re.escape(str(n))}(?!\d)", cleaned))
 
 
 async def main():

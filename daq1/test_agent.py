@@ -70,6 +70,20 @@ def test_server_transport_passes_webis_url(monkeypatch):
     monkeypatch.delenv("WEBIS_URL", raising=False)
     assert agent.server_transport("http://127.0.0.1:8081").env["WEBIS_URL"] == "http://127.0.0.1:8081"
     monkeypatch.setenv("WEBIS_URL", "http://example:9999")
-    assert agent.server_transport().env["WEBIS_URL"] == "http://example:9999"
+    monkeypatch.setenv("WEBIS_TZ", "UTC")
+    monkeypatch.setenv("TDAQ_SERVER_LOG", "/tmp/daq1.jsonl")
+    env = agent.server_transport().env
+    assert env["WEBIS_URL"] == "http://example:9999"
+    assert env["WEBIS_TZ"] == "UTC"
+    assert env["TDAQ_SERVER_LOG"] == "/tmp/daq1.jsonl"
     monkeypatch.delenv("WEBIS_URL")
     assert agent.server_transport().env["WEBIS_URL"] == agent.DEFAULT_WEBIS
+
+
+def test_needs_no_data_word_boundaries_and_check_llm_judges():
+    import check_llm
+    assert agent._needs_no_data("Was ATLAS running yesterday?", "History is in P-BEAST.")
+    assert not agent._needs_no_data("Was ATLAS running yesterday?", "ATLAS was running; see P-BEAST.")
+    assert check_llm.judge_running("Yes, ATLAS is running with no faults.", {"state": "RUNNING"})
+    assert not check_llm.judge_number("Updated at 2025-10-20 08:05:00", {"run_number": 5})
+    assert check_llm.judge_number("Run number is 498011 (at 08:05:00).", {"run_number": 498011})

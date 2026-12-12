@@ -20,14 +20,14 @@ import agent
 
 QUESTIONS = [
     "Which partitions exist right now?",
-    "Is nkarki_daq1 running?",
+    "Is mytest_daq1 running?",
     "What run number and run type does it have?",
     "Which lumiblock is it on, and how long has the run been active?",
     "Is data being recorded, and are there any faults?",
     "What is the current status of the ATLAS partition?",      # <- the PDF question, mid-conversation
-    "How many events have been recorded in nkarki_daq1?",
+    "How many events have been recorded in mytest_daq1?",
     "Are there stable beams?",
-    "When did the current run in nkarki_daq1 start?",
+    "When did the current run in mytest_daq1 start?",
     "So, to summarise: which partitions are running and which are not?",
 ]
 

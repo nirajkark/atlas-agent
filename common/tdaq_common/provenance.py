@@ -24,8 +24,8 @@ class Provenance(BaseModel):
     detail: str | None = None
     time: Instant | None = None
     basis: str | None = None
-    source: str | None = None
-    series: str | None = None
+    source: str | list[str] | None = None
+    series: str | list[str] | dict | None = None
     unknowns: list[str] | None = None
 
 

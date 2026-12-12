@@ -11,11 +11,26 @@ Rule: never invent values. Any failure raises WebisError; nothing is defaulted.
 """
 
 import os
+import threading
 from urllib.parse import quote
 
 import httpx
 
 WEBIS_URL = os.environ.get("WEBIS_URL", "http://127.0.0.1:8080")
+_ORIG_HTTPX_GET = httpx.get
+_POOL_LOCK = threading.Lock()
+_POOLED_CLIENT: httpx.Client | None = None
+
+
+def _shared_client() -> httpx.Client:
+    global _POOLED_CLIENT
+    with _POOL_LOCK:
+        if _POOLED_CLIENT is None or _POOLED_CLIENT.is_closed:
+            _POOLED_CLIENT = httpx.Client(
+                limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+                follow_redirects=False,
+            )
+        return _POOLED_CLIENT
 
 
 class WebisError(Exception):
@@ -28,29 +43,47 @@ class WebisError(Exception):
         self.url = url
 
 
+def _seg(value: str, what: str) -> str:
+    """Validate and URL-encode a single Webis path segment (no traversal or slashes)."""
+    if not isinstance(value, str) or not value or value in (".", ".."):
+        raise WebisError("invalid_name", f"invalid {what}: {value!r}", WEBIS_URL)
+    if any(ch in value for ch in ("/", "\\", "\x00", "\r", "\n", "?", "#")):
+        raise WebisError("invalid_name", f"{what} must not contain path separators or control chars: {value!r}", WEBIS_URL)
+    return quote(value, safe=":.-_")
+
+
 def object_url(partition: str, server: str, obj: str) -> str:
-    # quote() keeps ':' and '.' readable but escapes spaces etc.
-    return _url(f"/info/current/{partition}/is/{server}/{server}.{obj}")
+    p, s = _seg(partition, "partition"), _seg(server, "server")
+    o = _seg(f"{server}.{obj}", "object") if obj and isinstance(obj, str) and not any(
+        ch in obj for ch in ("/", "\\", "\x00", "\r", "\n", "?", "#")
+    ) and obj not in (".", "..") else _seg("", "object")
+    return f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is/{s}/{o}"
 
 
 def parse_object(raw: list) -> dict:
     """Turn Webis's array format into a dict. Attributes are read by NAME."""
     if not isinstance(raw, list) or len(raw) < 3:
         raise ValueError(f"unexpected Webis object format: {str(raw)[:200]}")
-    name, is_type, updated, *attrs = raw
-    return {
-        "name": name,
-        "type": is_type,
-        "updated": updated,  # as reported by IS: Webis server local time (per Webis API)
-        "attributes": {a["name"]: a["value"] for a in attrs},
-        "descriptions": {a["name"]: a.get("descr", "") for a in attrs},
-    }
+    try:
+        name, is_type, updated, *attrs = raw
+        return {
+            "name": name,
+            "type": is_type,
+            "updated": updated,  # as reported by IS: Webis server local time (per Webis API)
+            "attributes": {a["name"]: a["value"] for a in attrs if isinstance(a, dict)},
+            "descriptions": {a["name"]: a.get("descr", "") for a in attrs if isinstance(a, dict)},
+        }
+    except (KeyError, TypeError, AttributeError) as e:
+        raise ValueError(f"malformed Webis attribute entry: {e}") from e
 
 
 def _get_json(url: str, timeout: float):
     """GET a Webis URL as JSON. Raises WebisError on any failure."""
     try:
-        r = httpx.get(url, params={"format": "json"}, timeout=timeout)
+        if httpx.get is _ORIG_HTTPX_GET:
+            r = _shared_client().get(url, params={"format": "json"}, timeout=timeout)
+        else:
+            r = httpx.get(url, params={"format": "json"}, timeout=timeout)
     except httpx.HTTPError as e:
         raise WebisError("unreachable", f"cannot reach Webis: {e}", url) from e
 
@@ -59,8 +92,10 @@ def _get_json(url: str, timeout: float):
         # (seen: 404 invalid_object / invalid_partition / invalid_server)
         try:
             body = r.json()
-            raise WebisError(body.get("error", f"http_{r.status_code}"),
-                             body.get("error_description", r.text[:200]), url)
+            if isinstance(body, dict):
+                raise WebisError(str(body.get("error", f"http_{r.status_code}")),
+                                 str(body.get("error_description", r.text[:200])), url)
+            raise WebisError(f"http_{r.status_code}", r.text[:200], url)
         except ValueError:  # body was not JSON
             raise WebisError(f"http_{r.status_code}", r.text[:200], url)
     try:
@@ -70,7 +105,7 @@ def _get_json(url: str, timeout: float):
 
 
 def _url(path: str) -> str:
-    return WEBIS_URL + quote(path, safe="/:.-_")
+    return WEBIS_URL.rstrip("/") + quote(path, safe="/:.-_")
 
 
 def get_object(partition: str, server: str, obj: str, timeout: float = 5.0) -> dict:
@@ -87,19 +122,21 @@ def get_object(partition: str, server: str, obj: str, timeout: float = 5.0) -> d
 
 def list_partitions(timeout: float = 5.0) -> list[str]:
     """Names of all partitions known to IPC, e.g. ["initial", "mytest"]."""
-    url = _url("/info/current")
+    url = f"{WEBIS_URL.rstrip('/')}/info/current"
     return _list_of(_get_json(url, timeout), str, url)
 
 
 def list_servers(partition: str, timeout: float = 5.0) -> list[dict]:
     """IS servers of a partition: [{name, owner, host, pid, time, ctime}, ...]."""
-    url = _url(f"/info/current/{partition}/is")
+    p = _seg(partition, "partition")
+    url = f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is"
     return _list_of(_get_json(url, timeout), dict, url)
 
 
 def list_objects(partition: str, server: str, timeout: float = 10.0) -> list[dict]:
     """Objects in one IS server: [{name, type, time}, ...]."""
-    url = _url(f"/info/current/{partition}/is/{server}")
+    p, s = _seg(partition, "partition"), _seg(server, "server")
+    url = f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is/{s}"
     return _list_of(_get_json(url, timeout), dict, url)
 
 

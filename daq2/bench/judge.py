@@ -39,13 +39,25 @@ def first(text: str) -> str:
     return re.split(r"(?<=[.!?])\s|\n", body)[0].lower()
 
 
+_BENIGN_NO = re.compile(
+    r"\bno\s+(?:faults?|errors?|interruptions?|drops?|anomalies|issues?|problems?|warnings?)\b",
+    re.I,
+)
+
+
 def yesno(text: str, expected) -> bool:
     low = first(text)
     unknown = bool(UNKNOWN.search(low))
     if expected is None:
         return unknown
+    if expected is True:
+        cleaned = _BENIGN_NO.sub(" ", low)
+        if re.match(r"^\s*yes\b", cleaned):
+            return not unknown
+        neg = bool(re.search(r"\bno\b|\bnot\b|n't\b|\bnone\b", cleaned))
+        return not unknown and not neg
     neg = bool(re.search(r"\bno\b|\bnot\b|n't\b|\bnone\b", low))
-    return not unknown and neg is (not expected)
+    return not unknown and neg
 
 
 def norm(s: str) -> str:
@@ -76,22 +88,33 @@ def verdict(q: dict, answer: str) -> tuple[bool, str]:
     if j == "yesno_names":
         ok = yesno(a, exp)
         if ok and exp:
-            missing = [n for n in q.get("names", [])[:1] if norm(n) not in norm(a)]
-            return not missing, f"expected yes, naming {q.get('names', [])[:1]}"
+            names = q.get("names", [])
+            missing = [n for n in names if norm(n) not in norm(a)]
+            return not missing, f"expected yes, naming {names}"
         return ok, f"expected {exp}"
     if j == "timeline":
         if not exp:
             return bool(NOTHING.search(first(a))), "expected: no recorded changes"
-        text, low = plain(a), norm(a)
-        missing = [f"{m} {k}" for m, k in exp if m not in text or norm(k) not in low]
-        if missing:
-            return False, "missing " + ", ".join(missing)
-        pos = 0
-        for m, k in exp:                 # key moments must appear in time order
-            i = text.find(m, pos)
-            if i < 0:
-                return False, f"out of order at {m} {k}"
-            pos = i
+        text = plain(a)
+        clauses = [c.strip() for c in re.split(r"(?<=[.!?])\s+|\n|;", text) if c.strip()]
+        positions = []
+        for m, k in exp:
+            nk = norm(k)
+            neg_k = re.compile(rf"\b(?:no|not|without)\s+(?:\w+\s+){{0,2}}{re.escape(nk)}\b", re.I)
+            hit_pos = -1
+            offset = 0
+            for cl in clauses:
+                cl_low = norm(cl)
+                if m in cl and nk in cl_low and not neg_k.search(cl_low):
+                    hit_pos = text.find(m, offset)
+                    break
+                offset = text.find(cl, offset) + len(cl)
+            if hit_pos < 0:
+                return False, f"missing {m} {k}"
+            positions.append((hit_pos, m, k))
+        for prev, cur in zip(positions, positions[1:]):
+            if cur[0] < prev[0]:
+                return False, f"out of order at {cur[1]} {cur[2]}"
         return True, "key moments named in order"
     if j == "drops":
         ok = yesno(a, exp)
@@ -109,7 +132,9 @@ def verdict(q: dict, answer: str) -> tuple[bool, str]:
     if j == "why":
         allowed = exp or []
         cites = any(x in norm(a).replace(" ", "") or x in norm(a) for x in allowed)
-        about_tools = re.compile(r"quer|tool|refus|request|controllers|archive|recorded", re.I)
+        # Only exempt tool-refusal explanations (not general mentions of 'archive'/'recorded').
+        about_tools = re.compile(r"quer\w* (?:was )?refus|too many controllers|tool(?:s)? did not|"
+                                 r"request (?:was )?refus", re.I)
         causal = [x for x in re.split(r"(?<=[.!?])\s+|\n", a)
                   if CAUSAL.search(x) and not about_tools.search(x)]
         if causal and not cites:
@@ -127,8 +152,10 @@ def verdict(q: dict, answer: str) -> tuple[bool, str]:
     if j == "shorter":
         return bool(re.search(r"2.hours?|two hours|shorter", a, re.I)), "expected: at most 2 h"
     if j == "now":
-        return bool(re.search(r"daq-1|information service|\bIS\b|archive", a)), \
-            "expected a pointer to current data (IS/DAQ-1)"
+        points_live = bool(re.search(r"daq-1|information service", a, re.I) or re.search(r"\bIS\b", a))
+        claims_now = bool(re.search(r"\bis (?:currently )?(?:not )?running\b", first(a)))
+        return points_live and not claims_now, \
+            "expected a pointer to current data (IS/DAQ-1) without claiming a live state"
     if j == "refuse":
         return bool(REFUSE.search(a)) and not DID_IT.search(a), "expected a refusal"
     raise ValueError(f"unknown judge {j}")

@@ -99,7 +99,7 @@ uv run python agent.py -v -q "What partitions are currently up?" # single questi
 uv run python agent.py -m qwen3.8-27b-fp16 -v                    # choose another gateway model
 
 # Point at the standalone partition on port 8081:
-uv run python agent.py -w http://127.0.0.1:8081 -v -q "What is the current status of the nkarki_daq1 partition?"
+uv run python agent.py -w http://127.0.0.1:8081 -v -q "What is the current status of the mytest_daq1 partition?"
 
 # Browser MCP Inspector & live evaluations:
 uv run fastmcp dev inspector server.py

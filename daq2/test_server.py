@@ -873,3 +873,46 @@ def test_timeline_reports_a_missing_source_instead_of_failing(monkeypatch):
     assert {u["source"] for u in r["unavailable"]} == {"fault flag", "error reasons",
                                                      "LHC beam mode", "stop reason", "run number",
                                                      "L1 rate"}
+
+
+def test_state_durations_never_negative_across_stale_gap(monkeypatch):
+    """ISS-010: silent-gap subtraction must respect MAX_STALENESS cap and never go negative."""
+    monkeypatch.setattr(pbeast, "read_series", lambda *a, **k: body((0, "RUNNING"), (100, "RUNNING"),
+                                                                    (2000, "CONNECTED"), (3600, "CONNECTED")))
+    monkeypatch.setattr(pbeast, "read_updates", lambda *a, **k: [])
+    r = call("get_state_durations", **WIN)
+    assert r["seconds_per_state"]["RUNNING"] >= 0.0
+    assert sum(r["seconds_per_state"].values()) == pytest.approx(3600.0)
+
+
+def test_add_lag_does_not_clobber_operational_errors(monkeypatch):
+    """ISS-011: auth/timeout/unreachable/server_error must never become not_archived_yet."""
+    import timeutil
+    now = timeutil.parse("2026-12-12T12:00", "UTC")
+    monkeypatch.setattr(timeutil, "now", lambda: now)
+    fresh_called = []
+    monkeypatch.setattr(srv, "_freshness", lambda *a, **k: fresh_called.append(1))
+    for err_code in ("auth_required", "timeout", "unreachable", "server_error", "unknown_metric"):
+        monkeypatch.setattr(pbeast, "read_series",
+                            lambda *a, c=err_code, **k: (_ for _ in ()).throw(srv.PBeastError(c, "boom")))
+        r = call("get_state_at", partition="ATLAS", time="2026-12-11T10:00", timezone="CERN")
+        assert r["reason"] == err_code
+    assert fresh_called == []
+
+
+def test_newest_survives_empty_60d_boundary_and_mid_outage(monkeypatch):
+    """ISS-017: empty now-60d or an older outage must not abort or skew freshness search."""
+    import timeutil
+    now = timeutil.parse("2026-12-12T12:00", "UTC")
+    newest = timeutil.parse("2026-12-11T10:30:00", "UTC")
+    gap_end = timeutil.parse("2026-12-01T00:00:00", "UTC")
+    def updates(sid, a, b):
+        # Data exists only between Dec 1 and Dec 11 10:30 (nothing at now-60d!)
+        lo = max(a, int(gap_end.timestamp()))
+        hi = min(b, int(newest.timestamp()) + 1)
+        return [lo * 1000, (hi - 1) * 1000] if hi > lo else []
+    monkeypatch.setattr(pbeast, "read_updates", updates)
+    monkeypatch.setattr(timeutil, "now", lambda: now)
+    srv._fresh.clear()
+    r = call("get_data_freshness", refresh=True)
+    assert r["available"] is True and r["newest"]["utc"] == "2026-12-11 10:30:00 UTC"

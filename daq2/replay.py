@@ -15,11 +15,28 @@ check_replay.py compares replies with the real server.
 import json
 import pathlib
 import re
+import threading
 from functools import lru_cache
 
 from errors import PBeastError
 
 MS = 1000
+_STORE_LOCK = threading.Lock()
+
+
+_MAX_REGEX_LEN = 256
+_NESTED_QUANTIFIER = re.compile(r"\([^)]*[+*?][^)]*\)[+*?{]")
+
+
+def _compile_series_regex(pattern: str) -> re.Pattern:
+    if not isinstance(pattern, str) or len(pattern) > _MAX_REGEX_LEN:
+        raise PBeastError("bad_request", f"invalid or overly long series regex: {pattern!r}")
+    if _NESTED_QUANTIFIER.search(pattern):
+        raise PBeastError("bad_request", f"unsafe nested quantifier in series regex: {pattern!r}")
+    try:
+        return re.compile(pattern)
+    except re.error as e:
+        raise PBeastError("bad_request", f"invalid series regex {pattern!r}: {e}") from e
 
 
 def _key(partition: str, cls: str, attribute: str) -> str:
@@ -37,14 +54,16 @@ class Store:
     # -- recording -----------------------------------------------------------------------
     def add_series(self, sid: str, reply: list, lo_ms: int, hi_ms: int):
         """One raw readSeries reply for exactly one id, covering [lo_ms, hi_ms]."""
-        s = self.series.setdefault(sid, {"points": [], "updates": [], "covered": [],
-                                         "is_string": None})
+        s = self.series.setdefault(sid, {"points": [], "intervals": [], "updates": [],
+                                         "covered": [], "is_string": None})
+        if "intervals" not in s:
+            s["intervals"] = _intervals(s["points"])
         for one in reply:
-            s["is_string"] = one.get("isString")
-            s["points"] = _merge(s["points"] + [list(p) for p in one["datapoints"]])
-            if "intervals" in s:              # added to a loaded store: keep both in step
-                s["intervals"] = _join(s["intervals"] + _intervals(
-                    _merge([list(p) for p in one["datapoints"]])))
+            if one.get("isString") is not None:
+                s["is_string"] = one.get("isString")
+            chunk_pts = _merge([list(p) for p in one["datapoints"]])
+            s["points"] = _merge(s["points"] + chunk_pts)
+            s["intervals"] = _join(s["intervals"] + _intervals(chunk_pts))
         s["covered"] = _union(s["covered"] + [[lo_ms, hi_ms]])
 
     def add_updates(self, sid: str, ms: list[int], lo_ms: int, hi_ms: int):
@@ -70,40 +89,77 @@ class Store:
     @classmethod
     def load(cls, paths) -> "Store":
         st = cls()
+        raw_intervals: dict[str, list] = {}
+        raw_updates: dict[str, set] = {}
+        raw_covered: dict[str, list] = {}
+        raw_ucovered: dict[str, list] = {}
+        raw_is_string: dict[str, object] = {}
+        raw_obj_names: dict[str, set] = {}
+        raw_obj_covered: dict[str, list] = {}
+
         for p in paths:
-            d = json.loads(pathlib.Path(p).read_text())
+            try:
+                d = json.loads(pathlib.Path(p).read_text())
+            except (OSError, ValueError) as e:
+                raise PBeastError("bad_response", f"cannot load replay fixture {p}: {e}") from e
+            if not isinstance(d, dict) or not isinstance(d.get("series"), dict):
+                raise PBeastError("bad_response", f"malformed replay fixture {p}")
             for sid, s in d["series"].items():
-                t = st.series.setdefault(sid, {"points": [], "updates": [], "covered": [],
-                                               "is_string": s.get("is_string"),
-                                               "updates_covered": []})
-                t["points"] = _merge(t["points"] + s["points"])
-                # Held values are found per file, then combined: pairing equal points across
-                # files would join the end of one recording to the start of another and shift
-                # every later pair (found 2026-12-12 when fixtures of other dates were added).
-                t["intervals"] = _join(t.get("intervals", []) + _intervals(s["points"]))
-                t["updates"] = sorted(set(t["updates"]) | set(s["updates"]))
-                t["covered"] = _union(t["covered"] + s["covered"])
-                t["updates_covered"] = _union(t["updates_covered"] + s.get("updates_covered", []))
-            st.names.update(d["names"])
-            for k, o in d["objects"].items():
-                t = st.objects.setdefault(k, {"covered": [], "list": []})
-                t["list"] = sorted(set(t["list"]) | set(o["list"]))
-                t["covered"] = _union(t["covered"] + o["covered"])
+                if sid not in raw_intervals:
+                    raw_intervals[sid] = []
+                    raw_updates[sid] = set()
+                    raw_covered[sid] = []
+                    raw_ucovered[sid] = []
+                    raw_is_string[sid] = s.get("is_string")
+                elif raw_is_string[sid] is None and s.get("is_string") is not None:
+                    raw_is_string[sid] = s.get("is_string")
+                file_iv = s["intervals"] if "intervals" in s else _intervals(s.get("points", []))
+                raw_intervals[sid].extend(file_iv)
+                raw_updates[sid].update(s.get("updates", []))
+                raw_covered[sid].extend(s.get("covered", []))
+                raw_ucovered[sid].extend(s.get("updates_covered", []))
+            for k, v in d.get("names", {}).items():
+                if k in st.names and isinstance(st.names[k], list) and isinstance(v, list):
+                    st.names[k] = sorted(set(st.names[k]) | set(v))
+                else:
+                    st.names[k] = v
+            for k, o in d.get("objects", {}).items():
+                raw_obj_names.setdefault(k, set()).update(o.get("list", []))
+                raw_obj_covered.setdefault(k, []).extend(o.get("covered", []))
+
+        # Single-pass merge/sort per series (avoids O(F^2 N log N) and drops redundant points RAM).
+        for sid in raw_intervals:
+            st.series[sid] = {
+                "points": [],
+                "intervals": _join(raw_intervals[sid]),
+                "updates": sorted(raw_updates[sid]),
+                "covered": _union(raw_covered[sid]),
+                "updates_covered": _union(raw_ucovered[sid]),
+                "is_string": raw_is_string[sid],
+            }
+        for k in raw_obj_names:
+            st.objects[k] = {"list": sorted(raw_obj_names[k]),
+                             "covered": _union(raw_obj_covered[k])}
         return st
 
     # -- serving -------------------------------------------------------------------------
     def read_series(self, params: dict) -> list:
-        sid, lo, hi = params["id"], int(params["from"]) * MS, int(params["to"]) * MS
-        prev = int(params.get("prevInterval", 0)) * MS
+        try:
+            sid = params["id"]
+            lo = int(params["from"]) * MS
+            hi = int(params["to"]) * MS
+            prev = int(params.get("prevInterval", 0)) * MS
+        except (KeyError, TypeError, ValueError) as e:
+            raise PBeastError("bad_request", f"invalid readSeries params: {e}") from e
         if str(params.get("isRegexp", "true")).lower() == "true":
-            rx = re.compile(sid)
+            rx = _compile_series_regex(sid)
             ids = [i for i in self.series if rx.fullmatch(i)]
             if not ids:
                 raise PBeastError("not_recorded", f"no recorded series matches {sid!r}")
         else:
             ids = [sid]
         if str(params.get("showAllUpdates", "false")).lower() == "true":
-            return [self._updates(i, lo, hi) for i in ids if self._updates(i, lo, hi)]
+            return [u for i in ids if (u := self._updates(i, lo, hi)) is not None]
         out = []
         for i in ids:
             s = self.series.get(i)
@@ -160,7 +216,7 @@ def _union(spans):
 
 
 def _inside(covered, lo, hi) -> bool:
-    return any(a <= lo and hi <= b for a, b in covered)
+    return lo <= hi and any(a <= lo and hi <= b for a, b in covered)
 
 
 def _intervals(points):
@@ -214,11 +270,20 @@ def _reply(sid, pts, is_string):
 
 
 @lru_cache(maxsize=4)
-def store(directory: str) -> Store:
-    files = sorted(pathlib.Path(directory).glob("*.json"))
+def _load_store_cached(resolved_dir: str) -> Store:
+    files = sorted(pathlib.Path(resolved_dir).glob("*.json"))
     if not files:
-        raise PBeastError("not_recorded", f"no fixtures in {directory}")
+        raise PBeastError("not_recorded", f"no fixtures in {resolved_dir}")
     return Store.load(files)
+
+
+def store(directory: str) -> Store:
+    key = str(pathlib.Path(directory).resolve())
+    with _STORE_LOCK:
+        return _load_store_cached(key)
+
+
+store.cache_clear = _load_store_cached.cache_clear  # preserve test hook
 
 
 def get_json(directory: str, method: str, params: dict):

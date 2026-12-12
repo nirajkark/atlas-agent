@@ -15,10 +15,20 @@ import asyncio
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import time
 from collections import defaultdict
 from datetime import datetime
+
+
+def _git_sha() -> str:
+    try:
+        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                           cwd=pathlib.Path(__file__).resolve().parent, timeout=5)
+        return r.stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
 
 HERE = pathlib.Path(__file__).resolve().parent
 os.environ["PBEAST_REPLAY"] = str(HERE / "fixtures")      # before the server starts
@@ -55,36 +65,41 @@ async def main():
     mode = "" if agent.meaning_on() else "-meaning-off"
     out = HERE / "results"
     (out / "raw").mkdir(parents=True, exist_ok=True)
-    raw = (out / "raw" / f"{stamp}-{a.model}-{a.split}{mode}.jsonl").open("w")
+    raw_path = out / "raw" / f"{stamp}-{a.model}-{a.split}{mode}.jsonl"
     rows = []
-    async with Client(agent.server_transport()) as client:
-        calls = []
-        graph = agent.build(a.model, await agent.mcp_tools(
-            client, False, lambda n, args, d: calls.append({"tool": n, "args": args, "result": d})))
-        down = 0
-        for rep in range(a.repeats):
-            for q in qs:
-                if down >= GATEWAY_FAILURES:
-                    break
-                calls.clear()
-                t0 = time.time()
-                try:
-                    ans = await asyncio.wait_for(agent.answer(graph, q["question"]), TIMEOUT)
-                except Exception as e:      # noqa: BLE001 - recorded as a failed answer
-                    ans = f"[No answer: {type(e).__name__}: {str(e)[:200]}]"
-                down = down + 1 if ans.startswith("[No answer: cannot reach") else 0
-                ok, why = verdict(q, ans)
-                missing = sum("not_recorded" in json.dumps(c["result"]) for c in calls)
-                row = {"id": q["id"], "repeat": rep, "case": q["case"], "category": q["category"],
-                       "question": q["question"], "expected": q["expected"], "passed": ok,
-                       "judge": why, "answer": ans, "seconds": round(time.time() - t0, 1),
-                       "tools": [c["tool"] for c in calls], "not_recorded": missing}
-                rows.append(row)
-                raw.write(json.dumps({**row, "calls": calls}, ensure_ascii=False, default=str) + "\n")
-                raw.flush()
-                print(f"{'PASS' if ok else 'FAIL'} {q['id']} {q['category']:12s} {row['seconds']:5.1f}s "
-                      f"{q['question'][:70]}", flush=True)
-    raw.close()
+    sha = _git_sha()
+    with raw_path.open("w") as raw:
+        async with Client(agent.server_transport()) as client:
+            calls = []
+            graph = agent.build(a.model, await agent.mcp_tools(
+                client, False, lambda n, args, d: calls.append({"tool": n, "args": args, "result": d})))
+            down = 0
+            for rep in range(a.repeats):
+                for q in qs:
+                    if down >= GATEWAY_FAILURES:
+                        break
+                    calls.clear()
+                    t0 = time.time()
+                    try:
+                        ans = await asyncio.wait_for(agent.answer(graph, q["question"]), TIMEOUT)
+                    except Exception as e:      # noqa: BLE001 - recorded as a failed answer
+                        ans = f"[No answer: {type(e).__name__}: {str(e)[:200]}]"
+                    is_gw_fail = (ans.startswith("[No answer: cannot reach")
+                                  or ans.startswith("[No answer: the LLM gateway timed out")
+                                  or ans.startswith("[No answer: TimeoutError"))
+                    down = down + 1 if is_gw_fail else 0
+                    ok, why = verdict(q, ans)
+                    missing = sum("not_recorded" in json.dumps(c["result"]) for c in calls)
+                    row = {"id": q["id"], "repeat": rep, "case": q["case"], "category": q["category"],
+                           "question": q["question"], "expected": q["expected"], "passed": ok,
+                           "judge": why, "answer": ans, "seconds": round(time.time() - t0, 1),
+                           "tools": [c["tool"] for c in calls], "not_recorded": missing,
+                           "git_sha": sha}
+                    rows.append(row)
+                    raw.write(json.dumps({**row, "calls": calls}, ensure_ascii=False, default=str) + "\n")
+                    raw.flush()
+                    print(f"{'PASS' if ok else 'FAIL'} {q['id']} {q['category']:12s} {row['seconds']:5.1f}s "
+                          f"{q['question'][:70]}", flush=True)
     if down >= GATEWAY_FAILURES:
         print(f"ABORTED: the LLM gateway failed {down} times in a row; no summary written. "
               "Check the VPN and run again.")
@@ -114,10 +129,24 @@ def write_summary(path, rows, a):
     for r in rows:
         by[r["category"]].append(r["passed"])
     total = sum(r["passed"] for r in rows)
+    sha = rows[0].get("git_sha", _git_sha()) if rows else _git_sha()
+    lat = sorted(r["seconds"] for r in rows)
+    p50 = lat[len(lat) // 2] if lat else 0.0
+    p95 = lat[min(len(lat) - 1, int(len(lat) * 0.95))] if lat else 0.0
+    by_id = defaultdict(list)
+    for r in rows:
+        by_id[r["id"]].append(r["passed"])
+    k = a.repeats
+    pass_lines = []
+    if k > 1 and by_id:
+        pass_at_k = sum(any(v) for v in by_id.values())
+        pass_pow_k = sum(all(v) for v in by_id.values())
+        pass_lines = [f"pass@{k}: **{pass_at_k}/{len(by_id)}** | pass^{k}: **{pass_pow_k}/{len(by_id)}**"]
     lines = [f"# Test set run: {a.model}, split {a.split}, {a.repeats} repeat(s)", "",
-             f"{datetime.now():%Y-%m-%d %H:%M}; P-BEAST replayed from bench/fixtures; LLM live; "
-             f"meaning layer {'on' if getattr(a, 'meaning', agent.meaning_on()) else 'OFF'}.", "",
-             f"**{total}/{len(rows)} passed**", "", "| category | passed |", "|---|---|"]
+             f"{datetime.now():%Y-%m-%d %H:%M}; git `{sha}`; P-BEAST replayed from bench/fixtures; LLM live; "
+             f"meaning layer {'on' if getattr(a, 'meaning', agent.meaning_on()) else 'OFF'}; "
+             f"latency p50={p50}s p95={p95}s.", "",
+             f"**{total}/{len(rows)} passed**", *pass_lines, "", "| category | passed |", "|---|---|"]
     lines += [f"| {c} | {sum(v)}/{len(v)} |" for c, v in sorted(by.items())]
     miss = sum(r["not_recorded"] for r in rows)
     flagged = [r for r in rows if "[Check: not found in the tool results" in r["answer"]]

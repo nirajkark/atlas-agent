@@ -10,6 +10,7 @@ reported as available=false with the reason from Webis, never filled in.
 """
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -99,8 +100,10 @@ def is_instant(value) -> dict | None:
 
 
 def hhmmss(seconds: int) -> str:
-    """Same formatting as ATLAS.js setDurationValue()."""
-    return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+    """Same formatting as ATLAS.js setDurationValue(), safe for negative durations."""
+    sign = "-" if seconds < 0 else ""
+    s = abs(seconds)
+    return f"{sign}{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
 def read_value(partition: str, server: str, obj: str, attr: str) -> dict:
@@ -287,15 +290,65 @@ def get_partition_overview(partition: str) -> dict:
                 "running": state.get("running"), "running_basis": state.get("running_basis"),
                 "reason": state["reason"], "detail": state["detail"],
                 "existing_partitions": state.get("existing_partitions")}
+    run_info = get_run_info(partition)
+    timing = _run_timing(partition, run_info=run_info)
     return {"partition": partition,
-            "available": state.get("available", False),
+            "available": any(x.get("available", False) for x in (state, run_info, timing)),
             "running": state.get("running"),     # None = unknown
             "state": state,
-            "run_info": get_run_info(partition),
-            "timing": get_run_timing(partition)}
+            "run_info": run_info,
+            "timing": timing}
 
 
 # ---------------------------------------------------------------- run status page: panels
+
+def _run_timing(partition: str, run_info: dict | None = None) -> dict:
+    try:
+        o = webis.get_object(partition, "RunParams", "LumiBlock")
+        if "LumiBlockNumber" not in o["attributes"]:
+            lb = missing_attribute(partition, o, "LumiBlockNumber")
+            lb.pop("partition")
+        else:
+            ns = o["attributes"].get("Time")  # absolute time, ns since Unix epoch
+            started_dt = None
+            if isinstance(ns, (int, float)) and not isinstance(ns, bool) and ns > 0:
+                try:
+                    started_dt = datetime.fromtimestamp(ns / 1e9, timezone.utc)
+                except (OSError, OverflowError, ValueError):
+                    started_dt = None
+            lb = {"available": True,
+                  "run_number": o["attributes"].get("RunNumber"),
+                  "lumiblock": o["attributes"]["LumiBlockNumber"],
+                  "started_utc": (started_dt.isoformat(timespec="seconds") if started_dt else None),
+                  "started": (tdaq.describe(started_dt) if started_dt else None),
+                  "is_updated": o["updated"], "source": o["source"]}
+    except webis.WebisError as e:
+        lb = {"available": False, "reason": e.code, "detail": e.description, "source": e.url}
+
+    act = read_value(partition, "RunParams", "RunInfo", "activeTime")
+    if act["available"]:
+        try:
+            sec_int = int(act["value"])
+        except (TypeError, ValueError):
+            act = {"available": False, "reason": "bad_response",
+                   "detail": f"non-numeric activeTime: {act['value']!r}", "source": act["source"]}
+        else:
+            act = {"available": True, "seconds": act["value"], "hhmmss": hhmmss(sec_int),
+                   "is_updated": act["is_updated"], "source": act["source"]}
+
+    if run_info is not None and run_info.get("available"):
+        sor = {"available": True, "time": run_info.get("start_of_run"),
+               "instant": run_info.get("start_of_run_time"),
+               "is_updated": run_info.get("is_updated"), "source": run_info.get("source")}
+    else:
+        sor = read_value(partition, "RunParams", "RunParams", "timeSOR")
+        if sor["available"]:
+            sor = {"available": True, "time": is_time(sor["value"]),
+                   "instant": is_instant(sor["value"]),
+                   "is_updated": sor["is_updated"], "source": sor["source"]}
+
+    return combine(partition, {"lumiblock": lb, "active_time": act, "start_of_run": sor})
+
 
 @tool
 def get_run_timing(partition: str) -> dict:
@@ -311,36 +364,7 @@ def get_run_timing(partition: str) -> dict:
     Each part has its own `available` flag; these objects exist only once a run
     has been started in the partition.
     """
-    try:
-        o = webis.get_object(partition, "RunParams", "LumiBlock")
-        if "LumiBlockNumber" not in o["attributes"]:
-            lb = missing_attribute(partition, o, "LumiBlockNumber")
-            lb.pop("partition")
-        else:
-            ns = o["attributes"].get("Time")  # absolute time, ns since Unix epoch
-            lb = {"available": True,
-                  "run_number": o["attributes"].get("RunNumber"),
-                  "lumiblock": o["attributes"]["LumiBlockNumber"],
-                  "started_utc": (datetime.fromtimestamp(ns / 1e9, timezone.utc)
-                                  .isoformat(timespec="seconds") if ns else None),
-                  "started": (tdaq.describe(datetime.fromtimestamp(ns / 1e9, timezone.utc))
-                              if ns else None),
-                  "is_updated": o["updated"], "source": o["source"]}
-    except webis.WebisError as e:
-        lb = {"available": False, "reason": e.code, "detail": e.description, "source": e.url}
-
-    act = read_value(partition, "RunParams", "RunInfo", "activeTime")
-    if act["available"]:
-        act = {"available": True, "seconds": act["value"], "hhmmss": hhmmss(int(act["value"])),
-               "is_updated": act["is_updated"], "source": act["source"]}
-
-    sor = read_value(partition, "RunParams", "RunParams", "timeSOR")
-    if sor["available"]:
-        sor = {"available": True, "time": is_time(sor["value"]),
-               "instant": is_instant(sor["value"]),
-               "is_updated": sor["is_updated"], "source": sor["source"]}
-
-    return combine(partition, {"lumiblock": lb, "active_time": act, "start_of_run": sor})
+    return _run_timing(partition)
 
 
 @tool
@@ -426,18 +450,87 @@ def get_beam_status(partition: str = "initial") -> dict:
 
 # ---------------------------------------------------------------- discovery
 
+MAX_PARTITIONS_CHECKED = 50
+
+
+def _partition_state_summary(partition: str) -> dict:
+    """Lightweight single-GET state summary for one partition (for list_partitions(include_states=True))."""
+    ctl = tdaq.root_controller(partition)
+    try:
+        obj = webis.get_object(partition, "RunCtrl", ctl)
+    except webis.WebisError as e:
+        return {"partition": partition, "available": False, "running": None,
+                "state": None, "reason": e.code, "detail": e.description}
+    a = obj["attributes"]
+    state = a.get("state")
+    if not state:
+        return {"partition": partition, "available": False, "running": None,
+                "state": None, "reason": "missing_attribute", "detail": f"{obj['name']} has no 'state'"}
+    return {
+        "partition": partition,
+        "available": True,
+        "state": state,
+        "running": state == "RUNNING",
+        "fault": a.get("fault"),
+        "service_partition": partition in tdaq.SERVICE_PARTITIONS,
+    }
+
+
 @tool
-def list_partitions(name_contains: str = "") -> dict:
-    """Names of all TDAQ partitions currently known to IS/IPC, optionally
-    filtered by a case-insensitive substring (empty = all)."""
+def list_partitions(name_contains: str = "", include_states: bool = False) -> dict:
+    """Names of all TDAQ partitions currently known to IS/IPC, optionally filtered by a
+    case-insensitive substring (empty = all).
+
+    Set include_states=true when asked which partition(s) are currently running: checks every
+    matching partition's Run Control state in parallel in one tool call (up to 50 partitions).
+    """
     try:
         names = webis.list_partitions()
-        return {"available": True,
-                "partitions": [n for n in names if name_contains.lower() in n.lower()],
-                "note": "A partition that is not in this list is not up in IS, so it is not "
-                        "running (the Run Status page shows 'not running (RC state=NONE)')."}
     except webis.WebisError as e:
         return {"available": False, "reason": e.code, "detail": e.description, "source": e.url}
+    matched = [n for n in names if name_contains.lower() in n.lower()]
+    base_note = ("A partition that is not in this list is not up in IS, so it is not "
+                 "running (the Run Status page shows 'not running (RC state=NONE)').")
+    if not include_states:
+        return {"available": True, "partitions": matched, "note": base_note}
+
+    checked = matched[:MAX_PARTITIONS_CHECKED]
+    if len(checked) <= 1:
+        summaries = [_partition_state_summary(p) for p in checked]
+    else:
+        with ThreadPoolExecutor(max_workers=min(6, len(checked))) as pool:
+            summaries = list(pool.map(_partition_state_summary, checked))
+
+    running = [s for s in summaries if s["running"] is True and not s.get("service_partition")]
+    service_running = [s for s in summaries if s["running"] is True and s.get("service_partition")]
+    not_running = [s for s in summaries if s["running"] is False]
+    unknown = [s for s in summaries if s["running"] is None]
+
+    parts = []
+    if running:
+        parts.append("Currently running partitions: " + ", ".join(s["partition"] for s in running))
+    else:
+        parts.append("No non-service partition is currently RUNNING")
+    if service_running:
+        parts.append("running service partition(s): "
+                     + ", ".join(s["partition"] for s in service_running))
+    if not_running:
+        parts.append(f"{len(not_running)} not running")
+    if unknown:
+        parts.append(f"{len(unknown)} with unknown state (no RunCtrl state published)")
+    conclusion = "; ".join(parts) + f" (checked {len(checked)} of {len(matched)} partitions)."
+    return {
+        "conclusion": conclusion,
+        "available": True,
+        "partitions": matched,
+        "checked": len(checked),
+        "truncated": len(matched) > MAX_PARTITIONS_CHECKED,
+        "running": running,
+        "service_running": service_running,
+        "not_running": not_running,
+        "unknown": unknown,
+        "note": base_note,
+    }
 
 
 @tool
@@ -478,10 +571,12 @@ MAX_STR, MAX_LIST = 300, 20
 
 
 def _trim(v):
-    if isinstance(v, str) and len(v) > MAX_STR:
-        return v[:MAX_STR] + f"... [truncated, {len(v)} chars]"
-    if isinstance(v, list) and len(v) > MAX_LIST:
-        return v[:MAX_LIST] + [f"... [truncated, {len(v)} items]"]
+    if isinstance(v, str):
+        v = tdaq.sanitize_text(v, max_len=MAX_STR, sep=" ")
+        return v
+    if isinstance(v, list):
+        items = [_trim(x) for x in v[:MAX_LIST]]
+        return items + [f"... [truncated, {len(v)} items]"] if len(v) > MAX_LIST else items
     return v
 
 
