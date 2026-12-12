@@ -125,3 +125,15 @@ def rate_events(found: list[dict], end: datetime, dip_below: float | None) -> li
         if t1 < end:
             out.append(Event(t1, "rate", f"{RATE_TEXT[f['kind']]} ends", info))
     return out
+
+
+def beam_events(segs: list, start: datetime, end: datetime) -> list[Event]:
+    """LHC beam mode changes in [start, end] (archived in partition initial)."""
+    out = []
+    for t, old, new in series.changes(segs, start, end):
+        if new is None:
+            out.append(Event(t, "beam", f"LHC beam mode no longer published after {old}: unknown "
+                             "from here", {"from": old, "to": None}))
+        else:
+            out.append(Event(t, "beam", f"LHC beam mode {old} -> {new}", {"from": old, "to": new}))
+    return out

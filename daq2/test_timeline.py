@@ -99,3 +99,11 @@ def test_rate_anomalies_have_a_start_and_an_end():
         (at(665), "L1 rate dip ends"),
         (at(900), "L1 rate 0 Hz while RUNNING starts; lowest 0 Hz; lasts 300.0 s, still at the end "
                   "of the window")]
+
+
+def test_beam_mode_changes():
+    """Like E1: the beam is dumped, then the machine ramps down."""
+    s = segs([(0, "STABLE BEAMS"), (50, "STABLE BEAMS"), (60, "BEAM DUMP"), (400, "RAMP DOWN")])
+    ev = timeline.beam_events(s, at(0), at(500))
+    assert [e.text for e in ev] == ["LHC beam mode STABLE BEAMS -> BEAM DUMP",
+                                    "LHC beam mode BEAM DUMP -> RAMP DOWN"]
