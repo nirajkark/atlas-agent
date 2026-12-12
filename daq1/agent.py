@@ -155,11 +155,13 @@ async def main():
         if args.question:
             print(await ask(args.question))
             return
-        print(f"DAQ-1 agent ({args.model}). Ctrl-D to quit.")
+        print(f"DAQ-1 agent ({args.model}). Type /exit or press Ctrl-D to quit.")
         while True:
             try:
                 q = input("\n> ").strip()
             except (EOFError, KeyboardInterrupt):
+                break
+            if q.lower() == "/exit":
                 break
             if q:
                 print(await ask(q))

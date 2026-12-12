@@ -191,10 +191,13 @@ async def main():
         if args.question:
             print(await answer(graph, args.question))
             return
+        print(f"DAQ-2 agent ({args.model}). Type /exit or press Ctrl-D to quit.")
         while True:
             try:
                 q = input("\n> ").strip()
             except (EOFError, KeyboardInterrupt):
+                return
+            if q.lower() == "/exit":
                 return
             if q:
                 print(await answer(graph, q))
