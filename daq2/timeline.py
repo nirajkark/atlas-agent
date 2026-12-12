@@ -36,6 +36,11 @@ def state_events(segs: list, start: datetime, end: datetime) -> list[Event]:
         held = {"held_seconds": round(((nxt or end) - t).total_seconds(), 1)}
         if nxt is None:
             held["held_to_end"] = True
-        out.append(Event(t, "state", f"Run Control state {old} -> {new}",
-                         {"from": old, "to": new, **held}))
+        if new is None:
+            text = f"Run Control state no longer published after {old}: unknown from here"
+        elif old is None:
+            text = f"Run Control state published again: {new} (unknown before)"
+        else:
+            text = f"Run Control state {old} -> {new}"
+        out.append(Event(t, "state", text, {"from": old, "to": new, **held}))
     return out

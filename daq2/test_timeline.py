@@ -46,3 +46,11 @@ def test_time_in_each_state_shows_a_slow_step():
     ev = timeline.state_events(s, at(0), at(1200))
     assert [e.detail["held_seconds"] for e in ev] == [30, 942, 128]
     assert ev[-1].detail["held_to_end"] and "held_to_end" not in ev[0].detail
+
+
+def test_end_of_validity_is_unknown_not_a_state():
+    """Like E3: the root controller vanishes (ABSENT / not published) and comes back."""
+    s = segs([(0, "RUNNING"), (50, None), (300, "NONE")])
+    a, b = timeline.state_events(s, at(0), at(400))
+    assert "no longer published" in a.text and "unknown" in a.text and a.detail["to"] is None
+    assert b.text == "Run Control state published again: NONE (unknown before)"
