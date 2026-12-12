@@ -153,3 +153,16 @@ def test_judge_ignores_system_notes():
     a = ('[Note: "not in the archive" here only means the assistant\'s tools did not find it.]'
          "\n\nNo state changes were recorded for ATLAS between 18:40 and 19:30.")
     assert verdict(q, a)[0]
+
+
+def test_judge_timeline_needs_key_moments_in_order():
+    q = {"judge": "timeline", "expected": [["06:02", "BeamDump"], ["06:10", "GTHSTOPPED"],
+                                           ["06:10", "fault"]]}
+    good = ("Run Control recorded BeamDump at 06:02:15. GTHSTOPPED from 06:10:01 for 944.7 s; "
+            "the fault flag was set at 06:10:02.")
+    assert verdict(q, good)[0]
+    assert not verdict(q, "GTHSTOPPED from 06:10:01, fault at 06:10:02; BeamDump at 06:02:15.")[0]
+    assert "missing 06:02 BeamDump" in verdict(q, "GTHSTOPPED at 06:10, fault at 06:10.")[1]
+    empty = {"judge": "timeline", "expected": []}
+    assert verdict(empty, "No state changes or other events were recorded in that hour.")[0]
+    assert not verdict(empty, "ATLAS went from NONE to RUNNING at 08:16.")[0]

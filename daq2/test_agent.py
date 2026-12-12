@@ -13,7 +13,7 @@ def test_bridge_calls_the_server_tools():
             tools = {t.name: t for t in await agent.mcp_tools(c, False)}
             return len(tools), await tools["list_known_series"].ainvoke({"name_contains": "lumi"})
     n, out = asyncio.run(go())
-    assert n == 25 and "lumiblock" in json.loads(out)["series"]
+    assert n == 28 and "lumiblock" in json.loads(out)["series"]
 
 
 def test_environment_reaches_the_server(monkeypatch):
@@ -33,9 +33,10 @@ def test_meaning_layer_can_be_switched_off(monkeypatch):
         async with Client(agent.server_transport()) as c:
             return {t.name for t in await c.list_tools()}
     off = asyncio.run(names())
-    assert len(off) == 19 and not off & set(srv.MEANING_TOOLS)
+    assert len(off) == 20 and not off & set(srv.MEANING_TOOLS)
     p = agent.system_prompt()
     assert "get_taking_data" not in p and "get_problem" not in p and "get_stable_beams" not in p
+    assert "get_incident_timeline" not in p and "get_rate_anomalies" not in p
     assert "Stable beams is the LHC beam mode" in p and "CEST (UTC+2)" in p   # zone rule stays
     monkeypatch.setenv("TDAQ_MEANING", "on")
     assert agent.system_prompt() == agent.SYSTEM_PROMPT

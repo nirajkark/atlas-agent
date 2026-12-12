@@ -4,9 +4,11 @@ Run (stdio):  uv run python server.py
 Environment:  PBEAST_URL, PBEAST_CA_BUNDLE, TDAQ_MEANING (on|off, default on)
 """
 
+import functools
 import logging
 import os
 import re
+import statistics
 from datetime import timedelta
 
 from fastmcp import FastMCP
@@ -15,6 +17,7 @@ from tdaq_common import servers
 import catalog
 import pbeast
 import series
+import timeline
 import timeutil
 from errors import PBeastError
 
@@ -24,13 +27,114 @@ mcp = FastMCP("atlas-pbeast", instructions=(
     "or a value is unknown, say so and why; missing data never means 'not running'."))
 
 # Read-only registration, errors as available=false, long text cut, optional call log.
-tool = servers.read_only_tool(mcp, PBeastError, PBeastError.as_dict)
+_registered = servers.read_only_tool(mcp, PBeastError, PBeastError.as_dict)
+
+
+def tool(fn):
+    """Register a read-only tool; a reply without data for a recent time that the archive copy
+    does not reach yet says so (A9), instead of leaving the model to guess "not running"."""
+    @functools.wraps(fn)
+    def with_lag(*args, **kwargs):
+        try:
+            r = fn(*args, **kwargs)
+        except PBeastError as e:
+            r = PBeastError.as_dict(e)
+        return _add_lag(r, kwargs)
+    return _registered(with_lag)
 
 # Meaning layer (Stage 3): tools that apply an agreed rule (taking data, problem, stable beams).
 # TDAQ_MEANING=off removes them and their hints, to measure what they add on the same questions.
 MEANING = os.environ.get("TDAQ_MEANING", "on").lower() != "off"
 MEANING_TOOLS = ("get_taking_data_at", "get_taking_data_periods", "get_problem_at",
-                 "get_problem_periods", "get_stable_beams_at", "get_stable_beams_periods")
+                 "get_problem_periods", "get_stable_beams_at", "get_stable_beams_periods",
+                 "get_rate_anomalies", "get_incident_timeline")
+
+
+# Upgrade plan A9: the archive copy we read lags behind (a week on 2026-12-10, two days on
+# 2026-12-12). The newest data is found with a binary search of 1-hour windows over a series
+# published every second all year (LHC beam energy), about 13 small requests, cached.
+FRESH_SEARCH = timedelta(days=60)
+FRESH_STEP = timedelta(hours=1)
+FRESH_CACHE = timedelta(minutes=10)
+_fresh: dict = {}
+
+
+def _newest(sid: str, now) -> tuple:
+    """(newest publication time or None, requests made)."""
+    n = 0
+
+    def pubs(x):
+        nonlocal n
+        n += 1
+        return pbeast.read_updates(sid, timeutil.to_seconds(x), timeutil.to_seconds(x + FRESH_STEP))
+    last = pubs(now - FRESH_STEP)
+    if last:
+        return timeutil.from_millis(max(last)), n
+    lo, hi = now - FRESH_SEARCH, now - FRESH_STEP
+    if not pubs(lo):
+        return None, n
+    while hi - lo > FRESH_STEP:
+        mid = lo + (hi - lo) / 2
+        if pubs(mid):
+            lo = mid
+        else:
+            hi = mid
+    return timeutil.from_millis(max(pubs(lo))), n
+
+
+LAG_CHECK = timedelta(days=14)
+
+
+def _add_lag(r, kwargs) -> dict:
+    """Add the archive's newest time to a no-data reply about a recent time after it."""
+    if not isinstance(r, dict) or r.get("available", True) is not False:
+        return r
+    if r.get("reason") in ("future_time", "bad_time", "window_too_large", "bad_request"):
+        return r                          # the question itself is the problem, not the archive
+    when = kwargs.get("time") or kwargs.get("end")
+    try:
+        t = timeutil.parse(when, kwargs.get("timezone", "")) if when else None
+        if t is None or timeutil.now() - t > LAG_CHECK:
+            return r
+        newest = _freshness()["newest"]
+    except (PBeastError, ValueError, KeyError):
+        return r
+    if t <= _fresh["newest"]:
+        return r
+    note = (f"Not archived yet: the newest archived data is from {newest['cern_local']}; "
+            "the archive copy lags behind, so this says nothing about what happened then.")
+    return {**r, "conclusion": note, "archive_newest": newest, "reason": "not_archived_yet"}
+
+
+@tool
+def get_data_freshness(refresh: bool = False) -> dict:
+    """How recent is the archive? The newest archived time. The archive is a copy that lags
+    behind: for any question about the last days, check this first. A time after `newest` is
+    not archived YET; never say that nothing happened then. refresh=true skips the 10-minute
+    cache."""
+    return _freshness(refresh)
+
+
+def _freshness(refresh: bool = False) -> dict:
+    now = timeutil.now()
+    if _fresh and not refresh and now - _fresh["checked"] < FRESH_CACHE:
+        return _fresh["reply"]
+    p, c, a, o, _ = catalog.CONDITIONS["beam_energy"]
+    sid = pbeast.series_id(p, c, a, o)
+    newest, n = _newest(sid, now)
+    if newest is None:
+        raise PBeastError("no_data", f"no archived data in the last {FRESH_SEARCH.days} days")
+    behind = now - newest
+    hours = round(behind.total_seconds() / 3600, 1)
+    reply = {"conclusion": f"The newest archived data is from {timeutil.describe(newest)['cern_local']}"
+                           f" ({hours} hours ago). Times after that are not in the archive yet.",
+             "available": True, "newest": timeutil.describe(newest),
+             "checked_at": timeutil.describe(now), "behind_hours": hours,
+             "basis": f"last publication of {sid}, published about every second; found with "
+                      f"{n} requests of {int(FRESH_STEP.total_seconds() // 3600)} h",
+             "series": sid}
+    _fresh.update(checked=now, reply=reply, newest=newest)
+    return reply
 
 
 @tool
@@ -266,25 +370,173 @@ def get_taking_data_periods(start: str, end: str, timezone: str = "",
             "cause": "not recorded in the archive"}
 
 
-REASON = re.compile(r"^(?P<child>[^:]+):\s*(?P<text>.*?)\s*(?:\((?P<code>[A-Z_]+)\))?$")
+# Upgrade plan A3: rate anomalies found in code, not by the model (it misses short dips in long
+# series). Thresholds are part of every reply so a person can judge them.
+DIP_FRACTION = 0.10
+ANOMALY_RULE = ("zero_while_running = Run Control RUNNING and L1 rate 0; dip = RUNNING and L1 "
+                f"rate above 0 but below {DIP_FRACTION:.0%} of the median L1 rate while RUNNING "
+                "in the asked window; rate_unknown = RUNNING but no L1 rate in force")
+MAX_ANOMALIES = 30
+
+
+def _rate_kind(state: series.At, rate: series.At, dip_below: float | None) -> str | None:
+    """Anomaly at one instant, or None (no run, unknown state, or a normal rate)."""
+    if not state.known or state.value != "RUNNING":
+        return None
+    if not rate.known or not isinstance(rate.value, (int, float)):
+        return "rate_unknown"
+    if rate.value <= 0:
+        return "zero_while_running"
+    if dip_below is not None and rate.value < dip_below:
+        return "dip"
+    return None
+
+
+def _scan_rates(ssegs, rsegs, a, b) -> tuple[list[dict], float | None, bool]:
+    """(anomalies with datetime "_from"/"_to", median rate while RUNNING, any run with a rate)
+    in [a, b], from the run-state and L1-rate segments. Shared by get_rate_anomalies and the
+    incident timeline."""
+    marks = {a}
+    for s in [*ssegs, *rsegs]:
+        for m in (s.start, s.end + series.MAX_STALENESS):
+            if a < m < b:
+                marks.add(m)
+    marks = sorted(marks)
+    at = [(m, series.value_at(ssegs, m), series.value_at(rsegs, m)) for m in marks]
+    running = [r.value for _, st, r in at if st.known and st.value == "RUNNING" and r.known
+               and isinstance(r.value, (int, float)) and r.value > 0]
+    # Median over marks weighted by how long each value held, so a dip does not lower it much.
+    weighted = []
+    for (m, st, r), nxt in zip(at, [*marks[1:], b]):
+        if st.known and st.value == "RUNNING" and r.known and isinstance(r.value, (int, float)) \
+                and r.value > 0:
+            weighted += [r.value] * max(1, int((nxt - m).total_seconds()))
+    median = statistics.median(weighted) if weighted else None
+    dip_below = median * DIP_FRACTION if median else None
+    found = []
+    for (m, st, r), nxt in zip(at, [*marks[1:], b]):
+        kind = _rate_kind(st, r, dip_below)
+        low = r.value if r.known and isinstance(r.value, (int, float)) else None
+        if found and found[-1]["kind"] == kind and found[-1]["_to"] == m:
+            found[-1]["_to"] = nxt
+            if low is not None:
+                found[-1]["lowest_hz"] = min(found[-1]["lowest_hz"], low) \
+                    if found[-1]["lowest_hz"] is not None else low
+        elif kind:
+            found.append({"kind": kind, "_from": m, "_to": nxt, "lowest_hz": low})
+    return found, median, bool(running)
+
+
+@tool
+def get_rate_anomalies(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
+    """Find L1 rate problems during runs between two times (at most 2 hours apart): zero rate
+    while RUNNING, short dips, and RUNNING with no rate. Use it for "was the rate OK", "were
+    there rate drops/dips/glitches", "did the trigger stop during the run".
+
+    Rule (also in `rule`): a dip is a rate below 10% of the median rate while RUNNING in this
+    window. Reports what happened and when, never why.
+    """
+    a, b = _window(start, end, timezone)
+    ssegs, src = _load(partition, *catalog.run_control(partition), a - LOOK_BACK, b)
+    rsegs, rsrc = _load(partition, *catalog.SERIES["l1_rate"], a - RATE_LOOK_BACK, b)
+    found, median, running = _scan_rates(ssegs, rsegs, a, b)
+    dip_below = median * DIP_FRACTION if median else None
+    for f in found:
+        t0, t1 = f.pop("_from"), f.pop("_to")
+        f.update({"from": timeutil.describe(t0), "to": timeutil.describe(t1),
+                  "seconds": round((t1 - t0).total_seconds(), 1)})
+        if t1 == b:
+            f["note"] = "still going at the end of the asked window"
+    counts = {k: sum(f["kind"] == k for f in found)
+              for k in ("zero_while_running", "dip", "rate_unknown")}
+    when = (f"between {timeutil.describe(a)['cern_local']} and "
+            f"{timeutil.describe(b)['cern_local']}")
+    if not ssegs:
+        text = f"Unknown: no run state of {partition} was archived {when}."
+    elif not running and not found:
+        text = f"{partition} had no run in progress {when}, so there is no rate to check."
+    elif not found:
+        text = f"No rate anomaly {when}: the L1 rate stayed above 0 and above the dip threshold."
+    else:
+        parts = [f"{n} {k.replace('_', ' ')}" for k, n in counts.items() if n]
+        text = f"{partition} had {', '.join(parts)} {when}."
+    return {"conclusion": text, "partition": partition, "available": bool(ssegs),
+            "rule": ANOMALY_RULE, "median_rate_while_running_hz": median,
+            "dip_threshold_hz": round(dip_below, 3) if dip_below else None,
+            "from": timeutil.describe(a), "to": timeutil.describe(b), "counts": counts,
+            "truncated": len(found) > MAX_ANOMALIES, "anomalies": found[:MAX_ANOMALIES],
+            "series": [src["series"], rsrc["series"]], "source": src["source"],
+            "cause": "not recorded in the archive"}
+
+
+TIMELINE_RULE = ("events in time order from the archived series; the order of two events is "
+                 "never evidence that one caused the other")
+
+
+@tool
+def get_incident_timeline(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
+    """What happened between two times (at most 2 hours apart), in time order: Run Control state
+    changes (with the time spent in each state), the top controller's fault flag and error
+    reasons, L1 rate drops (zero or dips, as get_rate_anomalies), new run numbers, LHC beam mode
+    changes, and stop reasons recorded by Run Control (e.g. BeamDump caused
+    by LHC: the only cause the archive records; quote it as recorded). Use it for "what happened", "sequence of events", "what went on during the stop".
+    Gives the order of events, never why: do not say one event caused another.
+    """
+    a, b = _window(start, end, timezone)
+    who = catalog.run_control(partition)[2].removeprefix("RunCtrl.")
+    ssegs, src = _load(partition, *catalog.run_control(partition), a - LOOK_BACK, b)
+    events = timeline.state_events(ssegs, a, b)
+    unavailable = []
+
+    def part(name, read, to_events):
+        """One more source; if it cannot be read, say so instead of failing the timeline."""
+        nonlocal events
+        try:
+            events += to_events(read())
+        except PBeastError as e:
+            unavailable.append({"source": name, "reason": e.code, "detail": e.detail})
+
+    rc = lambda attr: _load(partition, *catalog.run_control(partition, attr), a - LOOK_BACK, b)[0]
+    part("fault flag", lambda: rc("fault"), lambda g: timeline.fault_events(g, a, b, who))
+    part("error reasons", lambda: rc("errorReasons"), lambda g: timeline.error_events(g, a, b, who))
+    part("LHC beam mode", lambda: _lhc("beam_mode", a - LOOK_BACK, b)[0],
+         lambda g: timeline.beam_events(g, a, b))
+    part("stop reason", lambda: [
+        _load(partition, "StopWhileBeamInfo", attr, "RunParams.StopWhileBeam", a, b, prev=0)[0]
+        for attr in ("reasonString", "causedByString")],
+        lambda g: timeline.stop_reason_events(*g, a, b))
+    part("run number", lambda: _load(partition, *catalog.SERIES["run_number"], a - LOOK_BACK, b,
+                                     prev=RUN_PREV)[0],
+         lambda g: timeline.run_events(g, a, b))
+
+    def rates(rsegs):
+        found, median, _ = _scan_rates(ssegs, rsegs, a, b)
+        return timeline.rate_events(found, b, median * DIP_FRACTION if median else None)
+    part("L1 rate", lambda: _load(partition, *catalog.SERIES["l1_rate"], a - RATE_LOOK_BACK, b)[0],
+         rates)
+    kept, left = timeline.cap(events)
+    when = f"between {timeutil.describe(a)['cern_local']} and {timeutil.describe(b)['cern_local']}"
+    text = (timeline.conclusion(events, partition, when) if ssegs
+            else f"Unknown: no run state of {partition} was archived {when}.")
+    if left:
+        text += f" Only the first {len(kept)} events are listed; ask for a shorter window."
+    return {"conclusion": text, "partition": partition, "available": bool(ssegs),
+            "rule": TIMELINE_RULE,
+            "from": timeutil.describe(a), "to": timeutil.describe(b),
+            "counts": timeline.counts(events), "events": [timeline.as_dict(e) for e in kept],
+            "left_out": left, "unavailable": unavailable, "source": src["source"],
+            "cause": "not recorded in the archive"}
+
+
 MAX_REASONS = 20
 
 
 def _flat(v) -> list[str]:
-    """errorReasons / badChildren are archived as lists of one-item lists."""
-    out = []
-    for x in v or []:
-        out.extend(_flat(x) if isinstance(x, list) else [str(x)])
-    return out
+    return timeline.flat(v)
 
 
 def _reasons(v) -> list[dict]:
-    out = []
-    for r in _flat(v)[:MAX_REASONS]:
-        m = REASON.match(r)
-        out.append({"child": m["child"].strip(), "text": m["text"], "code": m["code"]}
-                   if m else {"child": None, "text": r, "code": None})
-    return out
+    return [timeline.reason(r) for r in _flat(v)[:MAX_REASONS]]
 
 
 def _problem_values(partition: str, a, b) -> dict:

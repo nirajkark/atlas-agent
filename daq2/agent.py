@@ -43,6 +43,9 @@ PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system from P-
   archive does not record the CAUSE of a change is correct.)
 - Rates and dead time: get_rates_at, get_rate_statistics, get_stream_rates_at. Give the unit.
   Never say whether a value is normal, typical, high or low: the archive does not tell.
+{anomaly}{timeline}- The archive is a copy that lags behind. If a reply has reason not_archived_yet, say that
+  the time is not archived yet and give archive_newest; never say that nothing happened.
+  "How recent is the archive?" -> get_data_freshness.
 - ROS / ROL input bandwidth (MB/s), ROS request rate (Hz), and most recent LVL1 ID received ->
   get_ros_at (pass a single `metric` when only one is asked; use `ros_filter` for a specific
   ROS/subsystem like 'IBL'). Never report 4294967295 (0xFFFFFFFF) as an active LVL1 ID.
@@ -66,6 +69,14 @@ PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system from P-
 # Meaning layer (Stage 3): agreed rules for taking data, problem and stable beams, each with its
 # own tools. TDAQ_MEANING=off gives the Stage 2 prompt and tools, to measure what the layer adds.
 MEANING_RULES = {
+    "timeline": """- "What happened between X and Y?", "sequence of events", "what went on during the stop?"
+  -> get_incident_timeline (a period). Retell its events in time order with their times; give the
+  longest stop step and a recorded stop reason as recorded. Never say that one event caused or
+  led to another.
+""",
+    "anomaly": """- "Was the rate OK?", rate drops, dips, glitches, "did the trigger stop during the run?" ->
+  get_rate_anomalies (a period). Report each anomaly with its times and the rule it gives.
+""",
     "taking": """- "Was ATLAS taking data / collecting data?" or "when did it stop taking data?" ->
   get_taking_data_at (one time) or get_taking_data_periods (a period). Taking data = Run Control
   RUNNING AND L1 rate above 0. RUNNING alone only means a run was in progress: never call it
@@ -81,6 +92,8 @@ MEANING_RULES = {
 """,
 }
 NO_MEANING_RULES = {
+    "timeline": "",
+    "anomaly": "",
     "taking": "",
     "stable": """  get_lhc_at (one time) or get_known_series (a period). Stable beams is the LHC beam mode,
   never the ATLAS run state.

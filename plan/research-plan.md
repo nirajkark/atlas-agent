@@ -223,8 +223,24 @@ the previous one is done, except where marked "in parallel".
   different dates were paired across unrecorded gaps (one dev answer key, 8dfe4ddc, was wrong
   because of it); fixed, regression test added, 199/200 random requests match the live server
   (the 1 difference predates the fix). Dev rerun on the fixed replay: 105/106 (wording).
-  Next: incident cases with real faults for an unseen test of problem detection; UTC times the
-  model converts itself.
+  *Rate anomalies (A3)* done (2026-12-12): `get_rate_anomalies` (zero rate while RUNNING;
+  dip = below 10 % of the median rate while RUNNING; rule and threshold in every reply). 22
+  questions with keys from raw points (tool alone 22/22); first run 21/22 with the layer, 7/22
+  without. *Data freshness (A9)*: `get_data_freshness` (binary search over LHC beam energy,
+  published every second) and a "not archived yet" note added by every tool to no-data replies
+  after the newest archived time (archive 49.9 h behind on 2026-12-12). A prompt rule to call
+  it first backfired (the model does not know today's date) and was replaced. Causal-word
+  check widened after an invented cause. Dev with both: 110/112. Full record: plan/analysis.md.
+  *Incident timeline (A1)* done (2026-12-12): `get_incident_timeline` (`timeline.py`): state
+  changes with time spent in each, fault flag, error reasons (at most 10 per change), rate
+  drops, new runs, beam mode, recorded stop reasons, the longest stop step; never causes. On E1
+  it gives the BeamDump stop at 06:02:15 and GTHSTOPPED held 944.7 s with the Calorimeters
+  error. 20 questions with key moments from raw points (tool alone 20/20); first run 20/20
+  with the layer, 6/20 without (only state changes listed; E4 called "no events").
+  **Done-when check:** E1 (timeline a188ccfe), E4 (taking data) and E5 (rate drop cc021058,
+  timeline 2164cb44) answered correctly from fixtures; the switch works. Stage 3 version 1 is
+  done. Open: A2 follow the error down (recordings of child controllers; also gives
+  real-fault cases for an unseen test of problem detection).
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:

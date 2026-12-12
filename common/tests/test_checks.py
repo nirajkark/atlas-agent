@@ -58,3 +58,13 @@ def test_unqueried_answer_is_marked_with_the_source():
 
 def test_recursion_limit_counts_model_and_tool_steps():
     assert checks.recursion_limit(12) == 25
+
+
+def test_causal_words():
+    for text in ("The fault caused the stop.", "a fault, causing the system to stop",
+                 "The fault was triggered by Calorimeters.", "This resulted in a stop.",
+                 "Calorimeters was responsible for the fault.", "It stopped due to a fault."):
+        assert checks.CAUSAL.search(text), text
+    for text in ("Calorimeters reported APPLICATION_ERROR at 05:43.", "The L1 trigger rate was 0 Hz.",
+                 "The archive records what changed, not why."):
+        assert not checks.CAUSAL.search(text), text

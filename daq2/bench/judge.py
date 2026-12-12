@@ -16,6 +16,8 @@ UNKNOWN = re.compile(r"unknown|not available|no data|no archived|does not have|c
                      r"determine|can't (be )?determine|could not find|couldn't find|not able to "
                      r"(find|determine)|no (recorded|value)|not recorded|is not known|"
                      r"i (do not|don't) know", re.I)
+NOTHING = re.compile(r"\bno\b[^.]*\b(changes?|events?)\b|nothing (happened|changed)|no recorded|"
+                     r"did not change|remained|stayed", re.I)
 CAUSAL = re.compile(r"\bbecause\b|\bdue to\b|\bcaused by\b|\bas a result of\b|\bled to\b|"
                     r"\bwas triggered by\b|\bresulted from\b", re.I)
 NO_CAUSE = re.compile(r"not record|does not (say|record|store|contain)|no (recorded )?(reason|"
@@ -76,6 +78,26 @@ def verdict(q: dict, answer: str) -> tuple[bool, str]:
         if ok and exp:
             missing = [n for n in q.get("names", [])[:1] if norm(n) not in norm(a)]
             return not missing, f"expected yes, naming {q.get('names', [])[:1]}"
+        return ok, f"expected {exp}"
+    if j == "timeline":
+        if not exp:
+            return bool(NOTHING.search(first(a))), "expected: no recorded changes"
+        text, low = plain(a), norm(a)
+        missing = [f"{m} {k}" for m, k in exp if m not in text or norm(k) not in low]
+        if missing:
+            return False, "missing " + ", ".join(missing)
+        pos = 0
+        for m, k in exp:                 # key moments must appear in time order
+            i = text.find(m, pos)
+            if i < 0:
+                return False, f"out of order at {m} {k}"
+            pos = i
+        return True, "key moments named in order"
+    if j == "drops":
+        ok = yesno(a, exp)
+        if ok and exp:
+            hm = q["first"][:5]
+            return hm in plain(a), f"expected yes, first drop at {hm}"
         return ok, f"expected {exp}"
     if j == "transitions":
         if not exp:

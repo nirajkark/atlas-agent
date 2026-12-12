@@ -12,6 +12,7 @@ raw points. The LLM runs live; the archive does not.
 | `../check_replay.py` | Compares replayed replies with the real server, request by request |
 | `questions.py` | Builds `testset.json`: 152 questions with expected answers computed from the raw points (rules of `check_llm.py`, not the server code) |
 | `judge.py` | Scores an answer against its expected value; no LLM involved |
+| `tool_vs_key.py` | Scores the rule tools' own replies (no model) with the judge: a tool that fails here cannot help the model |
 | `run.py` | Asks the questions through the agent and writes `results/<time>-<model>-<split>.md` |
 
 ```bash
@@ -39,9 +40,16 @@ uv run python bench/run.py --split dev   # baseline; -m MODEL, -k REPEATS, --onl
 - **Expected answers.**
   - A value is held across two equal points, or for 5 minutes after a publication. LHC values
     are held for up to 2 hours.
-  - "Taking data" means a run in progress (Run Control state RUNNING) and the L1 event
-    counter rising within ±60 s.
+  - "Taking data" means a run in progress (Run Control state RUNNING) and L1 rate above 0
+    (rule confirmed by the supervisor, 2026-12-11).
   - "Stable beams" means the LHC beam mode is STABLE BEAMS.
+  - A "rate drop" (category `anomaly`) is RUNNING with L1 rate 0, or below 10 % of the
+    median rate of the RUNNING seconds in the window, checked every second from raw points
+    (a held value is only two points). Judge `drops`: yes/no, and the minute of the first drop.
+  - A "timeline" question (category `timeline`) lists key moments: first and last state change,
+    longest stop step, fault set, recorded stop reason (StopWhileBeam), first beam-mode change,
+    first rate drop. Judge `timeline`: every moment's minute and keyword, in time order; with no
+    key moments the answer must say that nothing changed.
 - **The fixtures are not committed** (`.gitignore`): they contain application names and
   hostnames. Re-record them with `record.py`, or ask for a copy, until publication is approved.
 
