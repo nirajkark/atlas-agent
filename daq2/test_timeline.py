@@ -149,3 +149,14 @@ def test_error_details_do_not_overwrite_the_event_text():
     d = timeline.as_dict(e)
     assert d["text"] == f"RootController error reported: {CAL}" and d["message"] == "app in error"
     assert list(d)[-3:] == ["time", "kind", "text"]
+
+
+def test_conclusion_names_the_longest_step_and_the_recorded_reason():
+    s = segs([(0, "RUNNING"), (100, "SFOSTOPPED"), (130, "GTHSTOPPED"), (1072, "CONNECTED")])
+    ev = timeline.state_events(s, at(0), at(1100)) + timeline.stop_reason_events(
+        segs([(90, [["BeamDump"]])]), segs([(90, [["LHC"]])]), at(0), at(1100))
+    text = timeline.conclusion(ev, "ATLAS", "between A and B")
+    assert text.startswith("ATLAS between A and B: 4 events (3 state, 1 stop reason)")
+    assert "Longest step: GTHSTOPPED held 942.0 s from 2025-05-15 06:02:10 CEST." in text
+    assert "BeamDump (caused by LHC)" in text and "does not show what caused what" in text
+    assert timeline.conclusion([], "ATLAS", "between A and B") == "No recorded changes between A and B."

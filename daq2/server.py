@@ -515,7 +515,13 @@ def get_incident_timeline(start: str, end: str, timezone: str = "", partition: s
     part("L1 rate", lambda: _load(partition, *catalog.SERIES["l1_rate"], a - RATE_LOOK_BACK, b)[0],
          rates)
     kept, left = timeline.cap(events)
-    return {"partition": partition, "available": bool(ssegs), "rule": TIMELINE_RULE,
+    when = f"between {timeutil.describe(a)['cern_local']} and {timeutil.describe(b)['cern_local']}"
+    text = (timeline.conclusion(events, partition, when) if ssegs
+            else f"Unknown: no run state of {partition} was archived {when}.")
+    if left:
+        text += f" Only the first {len(kept)} events are listed; ask for a shorter window."
+    return {"conclusion": text, "partition": partition, "available": bool(ssegs),
+            "rule": TIMELINE_RULE,
             "from": timeutil.describe(a), "to": timeutil.describe(b),
             "counts": timeline.counts(events), "events": [timeline.as_dict(e) for e in kept],
             "left_out": left, "unavailable": unavailable, "source": src["source"],
