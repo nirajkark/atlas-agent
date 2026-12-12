@@ -199,3 +199,15 @@ def test_fault_run_beam_eov_recovery_and_stale_state_cap():
                                 at(0), at(1000))
     assert "held_seconds" not in sev[0].detail
     assert sev[1].detail["held_seconds"] == 300.0 and "held_to_end" not in sev[1].detail
+
+
+def test_secondary_timeline_parsing_fixes():
+    """ISS-035: scalar flat(), colon+digit REASON, empty stop_reason skipped, ends before starts."""
+    assert timeline.flat("BeamDump") == ["BeamDump"]
+    assert timeline.flat(123) == ["123"]
+    d = timeline.reason("DF.TopMIG-IS:HLT: crashed (ERR1)")
+    assert d == {"child": "DF.TopMIG-IS:HLT", "text": "crashed", "code": "ERR1"}
+    assert timeline.stop_reason_events(segs([(50, [])]), segs([]), at(0), at(100)) == []
+    ev = timeline.ordered([Event(at(10), "rate", "L1 rate 0 Hz starts"),
+                           Event(at(10), "rate", "L1 rate dip ends")])
+    assert ev[0].text.endswith("ends")

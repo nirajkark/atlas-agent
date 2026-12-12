@@ -26,8 +26,9 @@ class Event:
 
 
 def ordered(events: list[Event]) -> list[Event]:
-    """Events by time; at the same instant by KINDS, then by text, so the order is stable."""
-    return sorted(events, key=lambda e: (e.time, KINDS.index(e.kind), e.text))
+    """Events by time; at the same instant by KINDS, ending events before starting, then text."""
+    return sorted(events, key=lambda e: (e.time, KINDS.index(e.kind),
+                                         0 if e.text.endswith("ends") else 1, e.text))
 
 
 def state_events(segs: list, start: datetime, end: datetime) -> list[Event]:
@@ -87,15 +88,19 @@ def fault_events(segs: list, start: datetime, end: datetime, who: str) -> list[E
     return out
 
 
-# errorReasons entries read "<child>: <text> (<CODE>)" (RunControl code; codes seen:
-# APPLICATION_ERROR, BAD_HOST, APPLICATION_DEAD).
-REASON = re.compile(r"^(?P<child>[^:]+):\s*(?P<text>.*?)\s*(?:\((?P<code>[A-Z_]+)\))?$")
+# errorReasons entries read "<child>: <text> (<CODE>)" (child names may include colons like
+# DF.TopMIG-IS:HLT; codes may include digits like ERR1).
+REASON = re.compile(r"^(?P<child>.+?):\s+(?P<text>.*?)\s*(?:\((?P<code>[A-Z0-9_]+)\))?$")
 
 
 def flat(v) -> list[str]:
-    """errorReasons / badChildren are archived as lists of one-item lists."""
+    """errorReasons / badChildren are archived as lists of one-item lists (or scalar)."""
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        return [str(v)]
     out = []
-    for x in v or []:
+    for x in v:
         out.extend(flat(x) if isinstance(x, list) else [str(x)])
     return out
 
@@ -198,14 +203,17 @@ def stop_reason_events(reason_segs: list, by_segs: list, start: datetime,
     """Stop reasons recorded by Run Control (RunParams.StopWhileBeam): one publication per stop
     during beam, e.g. reason BeamDump caused by LHC. This is the one cause the archive records;
     it is reported as recorded, with its source."""
-    by = {s.start: ", ".join(flat(s.value)) for s in by_segs if s.value is not None}
+    by = [(s.start, ", ".join(flat(s.value))) for s in by_segs if s.value is not None]
     out = []
     for s in reason_segs:
         if s.value is None or not start <= s.start <= end:
             continue
         why = tdaq.sanitize_text(", ".join(flat(s.value)), max_len=200, sep=" ")
-        raw_cause = by.get(s.start) or next((v for t, v in by.items()
-                                             if abs((t - s.start).total_seconds()) <= 5), None)
+        if not why:
+            continue
+        near = [(abs((t - s.start).total_seconds()), v) for t, v in by
+                if abs((t - s.start).total_seconds()) <= 5 and v]
+        raw_cause = min(near, key=lambda kv: kv[0])[1] if near else None
         cause = tdaq.sanitize_text(raw_cause, max_len=120, sep=" ") if raw_cause else None
         out.append(Event(s.start, "stop_reason",
                          f"Stop reason recorded by Run Control: {why}"

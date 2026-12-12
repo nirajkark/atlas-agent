@@ -347,3 +347,8 @@ def test_list_partitions_explains_absence(monkeypatch):
     monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "mytest_daq1"])
     r = call("list_partitions")
     assert "not in this list is not up in IS, so it is not running" in r["note"]
+
+
+def test_hhmmss_negative_duration():
+    assert server.hhmmss(-1) == "-00:00:01"
+    assert server.hhmmss(-3661) == "-01:01:01"

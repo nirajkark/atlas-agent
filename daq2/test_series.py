@@ -211,3 +211,18 @@ def test_durations_preserves_literal_unknown_state_and_1ms_gap():
     # 1 ms gap at window start is preserved
     d_ms = series.durations(segs((0.001, "A"), (10, "A")), at(0), at(10))
     assert d_ms["unknown"] == pytest.approx(0.001)
+
+
+def test_secondary_series_math_fixes():
+    """ISS-034: 0==0.0 merges, duplicate-ms dip & NaN in statistics, unsorted silent_gaps."""
+    assert len(segs((0, 0), (10, 0.0))) == 1
+    s = segs((0, 100.0), (50, 0.0), (50, 100.0), (100, 100.0))
+    st = series.statistics(s, at(0), at(100))
+    assert st["min"] == 0.0 and st["max"] == 100.0
+
+    s_nan = segs((0, 10.0), (20, float("nan")), (40, 10.0), (60, 10.0))
+    st_nan = series.statistics(s_nan, at(0), at(60))
+    assert st_nan["mean"] == pytest.approx(10.0)
+
+    gaps = series.silent_gaps([at(500), at(10)], at(0), at(600))
+    assert gaps == [(at(10), at(500))]

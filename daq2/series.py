@@ -7,6 +7,7 @@ the object was not published, so its value is unknown.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import math
 
 import timeutil
 from errors import PBeastError
@@ -43,12 +44,18 @@ class Segment:
 
 
 def _same(a, b) -> bool:
-    return type(a) is type(b) and a == b       # in Python 1 == True and 0 == False
+    # Keep bool distinct from int/float (in Python 1 == True and 0 == False), but treat 0 == 0.0.
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    return a == b
 
 
 def segments(pts: list[Point]) -> list[Segment]:
+    ordered = sorted(pts, key=lambda p: p.time) if len(pts) > 1 and any(
+        a.time > b.time for a, b in zip(pts, pts[1:])
+    ) else pts
     out: list[Segment] = []
-    for p in pts:
+    for p in ordered:
         if out and _same(out[-1].value, p.value):
             out[-1] = Segment(p.value, out[-1].start, p.time)
         else:
@@ -87,9 +94,9 @@ def changes(segs: list[Segment], start: datetime, end: datetime) -> list[tuple]:
 
 def next_entry(segs: list[Segment], t: datetime, value) -> datetime | None:
     """First CHANGE into `value` after t; a first point (unknown past) does not count."""
-    for when, _, new in changes(segs, t, datetime.max.replace(tzinfo=t.tzinfo)):
-        if when > t and _same(new, value):
-            return when
+    for _, b in zip(segs, segs[1:]):
+        if b.start > t and _same(b.value, value):
+            return b.start
     return None
 
 
@@ -121,33 +128,43 @@ def durations(segs: list[Segment], start: datetime, end: datetime,
 
 
 def maybe_downsampled(pts: list[Point]) -> bool:
-    """Raw times have sub-second digits; downsampled ones are whole seconds.
-
-    readRawData is requested, but the server still downsamples very long series.
+    """Raw times have sub-second digits; downsampled ones are whole seconds, and hitting
+    MAX_POINTS (5000) indicates truncation/downsampling.
     """
-    return len(pts) >= 100 and all(p.time.microsecond == 0 for p in pts)
+    if len(pts) >= 5000:
+        return True
+    if len(pts) < 100:
+        return False
+    interior = pts[1:-1]
+    whole = sum(1 for p in interior if p.time.microsecond == 0)
+    return whole / len(interior) >= 0.95
 
 
 def statistics(segs: list[Segment], start: datetime, end: datetime) -> dict | None:
-    """min, max and time-weighted mean inside the window; None without numeric values."""
+    """min, max and time-weighted mean inside the window; None without finite numeric values."""
     total = weight = 0.0
     seen = []
     for i, s in enumerate(segs):
-        if isinstance(s.value, bool) or not isinstance(s.value, (int, float)):
+        if isinstance(s.value, bool) or not isinstance(s.value, (int, float)) or not math.isfinite(s.value):
             continue
         nxt = segs[i + 1].start if i + 1 < len(segs) else end
         sec = (min(nxt, end, s.end + MAX_STALENESS) - max(s.start, start)).total_seconds()
         if sec > 0:
             seen.append(s.value)
             total, weight = total + s.value * sec, weight + sec
+        elif start <= s.start <= end:
+            # Include momentary in-window values (duplicate timestamp dips or exact end point).
+            seen.append(s.value)
     if not seen:
         return None
-    return {"min": min(seen), "max": max(seen), "mean": total / weight,
+    mean = total / weight if weight > 0 else sum(seen) / len(seen)
+    return {"min": min(seen), "max": max(seen), "mean": mean,
             "known_seconds": weight, "unknown_seconds": round(max(0.0, (end - start).total_seconds() - weight), 3)}
 
 
 def silent_gaps(updates: list[datetime], start: datetime, end: datetime,
                 limit: timedelta = MAX_STALENESS) -> list[tuple[datetime, datetime]]:
     """Parts of [start, end] without any publication for longer than `limit`."""
-    marks = [start, *(u for u in updates if start < u < end), end]
+    in_win = sorted(u for u in updates if start < u < end)
+    marks = [start, *in_win, end]
     return [(a, b) for a, b in zip(marks, marks[1:]) if b - a > limit]

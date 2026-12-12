@@ -99,8 +99,10 @@ def is_instant(value) -> dict | None:
 
 
 def hhmmss(seconds: int) -> str:
-    """Same formatting as ATLAS.js setDurationValue()."""
-    return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+    """Same formatting as ATLAS.js setDurationValue(), safe for negative durations."""
+    sign = "-" if seconds < 0 else ""
+    s = abs(seconds)
+    return f"{sign}{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
 def read_value(partition: str, server: str, obj: str, attr: str) -> dict:
@@ -287,15 +289,65 @@ def get_partition_overview(partition: str) -> dict:
                 "running": state.get("running"), "running_basis": state.get("running_basis"),
                 "reason": state["reason"], "detail": state["detail"],
                 "existing_partitions": state.get("existing_partitions")}
+    run_info = get_run_info(partition)
+    timing = _run_timing(partition, run_info=run_info)
     return {"partition": partition,
-            "available": state.get("available", False),
+            "available": any(x.get("available", False) for x in (state, run_info, timing)),
             "running": state.get("running"),     # None = unknown
             "state": state,
-            "run_info": get_run_info(partition),
-            "timing": get_run_timing(partition)}
+            "run_info": run_info,
+            "timing": timing}
 
 
 # ---------------------------------------------------------------- run status page: panels
+
+def _run_timing(partition: str, run_info: dict | None = None) -> dict:
+    try:
+        o = webis.get_object(partition, "RunParams", "LumiBlock")
+        if "LumiBlockNumber" not in o["attributes"]:
+            lb = missing_attribute(partition, o, "LumiBlockNumber")
+            lb.pop("partition")
+        else:
+            ns = o["attributes"].get("Time")  # absolute time, ns since Unix epoch
+            started_dt = None
+            if isinstance(ns, (int, float)) and not isinstance(ns, bool) and ns > 0:
+                try:
+                    started_dt = datetime.fromtimestamp(ns / 1e9, timezone.utc)
+                except (OSError, OverflowError, ValueError):
+                    started_dt = None
+            lb = {"available": True,
+                  "run_number": o["attributes"].get("RunNumber"),
+                  "lumiblock": o["attributes"]["LumiBlockNumber"],
+                  "started_utc": (started_dt.isoformat(timespec="seconds") if started_dt else None),
+                  "started": (tdaq.describe(started_dt) if started_dt else None),
+                  "is_updated": o["updated"], "source": o["source"]}
+    except webis.WebisError as e:
+        lb = {"available": False, "reason": e.code, "detail": e.description, "source": e.url}
+
+    act = read_value(partition, "RunParams", "RunInfo", "activeTime")
+    if act["available"]:
+        try:
+            sec_int = int(act["value"])
+        except (TypeError, ValueError):
+            act = {"available": False, "reason": "bad_response",
+                   "detail": f"non-numeric activeTime: {act['value']!r}", "source": act["source"]}
+        else:
+            act = {"available": True, "seconds": act["value"], "hhmmss": hhmmss(sec_int),
+                   "is_updated": act["is_updated"], "source": act["source"]}
+
+    if run_info is not None and run_info.get("available"):
+        sor = {"available": True, "time": run_info.get("start_of_run"),
+               "instant": run_info.get("start_of_run_time"),
+               "is_updated": run_info.get("is_updated"), "source": run_info.get("source")}
+    else:
+        sor = read_value(partition, "RunParams", "RunParams", "timeSOR")
+        if sor["available"]:
+            sor = {"available": True, "time": is_time(sor["value"]),
+                   "instant": is_instant(sor["value"]),
+                   "is_updated": sor["is_updated"], "source": sor["source"]}
+
+    return combine(partition, {"lumiblock": lb, "active_time": act, "start_of_run": sor})
+
 
 @tool
 def get_run_timing(partition: str) -> dict:
@@ -311,36 +363,7 @@ def get_run_timing(partition: str) -> dict:
     Each part has its own `available` flag; these objects exist only once a run
     has been started in the partition.
     """
-    try:
-        o = webis.get_object(partition, "RunParams", "LumiBlock")
-        if "LumiBlockNumber" not in o["attributes"]:
-            lb = missing_attribute(partition, o, "LumiBlockNumber")
-            lb.pop("partition")
-        else:
-            ns = o["attributes"].get("Time")  # absolute time, ns since Unix epoch
-            lb = {"available": True,
-                  "run_number": o["attributes"].get("RunNumber"),
-                  "lumiblock": o["attributes"]["LumiBlockNumber"],
-                  "started_utc": (datetime.fromtimestamp(ns / 1e9, timezone.utc)
-                                  .isoformat(timespec="seconds") if ns else None),
-                  "started": (tdaq.describe(datetime.fromtimestamp(ns / 1e9, timezone.utc))
-                              if ns else None),
-                  "is_updated": o["updated"], "source": o["source"]}
-    except webis.WebisError as e:
-        lb = {"available": False, "reason": e.code, "detail": e.description, "source": e.url}
-
-    act = read_value(partition, "RunParams", "RunInfo", "activeTime")
-    if act["available"]:
-        act = {"available": True, "seconds": act["value"], "hhmmss": hhmmss(int(act["value"])),
-               "is_updated": act["is_updated"], "source": act["source"]}
-
-    sor = read_value(partition, "RunParams", "RunParams", "timeSOR")
-    if sor["available"]:
-        sor = {"available": True, "time": is_time(sor["value"]),
-               "instant": is_instant(sor["value"]),
-               "is_updated": sor["is_updated"], "source": sor["source"]}
-
-    return combine(partition, {"lumiblock": lb, "active_time": act, "start_of_run": sor})
+    return _run_timing(partition)
 
 
 @tool

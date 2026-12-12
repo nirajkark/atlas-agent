@@ -49,14 +49,17 @@ def parse_object(raw: list) -> dict:
     """Turn Webis's array format into a dict. Attributes are read by NAME."""
     if not isinstance(raw, list) or len(raw) < 3:
         raise ValueError(f"unexpected Webis object format: {str(raw)[:200]}")
-    name, is_type, updated, *attrs = raw
-    return {
-        "name": name,
-        "type": is_type,
-        "updated": updated,  # as reported by IS: Webis server local time (per Webis API)
-        "attributes": {a["name"]: a["value"] for a in attrs},
-        "descriptions": {a["name"]: a.get("descr", "") for a in attrs},
-    }
+    try:
+        name, is_type, updated, *attrs = raw
+        return {
+            "name": name,
+            "type": is_type,
+            "updated": updated,  # as reported by IS: Webis server local time (per Webis API)
+            "attributes": {a["name"]: a["value"] for a in attrs if isinstance(a, dict)},
+            "descriptions": {a["name"]: a.get("descr", "") for a in attrs if isinstance(a, dict)},
+        }
+    except (KeyError, TypeError, AttributeError) as e:
+        raise ValueError(f"malformed Webis attribute entry: {e}") from e
 
 
 def _get_json(url: str, timeout: float):
@@ -71,8 +74,10 @@ def _get_json(url: str, timeout: float):
         # (seen: 404 invalid_object / invalid_partition / invalid_server)
         try:
             body = r.json()
-            raise WebisError(body.get("error", f"http_{r.status_code}"),
-                             body.get("error_description", r.text[:200]), url)
+            if isinstance(body, dict):
+                raise WebisError(str(body.get("error", f"http_{r.status_code}")),
+                                 str(body.get("error_description", r.text[:200])), url)
+            raise WebisError(f"http_{r.status_code}", r.text[:200], url)
         except ValueError:  # body was not JSON
             raise WebisError(f"http_{r.status_code}", r.text[:200], url)
     try:

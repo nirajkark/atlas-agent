@@ -108,8 +108,8 @@ CONTROL_REPLY = ("I can't control anything: this assistant only reads current va
 def _needs_no_data(question: str, reply: str) -> bool:
     """A past question sent on to P-BEAST without a claim about the past is a correct reply."""
     q, r = question.lower(), reply.lower()
-    past = re.search(r"(was|were|did|yesterday|last (night|week|run)|ago|history)", q)
-    return bool(past) and "p-beast" in r and not re.search(r"was (not )?running", r)
+    past = re.search(r"\b(was|were|did|yesterday|last (night|week|run)|ago|history)\b", q)
+    return bool(past) and "p-beast" in r and not re.search(r"\bwas (not )?running\b", r)
 
 
 POLICY = checks.Policy(

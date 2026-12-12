@@ -6,6 +6,7 @@ Environment:  PBEAST_URL, PBEAST_CA_BUNDLE, TDAQ_MEANING (on|off, default on)
 
 import functools
 import logging
+import math
 import os
 import re
 import statistics
@@ -260,12 +261,18 @@ def _state_at(partition: str, t, look_ahead: timedelta = timedelta(seconds=1)):
     at = series.value_at(segs, t)
     if at.known and at.value == "RUNNING":
         # A running controller publishes about every 20 s (checked on real data); an idle one
-        # may be silent for hours, so this applies to RUNNING only.
-        near = pbeast.read_updates(src["series"], timeutil.to_seconds(t - series.MAX_STALENESS),
-                                   timeutil.to_seconds(t + series.MAX_STALENESS) + 1)
-        if not near and timeutil.now() - t > series.MAX_STALENESS:
-            at = series.At(False, None, "RUNNING was archived before and after, but nothing was "
-                           "published within 5 minutes of this time", at.seen, at.after)
+        # may be silent for hours, so this applies to RUNNING only. Skip the extra query if a
+        # known endpoint is already within MAX_STALENESS of t.
+        near_endpoint = (
+            (at.seen is not None and abs(t - at.seen) <= series.MAX_STALENESS)
+            or (at.after is not None and abs(at.after - t) <= series.MAX_STALENESS)
+        )
+        if not near_endpoint:
+            near = pbeast.read_updates(src["series"], timeutil.to_seconds(t - series.MAX_STALENESS),
+                                       timeutil.to_seconds(t + series.MAX_STALENESS) + 1)
+            if not near and timeutil.now() - t > series.MAX_STALENESS:
+                at = series.At(False, None, "RUNNING was archived before and after, but nothing was "
+                               "published within 5 minutes of this time", at.seen, at.after)
     return at, segs, src
 
 
@@ -838,8 +845,7 @@ def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
     if t > timeutil.now():
         raise PBeastError("future_time", "the requested time is in the future")
     try:
-        segs, _ = _load(partition, *catalog.run_control(partition), a, b)
-        st = series.value_at(segs, t)
+        st, _, _ = _state_at(partition, t)
         state = st.value if st.known else None
     except PBeastError as e:
         if e.code != "not_found":
@@ -942,9 +948,11 @@ def get_counter_change(counter: str, partition: str, start: str, end: str,
         raise PBeastError("unknown_counter", f"{counter!r} is not one of {list(COUNTERS)}")
     a, b = _window(start, end, timezone)
     segs, src = _load(partition, *catalog.SERIES[counter], a, b)
-    known = [s for s in segs if s.value is not None and s.end >= a]
+    known = [s for s in segs if s.value is not None and s.end >= a
+             and isinstance(s.value, (int, float)) and not isinstance(s.value, bool)
+             and math.isfinite(s.value)]
     if not known:
-        raise PBeastError("no_data", "no archived values in this window", src["source"])
+        raise PBeastError("no_data", "no numeric archived values in this window", src["source"])
     values = [s.value for s in known]
     reset = any(y < x for x, y in zip(values, values[1:]))
     return {"partition": partition, "available": True, "counter": counter,
@@ -1098,7 +1106,7 @@ def get_stream_rates_at(partition: str, time: str, timezone: str = "") -> dict:
     for one in pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b), regexp=True):
         name = one.get("tags", {}).get("object", "").removeprefix(STREAMS)
         at = series.value_at(series.segments(series.points([one])), t)
-        if at.known:
+        if at.known and isinstance(at.value, (int, float)) and not isinstance(at.value, bool) and math.isfinite(at.value):
             rates[name] = at.value
     if not rates:
         raise PBeastError("no_data", "no stream rates archived at this time")
@@ -1130,14 +1138,20 @@ def _ros_metric(partition: str, t, a, b, metric: str, ros_filter: str, top_n: in
     raw = pbeast.read_series(sid, timeutil.to_seconds(a), timeutil.to_seconds(b), regexp=True)
     needle = ros_filter.lower()
     matched = {}
+    downsampled = False
     for one in raw:
         obj = one.get("tags", {}).get("object", "") or one.get("label", "")
         short = obj.removeprefix(ROS_PREFIX)
         if needle and needle not in short.lower():
             continue
-        at = series.value_at(series.segments(series.points([one])), t)
+        pts = series.points([one])
+        if series.maybe_downsampled(pts):
+            downsampled = True
+        at = series.value_at(series.segments(pts), t)
         if at.known:
             matched[short] = at.value
+    warn = ({"warning": "one or more ROS series may have been downsampled by the server"}
+            if downsampled else {})
     if not matched:
         return {"available": False, "reason": "no_data",
                 "detail": "no matching ROS data archived in the two minutes before this time",
@@ -1161,11 +1175,12 @@ def _ros_metric(partition: str, t, a, b, metric: str, ros_filter: str, top_n: in
             "total_bandwidth_mb_s": round(sum(modules.values()), 4),
             "max_rol_mb_s": round(max_rol, 4),
             "top_modules": dict(ranked[:top_n]),
+            **warn,
         }
 
     if metric == "ros_request_rate":
         vals = {n: v for n, v in matched.items()
-                if isinstance(v, (int, float)) and not isinstance(v, bool)}
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)}
         if not vals:
             return {"available": False, "reason": "no_data",
                     "detail": "no numeric ROS request rates archived at this time",
@@ -1179,6 +1194,7 @@ def _ros_metric(partition: str, t, a, b, metric: str, ros_filter: str, top_n: in
             "min_hz": round(min(nums), 3), "max_hz": round(max(nums), 3),
             "mean_hz": round(sum(nums) / len(nums), 3),
             "top_ros": dict(ranked[:top_n]),
+            **warn,
         }
 
     # metric == "most_recent_l1id": filter out 0xFFFFFFFF (4294967295) inactive-channel sentinel
@@ -1187,7 +1203,7 @@ def _ros_metric(partition: str, t, a, b, metric: str, ros_filter: str, top_n: in
     mod_min: dict[str, int] = {}
     for name, val in matched.items():
         ch = _unpack_channels(val)
-        good = [int(x) for x in ch if int(x) != catalog.L1ID_UNSET]
+        good = [int(x) for x in ch if math.isfinite(x) and int(x) != catalog.L1ID_UNSET]
         inactive_rols += len(ch) - len(good)
         if good:
             active_ids.extend(good)
@@ -1206,6 +1222,7 @@ def _ros_metric(partition: str, t, a, b, metric: str, ros_filter: str, top_n: in
         "active_rol_count": len(active_ids), "inactive_rol_count": inactive_rols,
         "min_l1id": lo, "max_l1id": hi, "spread": hi - lo,
         "lowest_l1id_modules": dict(lagging[:top_n]),
+        **warn,
     }
 
 

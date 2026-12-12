@@ -125,6 +125,17 @@ def test_conflicting_zone():
     assert code(timeutil.parse, "2025-10-20T08:00Z", "CERN") == "conflicting_timezone"
 
 
+def test_secondary_timeutil_edge_cases():
+    """ISS-033: offset in tz, post-UTC year bounds, whitespace tz, aware+CET seasonal check."""
+    assert timeutil.parse("2025-10-20T08:00", "+02:00").hour == 6
+    assert code(timeutil.parse, "2000-01-01T00:30+02:00") == "bad_time"
+    assert code(timeutil.parse, "2100-12-31T23:30-02:00") == "bad_time"
+    assert code(timeutil.parse, "2025-10-20T08:00", "   ") == "timezone_required"
+    assert timeutil.parse("2025-10-20T08:00Z", "   ").hour == 8
+    assert code(timeutil.parse, "2025-10-20T08:00+01:00", "CET") == "ambiguous_time"
+    assert code(timeutil.to_seconds, datetime(2025, 10, 20, 8, 0)) == "timezone_required"
+
+
 def test_matching_offset_and_zone():
     assert timeutil.parse("2025-10-20T08:00+02:00", "CERN").hour == 6
     assert timeutil.parse("2025-10-20T06:00Z", "UTC").hour == 6
