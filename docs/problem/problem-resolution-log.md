@@ -3,7 +3,7 @@
 > **Repository:** `atlas-agent`  
 > **Branch:** `suyash`  
 > **Last Updated:** 2026-12-12  
-> **Offline Verification:** **392 / 392 tests passing** (`daq1`: 43, `common/tests` + `daq2`: 349; hermetic against dirty `PBEAST_REPLAY` / `PBEAST_URL` env vars).
+> **Offline Verification:** **402 / 402 tests passing** (`daq1`: 49, `common/tests` + `daq2`: 353; hermetic against dirty `PBEAST_REPLAY` / `PBEAST_URL` env vars).
 
 This document tracks **every problem encountered across development, live testing, and the comprehensive engineering audit**, its current resolution status, and the exact changes implemented to resolve it.
 
@@ -13,13 +13,13 @@ This document tracks **every problem encountered across development, live testin
 
 | Status | Count | Notes |
 | :--- | :---: | :--- |
-| **Solved** | 44 | Fully implemented and verified by offline tests / checks |
+| **Solved** | 45 | Fully implemented and verified by offline tests / checks |
 | **Partially Solved** | 2 | Code/tool/judge infrastructure fixed (`ISS-003`, `ISS-004`); live CERN fixture re-recording and LLM benchmark re-run remain |
 | **Deferred** | 2 | Explicitly deferred per project scope (DevOps/Deployment; future WP4 unified live+archive router) |
 
 ---
 
-## 1. Master Audit & Runtime Issues (`ISS-001` – `ISS-042`)
+## 1. Master Audit & Runtime Issues (`ISS-001` – `ISS-043`)
 
 | ID | Severity | Component | Problem Encountered | Status | Commit | What We Did To Solve It |
 | :--- | :---: | :--- | :--- | :---: | :---: | :--- |
@@ -65,6 +65,7 @@ This document tracks **every problem encountered across development, live testin
 | **ISS-040** | Low | `daq2/errors.py`, `daq2/series.py`, `daq2/timeline.py`, `common/tdaq_common/tdaq.py` | Untyped `PBeastError.code: str`; `timeline.ordered()` tie-break put `"starts"` before `"ends"`; `describe()` accepted naive datetimes; `next_entry()` built unnecessary `changes()`. | **Solved** | `abf71fb`, `f7de959` | Added `ErrorCode = Literal[...]`, semantic `"ends"`-before-`"starts"` tie-break, aware-datetime guard in `tdaq.describe()`, and direct `zip()` iteration in `next_entry()`. |
 | **ISS-041** | High | `daq1/server.py`, `daq1/agent.py`, `daq2/agent.py`, `daq2/ui.py` | **Live runtime failure:** Asking *"which partitions are currently running"* looped `get_run_state` 11+ times and hit `MAX_STEPS=12` (`[No answer: step limit reached]`), while singular *"which partition is currently running?"* stopped after 4 checks and falsely claimed `"The only partition..."`. | **Solved** | `b43f9d9` | Added `list_partitions(include_states=True)` checking up to 50 partitions in parallel (`ThreadPoolExecutor(max_workers=6)`) in **1 tool call** with deterministic `conclusion`; updated `daq1/agent.py` prompt; stopped storing failed `[No answer: ...]` turns in chat history. |
 | **ISS-042** | Low | `common/tdaq_common/grounding.py` | **Live runtime false positive:** Reformatting `active_time` (`seconds: 258040`, `hhmmss: "71:40:40"`) into prose (`71 h 40 m 40 s`) triggered `[Check: not found in the tool results, verify before use: 71, 40]` because `grounding.py` did not recognize compound `Xh Ym Zs` duration breakdowns. | **Solved** | `95b1fa3` | Added `DURATION_PROSE` matcher in `grounding.py` verifying `h * 3600 + m * 60 + s` against source `seconds` (±1 s) or exact `HH:MM:SS` strings while continuing to flag fabricated durations and standalone ungrounded numbers; added regression tests. |
+| **ISS-043** | Medium | `daq1/webis.py`, `daq1/server.py` | **Found by the reply contract test (UPG-05):** `list_partitions`, `list_is_servers` and `list_is_objects` crashed with `AttributeError` (no `available: false` reply) when Webis returned JSON of an unexpected shape; `ISS-030` had hardened object parsing but not the listings. | **Solved** | `64bd99f` | `webis.list_*` now raise `WebisError("bad_response")` unless the reply is a list of the expected item type; added `test_contract.py` in `daq1` (12 tools × 5 Webis behaviours) and `daq2` (28 tools × 4 P-BEAST behaviours) requiring every reply to carry `available` and pass `provenance.check`. |
 
 ---
 
