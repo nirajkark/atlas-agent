@@ -81,3 +81,10 @@ def test_error_reasons_reported_and_cleared():
         (at(300), "RootController error cleared", "Calorimeters"),
         (at(400), "RootController error cleared", "LAr")]
     assert ev[0].detail["code"] == "APPLICATION_ERROR"
+
+
+def test_error_flood_is_summarised():
+    many = [[f"App{i}: bad host (BAD_HOST)"] for i in range(213)]
+    ev = timeline.error_events(segs([(0, []), (60, many)]), at(0), at(100), "RootController")
+    assert len(ev) == 11 and ev[-1].detail["more"] == 203
+    assert ev[-1].text == "RootController: 203 more errors reported at the same time"

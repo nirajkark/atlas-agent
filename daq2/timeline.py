@@ -83,15 +83,22 @@ def reason(text: str) -> dict:
             else {"child": None, "text": text, "code": None})
 
 
+# E4 (2 June 2025) fanned out to 200+ reasons at once; list a few per change, count the rest.
+MAX_ERRORS_PER_CHANGE = 10
+
+
 def error_events(segs: list, start: datetime, end: datetime, who: str) -> list[Event]:
-    """Error reasons of the top controller that appear or clear in [start, end]."""
+    """Error reasons of the top controller that appear or clear in [start, end]; at most
+    MAX_ERRORS_PER_CHANGE of each per change, then one event with the number left out."""
     out = []
     for t, old, new in series.changes(segs, start, end):
         before, after = flat(old), flat(new)
-        for r in after:
-            if r not in before:
-                out.append(Event(t, "error", f"{who} error reported: {r}", {**reason(r), "added": True}))
-        for r in before:
-            if r not in after:
-                out.append(Event(t, "error", f"{who} error cleared: {r}", {**reason(r), "added": False}))
+        for word, rs, added in (("reported", [r for r in after if r not in before], True),
+                                ("cleared", [r for r in before if r not in after], False)):
+            for r in rs[:MAX_ERRORS_PER_CHANGE]:
+                out.append(Event(t, "error", f"{who} error {word}: {r}", {**reason(r), "added": added}))
+            if len(rs) > MAX_ERRORS_PER_CHANGE:
+                more = len(rs) - MAX_ERRORS_PER_CHANGE
+                out.append(Event(t, "error", f"{who}: {more} more errors {word} at the same time",
+                                 {"more": more, "added": added}))
     return out
