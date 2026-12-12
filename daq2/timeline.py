@@ -7,6 +7,8 @@ time are not evidence that one led to the other.
 from dataclasses import dataclass, field
 from datetime import datetime
 
+import series
+
 # Order of kinds at the same instant: outside conditions first, then the run, then its signals.
 KINDS = ("beam", "run", "state", "fault", "error", "rate", "stop_reason")
 
@@ -22,3 +24,9 @@ class Event:
 def ordered(events: list[Event]) -> list[Event]:
     """Events by time; at the same instant by KINDS, then by text, so the order is stable."""
     return sorted(events, key=lambda e: (e.time, KINDS.index(e.kind), e.text))
+
+
+def state_events(segs: list, start: datetime, end: datetime) -> list[Event]:
+    """One event per Run Control state change in [start, end]."""
+    return [Event(t, "state", f"Run Control state {old} -> {new}", {"from": old, "to": new})
+            for t, old, new in series.changes(segs, start, end)]
