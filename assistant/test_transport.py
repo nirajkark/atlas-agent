@@ -22,3 +22,23 @@ def test_meaning_switch_reaches_the_archive_half(monkeypatch):
     off = asyncio.run(names())
     assert len(off) == 32 and "past_get_incident_timeline" not in off
     assert "past_get_state_at" in off and "now_get_run_state" in off
+
+
+def test_reference_question_end_to_end_on_the_replay(monkeypatch):
+    """The project's reference example through the combined server, as a child process."""
+    import asyncio
+    import pytest
+    from fastmcp import Client
+    fixtures = transport.HERE.parent / "daq2" / "bench" / "fixtures"
+    if not (fixtures / "REF.json").exists():
+        pytest.skip("fixtures are not in git; record them with daq2/bench/record.py")
+    monkeypatch.setenv("PBEAST_REPLAY", str(fixtures))
+
+    async def ask():
+        async with Client(transport.server_transport()) as c:
+            r = await c.call_tool("past_get_state_at", {"partition": "ATLAS",
+                                  "time": "2025-10-20T08:00", "timezone": "CERN"})
+            return r.structured_content
+    r = asyncio.run(ask())
+    assert r["state"] == "NONE" and r["running"] is False
+    assert r["next_running"]["cern_local"] == "2025-10-20 08:16:28 CEST"
