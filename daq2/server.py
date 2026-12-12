@@ -485,22 +485,34 @@ def get_incident_timeline(start: str, end: str, timezone: str = "", partition: s
     who = catalog.run_control(partition)[2].removeprefix("RunCtrl.")
     ssegs, src = _load(partition, *catalog.run_control(partition), a - LOOK_BACK, b)
     events = timeline.state_events(ssegs, a, b)
-    fsegs, _ = _load(partition, *catalog.run_control(partition, "fault"), a - LOOK_BACK, b)
-    events += timeline.fault_events(fsegs, a, b, who)
-    esegs, _ = _load(partition, *catalog.run_control(partition, "errorReasons"), a - LOOK_BACK, b)
-    events += timeline.error_events(esegs, a, b, who)
-    bsegs, _ = _lhc("beam_mode", a - LOOK_BACK, b)
-    events += timeline.beam_events(bsegs, a, b)
-    stop = [_load(partition, "StopWhileBeamInfo", attr, "RunParams.StopWhileBeam", a, b, prev=0)[0]
-            for attr in ("reasonString", "causedByString")]
-    events += timeline.stop_reason_events(*stop, a, b)
-    nsegs, _ = _load(partition, *catalog.SERIES["run_number"], a - LOOK_BACK, b, prev=RUN_PREV)
-    events += timeline.run_events(nsegs, a, b)
+    unavailable = []
+
+    def part(name, read, to_events):
+        """One more source; if it cannot be read, say so instead of failing the timeline."""
+        nonlocal events
+        try:
+            events += to_events(read())
+        except PBeastError as e:
+            unavailable.append({"source": name, "reason": e.code, "detail": e.detail})
+
+    rc = lambda attr: _load(partition, *catalog.run_control(partition, attr), a - LOOK_BACK, b)[0]
+    part("fault flag", lambda: rc("fault"), lambda g: timeline.fault_events(g, a, b, who))
+    part("error reasons", lambda: rc("errorReasons"), lambda g: timeline.error_events(g, a, b, who))
+    part("LHC beam mode", lambda: _lhc("beam_mode", a - LOOK_BACK, b)[0],
+         lambda g: timeline.beam_events(g, a, b))
+    part("stop reason", lambda: [
+        _load(partition, "StopWhileBeamInfo", attr, "RunParams.StopWhileBeam", a, b, prev=0)[0]
+        for attr in ("reasonString", "causedByString")],
+        lambda g: timeline.stop_reason_events(*g, a, b))
+    part("run number", lambda: _load(partition, *catalog.SERIES["run_number"], a - LOOK_BACK, b,
+                                     prev=RUN_PREV)[0],
+         lambda g: timeline.run_events(g, a, b))
     kept, left = timeline.cap(events)
     return {"partition": partition, "available": bool(ssegs), "rule": TIMELINE_RULE,
             "from": timeutil.describe(a), "to": timeutil.describe(b),
             "counts": timeline.counts(events), "events": [timeline.as_dict(e) for e in kept],
-            "left_out": left, "source": src["source"], "cause": "not recorded in the archive"}
+            "left_out": left, "unavailable": unavailable, "source": src["source"],
+            "cause": "not recorded in the archive"}
 
 
 MAX_REASONS = 20

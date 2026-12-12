@@ -847,3 +847,22 @@ def test_no_data_after_the_archive_end_says_not_archived_yet(monkeypatch):
     r = call("get_state_at", partition="ATLAS", time="2026-12-09T10:00", timezone="CERN")
     assert r.get("reason") != "not_archived_yet"          # before the newest data: no note
     srv._fresh.clear()
+
+
+# -- incident timeline (upgrade plan A1) ----------------------------------------------------
+
+def test_timeline_reports_a_missing_source_instead_of_failing(monkeypatch):
+    """Like E10, recorded without fault, errors or LHC values."""
+    import series
+    def load(partition, cls, attr, obj, a, b, prev=60):
+        if attr != "state":
+            raise srv.PBeastError("not_recorded", f"{attr} was not recorded")
+        pts = [series.Point(T0 + timedelta(seconds=s), v)
+               for s, v in [(-600, "CONNECTED"), (300, "RUNNING"), (3000, "RUNNING")]]
+        return series.segments(pts), {"series": "x", "source": "fake"}
+    monkeypatch.setattr(srv, "_load", load)
+    r = call("get_incident_timeline", start="2025-10-20T08:00", end="2025-10-20T09:00",
+             timezone="CERN")
+    assert r["available"] and r["counts"] == {"state": 1}
+    assert {u["source"] for u in r["unavailable"]} == {"fault flag", "error reasons",
+                                                     "LHC beam mode", "stop reason", "run number"}
