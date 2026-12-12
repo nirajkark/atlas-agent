@@ -157,3 +157,9 @@ def stop_reason_events(reason_segs: list, by_segs: list, start: datetime,
                          + (f" (caused by {cause})" if cause else ""),
                          {"reason": why, "caused_by": cause}))
     return out
+
+
+def run_events(segs: list, start: datetime, end: datetime) -> list[Event]:
+    """A new run number in [start, end] (from LumiBlock, republished during a run)."""
+    return [Event(t, "run", f"Run number {old} -> {new}", {"from": old, "to": new})
+            for t, old, new in series.changes(segs, start, end) if new is not None]

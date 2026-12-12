@@ -117,3 +117,9 @@ def test_recorded_stop_reason():
     assert e.text == "Stop reason recorded by Run Control: BeamDump (caused by LHC)"
     assert e.detail == {"reason": "BeamDump", "caused_by": "LHC"}
     assert timeline.stop_reason_events(r, c, at(200), at(500)) == []
+
+
+def test_new_run_number():
+    s = segs([(0, 498010), (100, 498010), (700, 498011)])
+    (e,) = timeline.run_events(s, at(0), at(800))
+    assert e.time == at(700) and e.text == "Run number 498010 -> 498011"
