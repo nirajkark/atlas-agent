@@ -62,6 +62,13 @@ DATE_WORDS_MDY = re.compile(
     r"\s+(\d{1,2}),?\s+(\d{4})\b", re.I
 )
 DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b")
+# Compound prose durations with >= 2 units: "71 h 40 m 40 s", "15 min 42 sec", "2 hours 5 minutes".
+DURATION_PROSE = re.compile(
+    r"\b(?:(?P<h>\d+)\s*(?:hours?|hrs?|h)\b(?:\s*,?\s*(?:and\s+)?(?P<m>\d+)\s*(?:minutes?|mins?|m)\b)?"
+    r"(?:\s*,?\s*(?:and\s+)?(?P<s>\d+)\s*(?:seconds?|secs?|s)\b)?"
+    r"|(?P<m2>\d+)\s*(?:minutes?|mins?|m)\b\s*,?\s*(?:and\s+)?(?P<s2>\d+)\s*(?:seconds?|secs?|s)\b)",
+    re.I,
+)
 LIST_MARK = re.compile(r"^\s*\d+[.)]\s", re.M)
 # Unit factors a model may apply to a tool value (k, M, G, %, s -> min/h, h -> min ...).
 SCALES = (1, 1e-3, 1e-6, 1e-9, 1e3, 1e6, 100, 0.01, 1 / 60, 1 / 3600, 60, 3600, 1 / 1024,
@@ -237,6 +244,20 @@ def ungrounded(answer: str, sources: str) -> list[str]:
 
     for m in LIST_MARK.finditer(text):
         used.append(m.span())
+
+    # Compound prose durations ("71 h 40 m 40 s", "15 min 42 sec"): verify total seconds.
+    for m in DURATION_PROSE.finditer(text):
+        h_raw, m_raw, s_raw = m.group("h"), m.group("m") or m.group("m2"), m.group("s") or m.group("s2")
+        parts_present = sum(x is not None for x in (h_raw, m_raw, s_raw))
+        if parts_present < 2:
+            continue          # single-unit durations ("15.7 min") are checked by NUMBER + SCALES
+        used.append(m.span())
+        h_v, m_v, s_v = int(h_raw or 0), int(m_raw or 0), int(s_raw or 0)
+        total = h_v * 3600 + m_v * 60 + s_v
+        tol = 1 if s_raw is not None else 60
+        colon_exact = f"{h_v:02d}:{m_v:02d}:{s_v:02d}" in sources or f"{h_v}:{m_v:02d}:{s_v:02d}" in sources
+        if not colon_exact and not any(abs(total - v) <= tol for v in src_secs):
+            bad.append(m[0].strip())
 
     for m in NUMBER.finditer(text):
         if any(a <= m.start() < b for a, b in used):

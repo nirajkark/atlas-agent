@@ -3,7 +3,7 @@
 > **Repository:** `atlas-agent`  
 > **Branch:** `suyash`  
 > **Last Updated:** 2026-12-12  
-> **Offline Verification:** **389 / 389 tests passing** (`daq1`: 43, `common/tests` + `daq2`: 346; hermetic against dirty `PBEAST_REPLAY` / `PBEAST_URL` env vars).
+> **Offline Verification:** **390 / 390 tests passing** (`daq1`: 43, `common/tests` + `daq2`: 347; hermetic against dirty `PBEAST_REPLAY` / `PBEAST_URL` env vars).
 
 This document tracks **every problem encountered across development, live testing, and the comprehensive engineering audit**, its current resolution status, and the exact changes implemented to resolve it.
 
@@ -13,13 +13,13 @@ This document tracks **every problem encountered across development, live testin
 
 | Status | Count | Notes |
 | :--- | :---: | :--- |
-| **Solved** | 43 | Fully implemented and verified by offline tests / checks |
+| **Solved** | 44 | Fully implemented and verified by offline tests / checks |
 | **Partially Solved** | 2 | Code/tool/judge infrastructure fixed (`ISS-003`, `ISS-004`); live CERN fixture re-recording and LLM benchmark re-run remain |
 | **Deferred** | 2 | Explicitly deferred per project scope (DevOps/Deployment; future WP4 unified live+archive router) |
 
 ---
 
-## 1. Master Audit & Runtime Issues (`ISS-001` – `ISS-041`)
+## 1. Master Audit & Runtime Issues (`ISS-001` – `ISS-042`)
 
 | ID | Severity | Component | Problem Encountered | Status | Commit | What We Did To Solve It |
 | :--- | :---: | :--- | :--- | :---: | :---: | :--- |
@@ -64,6 +64,7 @@ This document tracks **every problem encountered across development, live testin
 | **ISS-039** | Low | `daq2/conftest.py`, `daq2/test_*.py` | `conftest.py` leaked shell `PBEAST_REPLAY`/`PBEAST_URL`; `sim_pbeast.py` had 0% coverage; `test_replay.py` bundled 8 unrelated `judge.py` tests + `sys.path` hacks. | **Solved** | `7178807`, `f7de959` | Isolated env vars in `conftest.py`, split judge tests into `daq2/bench/test_judge.py`, added `daq2/test_sim_pbeast.py`, and added +45 targeted regression tests overall. |
 | **ISS-040** | Low | `daq2/errors.py`, `daq2/series.py`, `daq2/timeline.py`, `common/tdaq_common/tdaq.py` | Untyped `PBeastError.code: str`; `timeline.ordered()` tie-break put `"starts"` before `"ends"`; `describe()` accepted naive datetimes; `next_entry()` built unnecessary `changes()`. | **Solved** | `abf71fb`, `f7de959` | Added `ErrorCode = Literal[...]`, semantic `"ends"`-before-`"starts"` tie-break, aware-datetime guard in `tdaq.describe()`, and direct `zip()` iteration in `next_entry()`. |
 | **ISS-041** | High | `daq1/server.py`, `daq1/agent.py`, `daq2/agent.py`, `daq2/ui.py` | **Live runtime failure:** Asking *"which partitions are currently running"* looped `get_run_state` 11+ times and hit `MAX_STEPS=12` (`[No answer: step limit reached]`), while singular *"which partition is currently running?"* stopped after 4 checks and falsely claimed `"The only partition..."`. | **Solved** | `b43f9d9` | Added `list_partitions(include_states=True)` checking up to 50 partitions in parallel (`ThreadPoolExecutor(max_workers=6)`) in **1 tool call** with deterministic `conclusion`; updated `daq1/agent.py` prompt; stopped storing failed `[No answer: ...]` turns in chat history. |
+| **ISS-042** | Low | `common/tdaq_common/grounding.py` | **Live runtime false positive:** Reformatting `active_time` (`seconds: 258040`, `hhmmss: "71:40:40"`) into prose (`71 h 40 m 40 s`) triggered `[Check: not found in the tool results, verify before use: 71, 40]` because `grounding.py` did not recognize compound `Xh Ym Zs` duration breakdowns. | **Solved** | *(latest)* | Added `DURATION_PROSE` matcher in `grounding.py` verifying `h * 3600 + m * 60 + s` against source `seconds` (±1 s) or exact `HH:MM:SS` strings while continuing to flag fabricated durations and standalone ungrounded numbers; added regression tests. |
 
 ---
 

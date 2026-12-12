@@ -87,3 +87,14 @@ def test_grounding_sign_preservation_iso_offsets_and_markdown_zone_repair():
     fixed_text, fixed = repair_zones("Published at **01:24:05** **CET**.", SRC)
     assert fixed_text == "Published at **01:24:05** **CEST**." and len(fixed) == 1
     assert "345" in ungrounded("Blocks 12 345.", sources_of("", [{"blocks": 12345}]))
+
+
+def test_prose_compound_durations_verified_by_total_seconds():
+    """ISS-042: '71 h 40 m 40 s' matches seconds=258040 / hhmmss='71:40:40'; fabricated fails."""
+    src = sources_of("Is it taking data?", [{"active_time": {"seconds": 258040, "hhmmss": "71:40:40"}}])
+    assert ungrounded("Active time 71\u202fh\u202f40\u202fm\u202f40\u202fs.", src) == []
+    assert ungrounded("Active time 71 hours 40 minutes.", src) == []
+    assert ungrounded("Active time 71 h 45 m 0 s.", src) == ["71 h 45 m 0 s"]
+    assert ungrounded("There were 71 controllers.", src) == ["71"]
+    assert bad("It took 15 min 42 sec.") == []
+    assert bad("It took 15 min 59 sec.") == ["15 min 59 sec"]
