@@ -33,8 +33,8 @@ def test_every_tool_stays_read_only():
         async with Client(server.mcp) as c:
             return await c.list_tools()
     for t in asyncio.run(go()):
-        assert t.annotations and t.annotations.readOnlyHint is True, t.name
-        assert t.annotations.destructiveHint is not True, t.name
+        assert t.annotations and t.annotations.read_only_hint is True, t.name
+        assert t.annotations.destructive_hint is not True, t.name
 
 
 def call(name, **args):
