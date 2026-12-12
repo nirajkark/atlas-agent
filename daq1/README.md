@@ -97,7 +97,7 @@ echo "AIGW_API_KEY=..." > .env && chmod 600 .env                 # git-ignored
 
 ## Own standalone partition (PDF prerequisite)
 
-A private partition `nkarki_daq1` runs on the DAQ-1 VM, isolated from the shared testbed by a
+A private partition `mytest_daq1` (default `PART="${USER}_daq1"`) runs on the DAQ-1 VM, isolated from the shared testbed by a
 **private IPC** (`TDAQ_IPC_INIT_REF=file:~/tdaq/ipc_root.ref`), with its own Webis on port 8081.
 Copy [`vm/partition.sh`](vm/partition.sh) to the VM (`~/tdaq/`) and run it there:
 
@@ -112,8 +112,8 @@ Copy [`vm/partition.sh`](vm/partition.sh) to the VM (`~/tdaq/`) and run it there
 From the Mac: tunnel port 8081 as well, and point the tools at it:
 
 ```bash
-ssh -f -N -o ExitOnForwardFailure=yes -L 8081:127.0.0.1:8081 nkarki@vm-onlsw-ai-is.cern.ch
-uv run python agent.py -w http://127.0.0.1:8081 -q "What is the current status of the nkarki_daq1 partition?"
+ssh -f -N -o ExitOnForwardFailure=yes -L 8081:127.0.0.1:8081 <username>@vm-onlsw-ai-is.cern.ch
+uv run python agent.py -w http://127.0.0.1:8081 -q "What is the current status of the mytest_daq1 partition?"
 ```
 
 Demo transcript: [`evals/20261120-own-partition-demo.md`](evals/20261120-own-partition-demo.md).

@@ -254,15 +254,15 @@ What each step looked like in practice:
 | Start Webis | `webis_server -p 8080 -a 127.0.0.1` (read-only: **never** `-W`) |
 | First query | `curl -s "http://127.0.0.1:8080/info/current?format=json"` |
 
-**Own partition (done).** `nkarki_daq1` runs on `vm-onlsw-ai-is` with a **private IPC**, so it
+**Own partition (done).** A private partition (e.g. `mytest_daq1`, default `PART="${USER}_daq1"`) runs on `vm-onlsw-ai-is` with a **private IPC**, so it
 does not appear in the shared testbed list:
 
 ```bash
 export TDAQ_IPC_INIT_REF=file:$HOME/tdaq/ipc_root.ref   # private phone book
 ipc_server &                                            # private "initial" partition
-pm_part_hlt.py -p nkarki_daq1                           # -> nkarki_daq1.data.xml
-setup_daq -d nkarki_daq1.data.xml -p nkarki_daq1 -ng -ne -nc
-rc_sender -p nkarki_daq1 -n RootController -c INITIALIZE   # then CONFIGURE, CONNECT, START, STOP
+pm_part_hlt.py -p mytest_daq1                           # -> mytest_daq1.data.xml
+setup_daq -d mytest_daq1.data.xml -p mytest_daq1 -ng -ne -nc
+rc_sender -p mytest_daq1 -n RootController -c INITIALIZE   # then CONFIGURE, CONNECT, START, STOP
 webis_server -p 8081 -a 127.0.0.1 &                     # second Webis, sees only the private IPC
 ```
 
@@ -333,7 +333,7 @@ the Mac, an **SSH tunnel** maps Mac port 8080 → VM port 8080:
 
 ```bash
 ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
-    -L 8080:127.0.0.1:8080 nkarki@vm-onlsw-ai-is.cern.ch
+    -L 8080:127.0.0.1:8080 <username>@vm-onlsw-ai-is.cern.ch
 ```
 
 Run it **on the Mac**. (Running it on the VM fails with `Address already in use`, because
@@ -645,7 +645,7 @@ flowchart TD
 | 1 | CERN account; eduVPN optional | ✅ | — |
 | 2 | VM on CERN OpenStack | ✅ provided by the supervisor: `vm-onlsw-ai-is` (DAQ-1); `vm-onlsw-ai-pbeast` is for DAQ-2 | §4 |
 | 3 | Load tdaq-14-00-00 | ✅ | §4 |
-| 4 | **Run a standalone partition on your VM** | ✅ `nkarki_daq1` on `vm-onlsw-ai-is`, private IPC, driven NONE → RUNNING → CONNECTED (`daq1/vm/partition.sh`) | §4 |
+| 4 | **Run a standalone partition on your VM** | ✅ Standalone partition on `vm-onlsw-ai-is`, private IPC, driven NONE → RUNNING → CONNECTED (`daq1/vm/partition.sh`) | §4 |
 | 5 | Identify relevant services | ✅ RunCtrl, RunParams, DF, DQM, LHC | §6.2 |
 | 6 | Retrieve example operational data | ✅ | §6.3 |
 | 7 | Webis running; `curl …/info/current?format=json` | ✅ | §3.4, §5 |
@@ -712,9 +712,9 @@ is_ls -p mytest -n RunCtrl                  # objects in one IS server
 pgrep -af webis_server || nohup webis_server -p 8080 -a 127.0.0.1 > ~/webis.log 2>&1 &
 
 # --- on the Mac (eduVPN on) ---------------------------------------------
-kinit nkarki@CERN.CH                        # Kerberos ticket (~1 day): password-free ssh/tunnel
+kinit <username>@CERN.CH                        # Kerberos ticket (~1 day): password-free ssh/tunnel
 ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
-    -L 8080:127.0.0.1:8080 nkarki@vm-onlsw-ai-is.cern.ch      # keep open
+    -L 8080:127.0.0.1:8080 <username>@vm-onlsw-ai-is.cern.ch      # keep open
 curl -s "http://127.0.0.1:8080/info/current?format=json"            # tunnel check
 
 cd daq1

@@ -344,6 +344,6 @@ def test_overview_partition_not_up(monkeypatch):
 
 
 def test_list_partitions_explains_absence(monkeypatch):
-    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "nkarki_daq1"])
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "mytest_daq1"])
     r = call("list_partitions")
     assert "not in this list is not up in IS, so it is not running" in r["note"]

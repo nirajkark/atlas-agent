@@ -102,6 +102,14 @@ def test_client_uses_fixtures_when_asked(tmp_path, monkeypatch):
     assert pts[0]["datapoints"][0][1] == "NONE"
 
 
+def test_invalid_and_redos_regex_raise_pbeast_error():
+    st = store()
+    for pat in ("[unclosed", "(a+)+$", "a" * 300):
+        with pytest.raises(PBeastError) as e:
+            st.read_series({"id": pat, "from": S, "to": S + 10, "isRegexp": "true"})
+        assert e.value.code == "bad_request"
+
+
 # -- judge --------------------------------------------------------------------------------
 
 def test_judge_taking_data():

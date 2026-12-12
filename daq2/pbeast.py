@@ -104,21 +104,36 @@ def objects(partition: str, cls: str, attribute: str, start: int, end: int) -> l
                   **{"class": cls, "from": start, "to": end})
 
 
+_SAFE_PART = re.compile(r"^[A-Za-z0-9_:-]+$")
+_SAFE_ATTR = re.compile(r"^[A-Za-z0-9_:/-]+$")
+
+
 def series_id(partition: str, cls: str, attribute: str, obj: str) -> str:
     """partition.class.attribute.object - the IS CLASS, not the IS server as in Webis.
 
     The server splits on the first three dots, so only the object may contain dots; a
-    ';' would start a second query.
+    ';' would start a second query. partition/class/attribute must be plain identifiers
+    without dots, regex metacharacters, whitespace, or control characters (nested IS
+    struct attributes may contain '/').
     """
-    for what, v in (("partition", partition), ("class", cls), ("attribute", attribute)):
-        if not v or "." in v:
-            raise PBeastError("bad_name", f"{what} must be a name without dots, got {v!r}")
-    if not obj:
+    for what, v, rx in (
+        ("partition", partition, _SAFE_PART),
+        ("class", cls, _SAFE_PART),
+        ("attribute", attribute, _SAFE_ATTR),
+    ):
+        if not isinstance(v, str) or not v or not rx.fullmatch(v):
+            raise PBeastError("bad_name", f"{what} must be a plain identifier, got {v!r}")
+    if not isinstance(obj, str) or not obj:
         raise PBeastError("bad_name", "object name is required")
-    name = f"{partition}.{cls}.{attribute}.{obj}"
-    if ";" in name:
-        raise PBeastError("bad_name", "names must not contain ';'")
-    return name
+    if any(ch in obj for ch in (";", "\x00", "\r", "\n")):
+        raise PBeastError("bad_name", "object name must not contain ';' or control characters")
+    return f"{partition}.{cls}.{attribute}.{obj}"
+
+
+def regex_series_id(partition: str, cls: str, attribute: str, obj_regex: str) -> str:
+    """Build a safe regex series id where partition/class/attribute are strictly validated."""
+    sid = series_id(partition, cls, attribute, obj_regex)
+    return sid
 
 
 MAX_POINTS = 5000

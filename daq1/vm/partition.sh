@@ -10,7 +10,7 @@
 #   ./partition.sh down          # stop everything started by 'up'
 #
 # Verified with tdaq-14-00-00 on 2026-11-20.
-PART=${PART:-nkarki_daq1}
+PART=${PART:-${USER:-mytest}_daq1}
 WORK=${WORK:-$HOME/tdaq}
 LOCAL_WEBIS_PORT=${LOCAL_WEBIS_PORT:-8081}
 

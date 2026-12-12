@@ -22,6 +22,21 @@ from errors import PBeastError
 MS = 1000
 
 
+_MAX_REGEX_LEN = 256
+_NESTED_QUANTIFIER = re.compile(r"\([^)]*[+*?][^)]*\)[+*?{]")
+
+
+def _compile_series_regex(pattern: str) -> re.Pattern:
+    if not isinstance(pattern, str) or len(pattern) > _MAX_REGEX_LEN:
+        raise PBeastError("bad_request", f"invalid or overly long series regex: {pattern!r}")
+    if _NESTED_QUANTIFIER.search(pattern):
+        raise PBeastError("bad_request", f"unsafe nested quantifier in series regex: {pattern!r}")
+    try:
+        return re.compile(pattern)
+    except re.error as e:
+        raise PBeastError("bad_request", f"invalid series regex {pattern!r}: {e}") from e
+
+
 def _key(partition: str, cls: str, attribute: str) -> str:
     return f"{partition}.{cls}.{attribute}"
 
@@ -96,7 +111,7 @@ class Store:
         sid, lo, hi = params["id"], int(params["from"]) * MS, int(params["to"]) * MS
         prev = int(params.get("prevInterval", 0)) * MS
         if str(params.get("isRegexp", "true")).lower() == "true":
-            rx = re.compile(sid)
+            rx = _compile_series_regex(sid)
             ids = [i for i in self.series if rx.fullmatch(i)]
             if not ids:
                 raise PBeastError("not_recorded", f"no recorded series matches {sid!r}")

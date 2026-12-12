@@ -28,9 +28,21 @@ class WebisError(Exception):
         self.url = url
 
 
+def _seg(value: str, what: str) -> str:
+    """Validate and URL-encode a single Webis path segment (no traversal or slashes)."""
+    if not isinstance(value, str) or not value or value in (".", ".."):
+        raise WebisError("invalid_name", f"invalid {what}: {value!r}", WEBIS_URL)
+    if any(ch in value for ch in ("/", "\\", "\x00", "\r", "\n", "?", "#")):
+        raise WebisError("invalid_name", f"{what} must not contain path separators or control chars: {value!r}", WEBIS_URL)
+    return quote(value, safe=":.-_")
+
+
 def object_url(partition: str, server: str, obj: str) -> str:
-    # quote() keeps ':' and '.' readable but escapes spaces etc.
-    return _url(f"/info/current/{partition}/is/{server}/{server}.{obj}")
+    p, s = _seg(partition, "partition"), _seg(server, "server")
+    o = _seg(f"{server}.{obj}", "object") if obj and isinstance(obj, str) and not any(
+        ch in obj for ch in ("/", "\\", "\x00", "\r", "\n", "?", "#")
+    ) and obj not in (".", "..") else _seg("", "object")
+    return f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is/{s}/{o}"
 
 
 def parse_object(raw: list) -> dict:
@@ -70,7 +82,7 @@ def _get_json(url: str, timeout: float):
 
 
 def _url(path: str) -> str:
-    return WEBIS_URL + quote(path, safe="/:.-_")
+    return WEBIS_URL.rstrip("/") + quote(path, safe="/:.-_")
 
 
 def get_object(partition: str, server: str, obj: str, timeout: float = 5.0) -> dict:
@@ -87,14 +99,16 @@ def get_object(partition: str, server: str, obj: str, timeout: float = 5.0) -> d
 
 def list_partitions(timeout: float = 5.0) -> list[str]:
     """Names of all partitions known to IPC, e.g. ["initial", "mytest"]."""
-    return _get_json(_url("/info/current"), timeout)
+    return _get_json(f"{WEBIS_URL.rstrip('/')}/info/current", timeout)
 
 
 def list_servers(partition: str, timeout: float = 5.0) -> list[dict]:
     """IS servers of a partition: [{name, owner, host, pid, time, ctime}, ...]."""
-    return _get_json(_url(f"/info/current/{partition}/is"), timeout)
+    p = _seg(partition, "partition")
+    return _get_json(f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is", timeout)
 
 
 def list_objects(partition: str, server: str, timeout: float = 10.0) -> list[dict]:
     """Objects in one IS server: [{name, type, time}, ...]."""
-    return _get_json(_url(f"/info/current/{partition}/is/{server}"), timeout)
+    p, s = _seg(partition, "partition"), _seg(server, "server")
+    return _get_json(f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is/{s}", timeout)
