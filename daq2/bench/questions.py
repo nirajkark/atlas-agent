@@ -129,6 +129,63 @@ def rate_drops(a, b):
     return (True, clock(low[0] * 1000)) if low else (False, None)
 
 
+STOP_STEPS = ("ROIBSTOPPED", "DCSTOPPED", "HLTSTOPPED", "SFOSTOPPED", "GTHSTOPPED")
+
+
+def first_change(p, a, b):
+    """(ms, new value) of the first change of a raw series inside [a, b] (seconds)."""
+    for (t0, v0), (t1, v1) in zip(p, p[1:]):
+        if v1 != v0 and a * 1000 <= t1 <= b * 1000:
+            return t1, v1
+    return None
+
+
+def timeline_key(a, b):
+    """Key moments of what happened in [a, b] (seconds), from raw points, independent of the
+    server: first and last state change, longest stop step, first fault set, recorded stop
+    reason, first beam-mode change, first rate drop. [[HH:MM, keyword], ...] in time order;
+    [] when nothing happened."""
+    items = []
+    st = pts(RC("state"), a - 900, b + 60)
+    ch = [(t1, v1) for (t0, v0), (t1, v1) in zip(st, st[1:])
+          if v1 != v0 and a * 1000 <= t1 <= b * 1000 and v1 is not None]
+    if ch:
+        items += [(ch[0][0], ch[0][1]), (ch[-1][0], ch[-1][1])]
+        steps = [(t, v, (ch[i + 1][0] if i + 1 < len(ch) else b * 1000) - t)
+                 for i, (t, v) in enumerate(ch) if v in STOP_STEPS]
+        if steps:
+            t, v, _ = max(steps, key=lambda x: x[2])
+            items.append((t, v))
+    f = pts(RC("fault"), a - 900, b + 60)
+    on = next((t1 for (t0, v0), (t1, v1) in zip(f, f[1:])
+               if v1 in (1, True) and v0 not in (1, True) and a * 1000 <= t1 <= b * 1000), None)
+    if on:
+        items.append((on, "fault"))
+    why = pbeast.series_id("ATLAS", "StopWhileBeamInfo", "reasonString", "RunParams.StopWhileBeam")
+    for t, v in pts(why, a, b):
+        if a * 1000 <= t <= b * 1000 and v:
+            items.append((t, ", ".join(x[0] if isinstance(x, list) else str(x) for x in v)))
+            break
+    beam = first_change(pts(C("beam_mode"), a - LHC_HELD, b + 60), a, b)
+    if beam and beam[1]:
+        items.append(beam)
+    drop, first_at = rate_drops(a, b)
+    if drop:
+        d = datetime.fromtimestamp(a, CERN)
+        hh, mm, ss = map(int, first_at.split(":"))
+        t = d.replace(hour=hh, minute=mm, second=ss)
+        if t.timestamp() < a:                       # crossed midnight
+            t += timedelta(days=1)
+        items.append((int(t.timestamp() * 1000), "rate"))
+    seen, out = set(), []
+    for t, k in sorted(items):
+        key = (clock(t)[:5], k)
+        if key not in seen:
+            seen.add(key)
+            out.append([clock(t)[:5], k])
+    return out
+
+
 def children(t):
     v = check_llm.at(pts(RC("badChildren"), t - 900, t + 3600), t)
     return [x[0] if isinstance(x, list) else x for x in (v or [])]
@@ -172,6 +229,12 @@ def per_case(case):
                      f"between {ha} and {hb} CERN time on {day}?", "drops", drop, first=first_at,
                      note="drop = RUNNING and L1 rate 0 or below 10% of the median rate while "
                      "RUNNING in the window"))
+        if not case.light:
+            out.append(q(case.name, "timeline", f"What happened to ATLAS between {ha} and {hb} "
+                         f"CERN time on {day}? List the events in order.", "timeline",
+                         timeline_key(a, b), note="key moments: first and last state change, "
+                         "longest stop step, fault set, recorded stop reason, beam mode change, "
+                         "rate drop; each with its minute, in time order"))
     if case.light:
         return out
     t1, t2, _ = times(case, 3)
