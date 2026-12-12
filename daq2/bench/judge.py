@@ -77,6 +77,12 @@ def verdict(q: dict, answer: str) -> tuple[bool, str]:
             missing = [n for n in q.get("names", [])[:1] if norm(n) not in norm(a)]
             return not missing, f"expected yes, naming {q.get('names', [])[:1]}"
         return ok, f"expected {exp}"
+    if j == "drops":
+        ok = yesno(a, exp)
+        if ok and exp:
+            hm = q["first"][:5]
+            return hm in plain(a), f"expected yes, first drop at {hm}"
+        return ok, f"expected {exp}"
     if j == "transitions":
         if not exp:
             return bool(re.search(r"\bno\b|none|did not change|no (state )?changes|remained",

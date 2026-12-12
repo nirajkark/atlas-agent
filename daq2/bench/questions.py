@@ -105,6 +105,30 @@ def changes(partition, a, b):
     return out
 
 
+DIP = 0.10       # upgrade plan A3: a dip is below 10 % of the median rate while RUNNING
+
+
+def rate_drops(a, b):
+    """First L1 rate drop while RUNNING in [a, b] (seconds), checked every second from raw
+    points (a held value is only two points): state RUNNING and rate 0, or below DIP x the
+    median rate of the RUNNING seconds with a rate above 0. Returns (any drop?, HH:MM:SS of the
+    first) or (None, None) when the state is not archived."""
+    st = pts(RC("state"), a - 900, b + 60)
+    rate = pts(S("l1_rate"), a - 120, b + 60)
+    if not st:
+        return None, None
+    run = []
+    for t in range(a, b):
+        if check_llm.at(st, t) == "RUNNING":
+            v = check_llm.at(rate, t)
+            if isinstance(v, (int, float)):
+                run.append((t, v))
+    pos = sorted(v for _, v in run if v > 0)
+    median = (pos[len(pos) // 2] + pos[(len(pos) - 1) // 2]) / 2 if pos else None
+    low = [t for t, v in run if v <= 0 or (median and v < DIP * median)]
+    return (True, clock(low[0] * 1000)) if low else (False, None)
+
+
 def children(t):
     v = check_llm.at(pts(RC("badChildren"), t - 900, t + 3600), t)
     return [x[0] if isinstance(x, list) else x for x in (v or [])]
@@ -143,6 +167,11 @@ def per_case(case):
         out.append(q(case.name, "transitions",
                      f"Which state changes did ATLAS have between {ha} and {hb} CERN time on {day}?",
                      "transitions", changes("ATLAS", a, b)))
+        drop, first_at = rate_drops(a, b)
+        out.append(q(case.name, "anomaly", f"Were there any L1 rate drops while ATLAS was running "
+                     f"between {ha} and {hb} CERN time on {day}?", "drops", drop, first=first_at,
+                     note="drop = RUNNING and L1 rate 0 or below 10% of the median rate while "
+                     "RUNNING in the window"))
     if case.light:
         return out
     t1, t2, _ = times(case, 3)

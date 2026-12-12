@@ -54,6 +54,17 @@
  },
  {
   "case": "REF",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 07:40 and 08:40 CERN time on 20 October 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "08:16:29",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "e4b0dce8",
+  "split": "dev"
+ },
+ {
+  "case": "REF",
   "category": "rate",
   "question": "What was the L1 rate of ATLAS at 07:40 CERN time on 20 October 2025?",
   "judge": "number",
@@ -216,6 +227,17 @@
  },
  {
   "case": "E1",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 05:55 and 06:45 CERN time on 15 May 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "06:01:16",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "45a3eb2d",
+  "split": "dev"
+ },
+ {
+  "case": "E1",
   "category": "run",
   "question": "Which run was ATLAS in at 05:55 CERN time on 15 May 2025?",
   "judge": "number",
@@ -345,6 +367,17 @@
   ],
   "id": "820b1bbb",
   "split": "dev"
+ },
+ {
+  "case": "E2",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 17:55 and 18:55 CERN time on 15 May 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "5357a67b",
+  "split": "heldout"
  },
  {
   "case": "E2",
@@ -480,6 +513,17 @@
  },
  {
   "case": "E3",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 00:10 and 01:10 CERN time on 15 May 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "661c80c6",
+  "split": "heldout"
+ },
+ {
+  "case": "E3",
   "category": "rate",
   "question": "What was the L1 rate of ATLAS at 00:10 CERN time on 15 May 2025?",
   "judge": "number",
@@ -595,11 +639,33 @@
  },
  {
   "case": "E4",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 23:55 and 00:55 CERN time on 1 June 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "00:14:45",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "efbed498",
+  "split": "dev"
+ },
+ {
+  "case": "E4",
   "category": "transitions",
   "question": "Which state changes did ATLAS have between 03:10 and 04:10 CERN time on 2 June 2025?",
   "judge": "transitions",
   "expected": [],
   "id": "0fb9e603",
+  "split": "dev"
+ },
+ {
+  "case": "E4",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 03:10 and 04:10 CERN time on 2 June 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "03:10:00",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "1c6a7e8d",
   "split": "dev"
  },
  {
@@ -743,6 +809,17 @@
   "judge": "transitions",
   "expected": [],
   "id": "67de128b",
+  "split": "dev"
+ },
+ {
+  "case": "E5",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 18:40 and 19:30 CERN time on 17 September 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "18:54:40",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "cc021058",
   "split": "dev"
  },
  {
@@ -937,6 +1014,17 @@
  },
  {
   "case": "E6",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 18:55 and 19:55 CERN time on 20 August 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "19:07:20",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "1fd4cf6c",
+  "split": "heldout"
+ },
+ {
+  "case": "E6",
   "category": "run",
   "question": "Which run was ATLAS in at 18:55 CERN time on 20 August 2025?",
   "judge": "number",
@@ -1096,6 +1184,17 @@
   ],
   "id": "463240b9",
   "split": "heldout"
+ },
+ {
+  "case": "E7",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 05:40 and 06:15 CERN time on 17 September 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "05:43:05",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "ed90571d",
+  "split": "dev"
  },
  {
   "case": "E7",
@@ -1287,6 +1386,17 @@
  },
  {
   "case": "E9",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 12:25 and 13:25 CERN time on 20 August 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "12:41:45",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "1eca541a",
+  "split": "heldout"
+ },
+ {
+  "case": "E9",
   "category": "rate",
   "question": "What was the L1 rate of ATLAS at 12:25 CERN time on 20 August 2025?",
   "judge": "number",
@@ -1438,6 +1548,17 @@
  },
  {
   "case": "E10",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 10:10 and 11:10 CERN time on 12 November 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "10:19:22",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "b9c07e61",
+  "split": "heldout"
+ },
+ {
+  "case": "E10",
   "category": "transitions",
   "question": "Which state changes did ATLAS have between 17:25 and 18:25 CERN time on 12 November 2025?",
   "judge": "transitions",
@@ -1461,6 +1582,17 @@
   ],
   "id": "8c50e2ff",
   "split": "dev"
+ },
+ {
+  "case": "E10",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 17:25 and 18:25 CERN time on 12 November 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "18:19:09",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "6e82dcaa",
+  "split": "heldout"
  },
  {
   "case": "F1",
@@ -1496,6 +1628,17 @@
   "judge": "transitions",
   "expected": [],
   "id": "b36cf2ed",
+  "split": "fresh"
+ },
+ {
+  "case": "F1",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 21:55 and 22:55 CERN time on 4 May 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "49baca71",
   "split": "fresh"
  },
  {
@@ -1635,6 +1778,17 @@
  },
  {
   "case": "F2",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 17:25 and 18:25 CERN time on 24 May 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "6430c19a",
+  "split": "fresh"
+ },
+ {
+  "case": "F2",
   "category": "rate",
   "question": "What was the L1 rate of ATLAS at 17:25 CERN time on 24 May 2025?",
   "judge": "number",
@@ -1746,6 +1900,17 @@
   "judge": "transitions",
   "expected": [],
   "id": "aeb8d791",
+  "split": "fresh"
+ },
+ {
+  "case": "F3",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 04:55 and 05:55 CERN time on 2 July 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "0660be89",
   "split": "fresh"
  },
  {
@@ -1885,6 +2050,17 @@
  },
  {
   "case": "F4",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 03:40 and 04:40 CERN time on 7 July 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "7a4fbeeb",
+  "split": "fresh"
+ },
+ {
+  "case": "F4",
   "category": "run",
   "question": "Which run was ATLAS in at 03:40 CERN time on 7 July 2025?",
   "judge": "number",
@@ -2016,6 +2192,17 @@
   "judge": "transitions",
   "expected": [],
   "id": "66d6dc33",
+  "split": "fresh"
+ },
+ {
+  "case": "F5",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 19:55 and 20:55 CERN time on 13 July 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "3ebfd124",
   "split": "fresh"
  },
  {
@@ -2155,6 +2342,17 @@
  },
  {
   "case": "F6",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 06:40 and 07:40 CERN time on 14 September 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "f10025fd",
+  "split": "fresh"
+ },
+ {
+  "case": "F6",
   "category": "run",
   "question": "Which run was ATLAS in at 06:40 CERN time on 14 September 2025?",
   "judge": "number",
@@ -2286,6 +2484,17 @@
   "judge": "transitions",
   "expected": [],
   "id": "54e7301d",
+  "split": "fresh"
+ },
+ {
+  "case": "F7",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 19:25 and 20:25 CERN time on 2 October 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "963b31c3",
   "split": "fresh"
  },
  {
@@ -2442,6 +2651,17 @@
  },
  {
   "case": "F8",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 23:55 and 00:55 CERN time on 4 November 2025?",
+  "judge": "drops",
+  "expected": true,
+  "first": "00:02:29",
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "396558fb",
+  "split": "fresh"
+ },
+ {
+  "case": "F8",
   "category": "rate",
   "question": "What was the L1 rate of ATLAS at 23:55 CERN time on 4 November 2025?",
   "judge": "number",
@@ -2592,6 +2812,17 @@
  },
  {
   "case": "F9",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 16:10 and 17:10 CERN time on 7 November 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "34d2153d",
+  "split": "fresh"
+ },
+ {
+  "case": "F9",
   "category": "rate",
   "question": "What was the L1 rate of ATLAS at 16:10 CERN time on 7 November 2025?",
   "judge": "number",
@@ -2703,6 +2934,17 @@
   "judge": "transitions",
   "expected": [],
   "id": "1f5f79e6",
+  "split": "fresh"
+ },
+ {
+  "case": "F10",
+  "category": "anomaly",
+  "question": "Were there any L1 rate drops while ATLAS was running between 01:40 and 02:40 CERN time on 22 November 2025?",
+  "judge": "drops",
+  "expected": false,
+  "first": null,
+  "note": "drop = RUNNING and L1 rate 0 or below 10% of the median rate while RUNNING in the window",
+  "id": "fa06ee85",
   "split": "fresh"
  },
  {

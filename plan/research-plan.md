@@ -223,8 +223,16 @@ the previous one is done, except where marked "in parallel".
   different dates were paired across unrecorded gaps (one dev answer key, 8dfe4ddc, was wrong
   because of it); fixed, regression test added, 199/200 random requests match the live server
   (the 1 difference predates the fix). Dev rerun on the fixed replay: 105/106 (wording).
-  Next: incident cases with real faults for an unseen test of problem detection; UTC times the
-  model converts itself.
+  *Rate anomalies (A3)* done (2026-12-12): `get_rate_anomalies` (zero rate while RUNNING;
+  dip = below 10 % of the median rate while RUNNING; rule and threshold in every reply). 22
+  questions with keys from raw points (tool alone 22/22); first run 21/22 with the layer, 7/22
+  without. *Data freshness (A9)*: `get_data_freshness` (binary search over LHC beam energy,
+  published every second) and a "not archived yet" note added by every tool to no-data replies
+  after the newest archived time (archive 49.9 h behind on 2026-12-12). A prompt rule to call
+  it first backfired (the model does not know today's date) and was replaced. Causal-word
+  check widened after an invented cause. Dev with both: 110/112. Full record: plan/analysis.md.
+  Next: A1 incident timeline, A2 follow the error down (needs recordings of child
+  controllers, which also give real-fault cases for an unseen test of problem detection).
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:

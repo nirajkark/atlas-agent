@@ -39,9 +39,12 @@ uv run python bench/run.py --split dev   # baseline; -m MODEL, -k REPEATS, --onl
 - **Expected answers.**
   - A value is held across two equal points, or for 5 minutes after a publication. LHC values
     are held for up to 2 hours.
-  - "Taking data" means a run in progress (Run Control state RUNNING) and the L1 event
-    counter rising within ±60 s.
+  - "Taking data" means a run in progress (Run Control state RUNNING) and L1 rate above 0
+    (rule confirmed by the supervisor, 2026-12-11).
   - "Stable beams" means the LHC beam mode is STABLE BEAMS.
+  - A "rate drop" (category `anomaly`) is RUNNING with L1 rate 0, or below 10 % of the
+    median rate of the RUNNING seconds in the window, checked every second from raw points
+    (a held value is only two points). Judge `drops`: yes/no, and the minute of the first drop.
 - **The fixtures are not committed** (`.gitignore`): they contain application names and
   hostnames. Re-record them with `record.py`, or ask for a copy, until publication is approved.
 
