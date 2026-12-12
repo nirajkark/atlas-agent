@@ -193,12 +193,13 @@ def make_app(model: str, transport=None) -> Starlette:
             finally:
                 _REQ_CALLS.reset(token)
 
-            updated = [*history, {"role": "user", "content": q},
-                       {"role": "assistant", "content": reply}][-2 * MAX_HISTORY_TURNS:]
-            sessions[sid] = updated
-            sessions.move_to_end(sid)
-            while len(sessions) > MAX_SESSIONS:
-                sessions.popitem(last=False)
+            if not reply.startswith("[No answer"):
+                updated = [*history, {"role": "user", "content": q},
+                           {"role": "assistant", "content": reply}][-2 * MAX_HISTORY_TURNS:]
+                sessions[sid] = updated
+                sessions.move_to_end(sid)
+                while len(sessions) > MAX_SESSIONS:
+                    sessions.popitem(last=False)
 
             return JSONResponse({
                 "answer": reply,

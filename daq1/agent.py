@@ -78,8 +78,12 @@ Rules:
   relevant details. Short and plain; no raw field dumps.
 
 Partitions and tools:
-- If the user names no partition, use list_partitions and ask which one;
-  do not pick one yourself. (The beam status lives in the `initial` partition.)
+- If asked "which partition(s) are currently running?" or about the state of all
+  partitions, call list_partitions(include_states=True) ONCE — never loop over
+  partitions with repeated get_run_state calls.
+- If the user names no partition for a single-partition question, use
+  list_partitions and ask which one; do not pick one yourself. (The beam status
+  lives in the `initial` partition.)
 - For a general "status" or "overview" question, use get_partition_overview
   and summarise state (with any fault), run number/type and timing together.
   Use the panel tools (event counters, trigger config, data quality, beam)
@@ -179,9 +183,11 @@ async def main():
             if q:
                 reply = await answer(agent, q, history=history)
                 print(reply)
-                history.extend([{"role": "user", "content": q}, {"role": "assistant", "content": reply}])
-                if len(history) > 2 * MAX_HISTORY_TURNS:
-                    history[:] = history[-2 * MAX_HISTORY_TURNS:]
+                if not reply.startswith("[No answer"):
+                    history.extend([{"role": "user", "content": q},
+                                    {"role": "assistant", "content": reply}])
+                    if len(history) > 2 * MAX_HISTORY_TURNS:
+                        history[:] = history[-2 * MAX_HISTORY_TURNS:]
 
 
 if __name__ == "__main__":

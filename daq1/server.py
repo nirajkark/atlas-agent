@@ -10,6 +10,7 @@ reported as available=false with the reason from Webis, never filled in.
 """
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -449,18 +450,87 @@ def get_beam_status(partition: str = "initial") -> dict:
 
 # ---------------------------------------------------------------- discovery
 
+MAX_PARTITIONS_CHECKED = 50
+
+
+def _partition_state_summary(partition: str) -> dict:
+    """Lightweight single-GET state summary for one partition (for list_partitions(include_states=True))."""
+    ctl = tdaq.root_controller(partition)
+    try:
+        obj = webis.get_object(partition, "RunCtrl", ctl)
+    except webis.WebisError as e:
+        return {"partition": partition, "available": False, "running": None,
+                "state": None, "reason": e.code, "detail": e.description}
+    a = obj["attributes"]
+    state = a.get("state")
+    if not state:
+        return {"partition": partition, "available": False, "running": None,
+                "state": None, "reason": "missing_attribute", "detail": f"{obj['name']} has no 'state'"}
+    return {
+        "partition": partition,
+        "available": True,
+        "state": state,
+        "running": state == "RUNNING",
+        "fault": a.get("fault"),
+        "service_partition": partition in tdaq.SERVICE_PARTITIONS,
+    }
+
+
 @tool
-def list_partitions(name_contains: str = "") -> dict:
-    """Names of all TDAQ partitions currently known to IS/IPC, optionally
-    filtered by a case-insensitive substring (empty = all)."""
+def list_partitions(name_contains: str = "", include_states: bool = False) -> dict:
+    """Names of all TDAQ partitions currently known to IS/IPC, optionally filtered by a
+    case-insensitive substring (empty = all).
+
+    Set include_states=true when asked which partition(s) are currently running: checks every
+    matching partition's Run Control state in parallel in one tool call (up to 50 partitions).
+    """
     try:
         names = webis.list_partitions()
-        return {"available": True,
-                "partitions": [n for n in names if name_contains.lower() in n.lower()],
-                "note": "A partition that is not in this list is not up in IS, so it is not "
-                        "running (the Run Status page shows 'not running (RC state=NONE)')."}
     except webis.WebisError as e:
         return {"available": False, "reason": e.code, "detail": e.description, "source": e.url}
+    matched = [n for n in names if name_contains.lower() in n.lower()]
+    base_note = ("A partition that is not in this list is not up in IS, so it is not "
+                 "running (the Run Status page shows 'not running (RC state=NONE)').")
+    if not include_states:
+        return {"available": True, "partitions": matched, "note": base_note}
+
+    checked = matched[:MAX_PARTITIONS_CHECKED]
+    if len(checked) <= 1:
+        summaries = [_partition_state_summary(p) for p in checked]
+    else:
+        with ThreadPoolExecutor(max_workers=min(6, len(checked))) as pool:
+            summaries = list(pool.map(_partition_state_summary, checked))
+
+    running = [s for s in summaries if s["running"] is True and not s.get("service_partition")]
+    service_running = [s for s in summaries if s["running"] is True and s.get("service_partition")]
+    not_running = [s for s in summaries if s["running"] is False]
+    unknown = [s for s in summaries if s["running"] is None]
+
+    parts = []
+    if running:
+        parts.append("Currently running partitions: " + ", ".join(s["partition"] for s in running))
+    else:
+        parts.append("No non-service partition is currently RUNNING")
+    if service_running:
+        parts.append("running service partition(s): "
+                     + ", ".join(s["partition"] for s in service_running))
+    if not_running:
+        parts.append(f"{len(not_running)} not running")
+    if unknown:
+        parts.append(f"{len(unknown)} with unknown state (no RunCtrl state published)")
+    conclusion = "; ".join(parts) + f" (checked {len(checked)} of {len(matched)} partitions)."
+    return {
+        "conclusion": conclusion,
+        "available": True,
+        "partitions": matched,
+        "checked": len(checked),
+        "truncated": len(matched) > MAX_PARTITIONS_CHECKED,
+        "running": running,
+        "service_running": service_running,
+        "not_running": not_running,
+        "unknown": unknown,
+        "note": base_note,
+    }
 
 
 @tool

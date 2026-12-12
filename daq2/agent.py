@@ -214,9 +214,11 @@ async def main():
             if q:
                 reply = await answer(graph, q, history=history)
                 print(reply)
-                history.extend([{"role": "user", "content": q}, {"role": "assistant", "content": reply}])
-                if len(history) > 2 * MAX_HISTORY_TURNS:
-                    history[:] = history[-2 * MAX_HISTORY_TURNS:]
+                if not reply.startswith("[No answer"):
+                    history.extend([{"role": "user", "content": q},
+                                    {"role": "assistant", "content": reply}])
+                    if len(history) > 2 * MAX_HISTORY_TURNS:
+                        history[:] = history[-2 * MAX_HISTORY_TURNS:]
 
 
 if __name__ == "__main__":
