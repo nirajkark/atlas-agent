@@ -4,7 +4,7 @@ Read-only FastMCP server answering questions about the **past**, e.g. "Was the p
 running around 08:00 CERN local time on 20 October 2025?"
 
 ```
-question -> agent.py (LLM) -MCP/stdio-> server.py (25 tools) -> pbeast.py -HTTPS-> P-BEAST
+question -> agent.py (LLM) -MCP/stdio-> server.py (28 tools) -> pbeast.py -HTTPS-> P-BEAST
                                            timeutil.py  series.py  catalog.py
 ```
 
@@ -105,6 +105,25 @@ Demo without network: `uv run python sim_pbeast.py`, then
   marked: a failed search only shows that the tools did not find it.
 - A gateway error (malformed model reply) is retried with a changed request; the same request
   failed the same way at temperature 0.
+
+## Meaning layer (Stage 3, 2026-12-11 and 12)
+
+Tools that apply an agreed rule, so the model does not have to guess what a word means.
+`TDAQ_MEANING=off` removes them (and their prompt lines) to measure what they add.
+
+| Tool | Rule |
+|---|---|
+| `get_taking_data_at`, `get_taking_data_periods` | taking data = Run Control RUNNING and L1 rate above 0 (confirmed by the supervisor) |
+| `get_problem_at`, `get_problem_periods` | problem = the top controller's fault flag, with error reasons and bad children; a stopped state is not a problem |
+| `get_stable_beams_at`, `get_stable_beams_periods` | stable beams = LHC beam mode STABLE BEAMS; the flag only as a fallback, with warnings |
+| `get_rate_anomalies` | zero L1 rate while RUNNING, and dips below 10 % of the median rate while RUNNING; rule and threshold in every reply |
+| `get_incident_timeline` | what happened, in time order (`timeline.py`): state changes with time spent in each, fault flag, error reasons (at most 10 per change), rate drops, new runs, beam mode, recorded stop reasons; the longest stop step; never causes |
+
+Always on (a fact about the archive, not a rule): `get_data_freshness` finds the newest
+archived time, and every tool adds `reason: not_archived_yet` with `archive_newest` to a
+no-data reply about a recent time after it.
+
+Check the rule tools alone against the answer key: `uv run python bench/tool_vs_key.py`.
 
 ## Shared code (Stage 2, 2026-12-11)
 
