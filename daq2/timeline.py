@@ -102,3 +102,26 @@ def error_events(segs: list, start: datetime, end: datetime, who: str) -> list[E
                 out.append(Event(t, "error", f"{who}: {more} more errors {word} at the same time",
                                  {"more": more, "added": added}))
     return out
+
+
+RATE_TEXT = {"zero_while_running": "L1 rate 0 Hz while RUNNING",
+             "dip": "L1 rate dip",
+             "rate_unknown": "L1 rate unknown while RUNNING"}
+
+
+def rate_events(found: list[dict], end: datetime, dip_below: float | None) -> list[Event]:
+    """Start and end of each rate anomaly (from the server's _scan_rates, with datetime
+    "_from"/"_to"). The end event is left out when the anomaly lasts to the window end."""
+    out = []
+    for f in found:
+        t0, t1 = f["_from"], f["_to"]
+        sec = round((t1 - t0).total_seconds(), 1)
+        low = f"; lowest {f['lowest_hz']} Hz" if f.get("lowest_hz") is not None else ""
+        thr = (f" (threshold {round(dip_below, 1)} Hz)" if f["kind"] == "dip" and dip_below
+               else "")
+        info = {"anomaly": f["kind"], "seconds": sec, "lowest_hz": f.get("lowest_hz")}
+        out.append(Event(t0, "rate", f"{RATE_TEXT[f['kind']]} starts{thr}{low}; lasts {sec} s"
+                         + (", still at the end of the window" if t1 >= end else ""), info))
+        if t1 < end:
+            out.append(Event(t1, "rate", f"{RATE_TEXT[f['kind']]} ends", info))
+    return out

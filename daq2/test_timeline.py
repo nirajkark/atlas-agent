@@ -88,3 +88,14 @@ def test_error_flood_is_summarised():
     ev = timeline.error_events(segs([(0, []), (60, many)]), at(0), at(100), "RootController")
     assert len(ev) == 11 and ev[-1].detail["more"] == 203
     assert ev[-1].text == "RootController: 203 more errors reported at the same time"
+
+
+def test_rate_anomalies_have_a_start_and_an_end():
+    found = [{"kind": "dip", "_from": at(640), "_to": at(665), "lowest_hz": 33},
+             {"kind": "zero_while_running", "_from": at(900), "_to": at(1200), "lowest_hz": 0}]
+    ev = timeline.rate_events(found, at(1200), 9252.9)
+    assert [(e.time, e.text) for e in ev] == [
+        (at(640), "L1 rate dip starts (threshold 9252.9 Hz); lowest 33 Hz; lasts 25.0 s"),
+        (at(665), "L1 rate dip ends"),
+        (at(900), "L1 rate 0 Hz while RUNNING starts; lowest 0 Hz; lasts 300.0 s, still at the end "
+                  "of the window")]
