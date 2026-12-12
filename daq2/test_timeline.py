@@ -107,3 +107,13 @@ def test_beam_mode_changes():
     ev = timeline.beam_events(s, at(0), at(500))
     assert [e.text for e in ev] == ["LHC beam mode STABLE BEAMS -> BEAM DUMP",
                                     "LHC beam mode BEAM DUMP -> RAMP DOWN"]
+
+
+def test_recorded_stop_reason():
+    """E1: StopWhileBeam published once at 06:02:15, BeamDump caused by LHC."""
+    r = segs([(135, [["BeamDump"]])])
+    c = segs([(135, [["LHC"]])])
+    (e,) = timeline.stop_reason_events(r, c, at(0), at(500))
+    assert e.text == "Stop reason recorded by Run Control: BeamDump (caused by LHC)"
+    assert e.detail == {"reason": "BeamDump", "caused_by": "LHC"}
+    assert timeline.stop_reason_events(r, c, at(200), at(500)) == []

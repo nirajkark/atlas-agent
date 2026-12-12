@@ -137,3 +137,23 @@ def beam_events(segs: list, start: datetime, end: datetime) -> list[Event]:
         else:
             out.append(Event(t, "beam", f"LHC beam mode {old} -> {new}", {"from": old, "to": new}))
     return out
+
+
+def stop_reason_events(reason_segs: list, by_segs: list, start: datetime,
+                       end: datetime) -> list[Event]:
+    """Stop reasons recorded by Run Control (RunParams.StopWhileBeam): one publication per stop
+    during beam, e.g. reason BeamDump caused by LHC. This is the one cause the archive records;
+    it is reported as recorded, with its source."""
+    by = {s.start: ", ".join(flat(s.value)) for s in by_segs if s.value is not None}
+    out = []
+    for s in reason_segs:
+        if s.value is None or not start <= s.start <= end:
+            continue
+        why = ", ".join(flat(s.value))
+        cause = by.get(s.start) or next((v for t, v in by.items()
+                                        if abs((t - s.start).total_seconds()) <= 5), None)
+        out.append(Event(s.start, "stop_reason",
+                         f"Stop reason recorded by Run Control: {why}"
+                         + (f" (caused by {cause})" if cause else ""),
+                         {"reason": why, "caused_by": cause}))
+    return out
