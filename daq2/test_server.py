@@ -282,7 +282,7 @@ def test_tool_names():
         "list_known_series", "get_series", "get_known_series", "get_counter_change", "get_rates_at",
         "get_rate_statistics", "get_stream_rates_at", "get_lhc_at", "get_controllers_at",
         "get_taking_data_at", "get_taking_data_periods", "get_problem_at", "get_problem_periods",
-        "get_stable_beams_at", "get_stable_beams_periods",
+        "get_stable_beams_at", "get_stable_beams_periods", "get_rate_anomalies", "get_data_freshness",
         "get_ros_at"}
 
 
@@ -755,3 +755,94 @@ def test_stable_beams_periods(monkeypatch):
              timezone="CERN")
     assert [p["stable_beams"] for p in r["periods"]] == [False, True]
     assert r["periods"][1]["from"]["cern_local"] == "2025-10-20 08:25:00 CEST"
+
+
+# -- rate anomalies (upgrade plan A3) -------------------------------------------------------
+
+def anomalies(monkeypatch, state, rate):
+    fake_series(monkeypatch, state, rate)
+    return call("get_rate_anomalies", start="2025-10-20T08:00", end="2025-10-20T09:00",
+                timezone="CERN")
+
+
+def test_short_dip_is_found_with_its_times_and_threshold(monkeypatch):
+    """Like 17 Sep 2025: 92 kHz, about 30 Hz for 25 s, then 92 kHz again."""
+    rate = [(s, 92000.0) for s in range(-120, 3600, 5)]
+    rate = [(s, 33.0 if 600 <= s < 625 else v) for s, v in rate]
+    r = anomalies(monkeypatch, [(-900, "RUNNING"), (3600, "RUNNING")], rate)
+    (d,) = r["anomalies"]
+    assert d["kind"] == "dip" and d["seconds"] == 25 and d["lowest_hz"] == 33.0
+    assert d["from"]["cern_local"] == "2025-10-20 08:10:00 CEST"
+    assert r["dip_threshold_hz"] == 9200 and "10%" in r["rule"] and "1 dip" in r["conclusion"]
+
+
+def test_zero_rate_while_running_to_the_end(monkeypatch):
+    rate = [(s, 90000.0) for s in range(-120, 600, 30)] + [(s, 0) for s in range(600, 3600, 30)]
+    r = anomalies(monkeypatch, [(-900, "RUNNING"), (3600, "RUNNING")], rate)
+    (z,) = r["anomalies"]
+    assert z["kind"] == "zero_while_running" and z["seconds"] == 3000
+    assert "end of the asked window" in z["note"]
+
+
+def test_no_anomaly_and_no_run(monkeypatch):
+    rate = [(s, 50000.0) for s in range(-120, 3600, 30)]
+    r = anomalies(monkeypatch, [(-900, "RUNNING"), (3600, "RUNNING")], rate)
+    assert r["anomalies"] == [] and r["conclusion"].startswith("No rate anomaly")
+    r = anomalies(monkeypatch, [(-900, "NONE"), (3600, "NONE")], [(s, 0) for s in range(0, 3600, 30)])
+    assert r["anomalies"] == [] and "no run in progress" in r["conclusion"]
+
+
+def test_zero_rate_outside_a_run_is_not_an_anomaly(monkeypatch):
+    state = [(-900, "RUNNING"), (1795, "RUNNING"), (1800, "STOPPED"), (3600, "STOPPED")]
+    rate = [(s, 70000.0) for s in range(-120, 1800, 30)] + [(s, 0) for s in range(1800, 3600, 30)]
+    r = anomalies(monkeypatch, state, rate)
+    assert r["anomalies"] == []
+
+
+# -- data freshness (upgrade plan A9) -------------------------------------------------------
+
+def test_freshness_finds_the_newest_archived_time(monkeypatch):
+    import timeutil
+    now = timeutil.parse("2026-12-12T12:00", "UTC")
+    newest = timeutil.parse("2026-12-10T09:45:28", "UTC")
+    calls = []
+
+    def updates(sid, a, b):
+        calls.append((a, b))
+        assert b - a <= 3600                       # small requests only
+        return [ms for ms in range(a * 1000, min(b, int(newest.timestamp()) + 1) * 1000, 1000)]
+    monkeypatch.setattr(pbeast, "read_updates", updates)
+    monkeypatch.setattr(timeutil, "now", lambda: now)
+    srv._fresh.clear()
+    r = call("get_data_freshness", refresh=True)
+    assert r["newest"]["utc"] == "2026-12-10 09:45:28 UTC" and r["behind_hours"] == 50.2
+    assert len(calls) <= 15 and "not in the archive yet" in r["conclusion"]
+    n = len(calls)
+    call("get_data_freshness")                     # cached
+    assert len(calls) == n
+
+
+def test_freshness_when_up_to_date(monkeypatch):
+    import timeutil
+    now = timeutil.parse("2026-12-12T12:00", "UTC")
+    monkeypatch.setattr(pbeast, "read_updates", lambda sid, a, b: [(b - 2) * 1000])
+    monkeypatch.setattr(timeutil, "now", lambda: now)
+    r = call("get_data_freshness", refresh=True)
+    assert r["behind_hours"] == 0.0
+
+
+def test_no_data_after_the_archive_end_says_not_archived_yet(monkeypatch):
+    import timeutil
+    now = timeutil.parse("2026-12-12T12:00", "UTC")
+    monkeypatch.setattr(timeutil, "now", lambda: now)
+    srv._fresh.clear()
+    srv._fresh.update(checked=now, newest=timeutil.parse("2026-12-10T09:45:28", "UTC"),
+                      reply={"newest": timeutil.describe(timeutil.parse("2026-12-10T09:45:28", "UTC"))})
+    monkeypatch.setattr(pbeast, "read_series", lambda *a, **k: [])
+    r = call("get_state_at", partition="ATLAS", time="2026-12-11T10:00", timezone="CERN")
+    assert r["reason"] == "not_archived_yet" and "2026-12-10 10:45:28 CET" in r["conclusion"]
+    r = call("get_state_at", partition="ATLAS", time="2026-12-12T13:30", timezone="CERN")
+    assert r["reason"] == "future_time"
+    r = call("get_state_at", partition="ATLAS", time="2026-12-09T10:00", timezone="CERN")
+    assert r.get("reason") != "not_archived_yet"          # before the newest data: no note
+    srv._fresh.clear()

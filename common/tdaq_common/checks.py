@@ -23,7 +23,11 @@ MAX_RETRIES = 2
 MAX_STEPS = 12          # tool calls per attempt; the longest baseline answer used 12
 
 WHY = re.compile(r"\bwhy\b|\bcause[ds]?\b|\breason\b", re.I)
-CAUSAL = re.compile(r"\bbecause\b|\bdue to\b|\bcaused\b|\bas a result of\b|\bled to\b", re.I)
+# "causing" and "triggered by" were added on 2026-12-12 after a reply that said a fault was
+# "causing the system to enter GTHSTOPPED" and was "triggered by" a child passed this check.
+CAUSAL = re.compile(r"\bbecause\b|\bdue to\b|\bcaused\b|\bcausing\b|\bas a result of\b|"
+                    r"\bled to\b|\btriggered by\b|\bresult(ed|ing)? in\b|\bresponsible for\b",
+                    re.I)
 NO_CAUSE = "The archive records what changed, not why."
 OVERCLAIM = re.compile(r"archive (does not|doesn't|did not|didn't) (contain|have|hold|include|"
                        r"store)|(is|are) not (archived|stored) in|not in the archive|"
@@ -139,7 +143,7 @@ async def run(agent, question: str, policy: Policy) -> Result:
             problem = "the reply named a cause, but the archive records none"
             messages = msgs[:-1] + [{"role": "user", "content":
                 f"(System note: {problem}. List only what changed and when. Do not use because, "
-                f"due to, caused or reason. Original question: {question})"}]
+                f"due to, caused, causing, triggered by, resulted in or reason. Original question: {question})"}]
             causal = True
             continue
         if content and not bad:
