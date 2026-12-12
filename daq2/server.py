@@ -477,7 +477,7 @@ TIMELINE_RULE = ("events in time order from the archived series; the order of tw
 def get_incident_timeline(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
     """What happened between two times (at most 2 hours apart), in time order: Run Control state
     changes (with the time spent in each state), the top controller's fault flag and error
-    reasons. Use it for "what happened", "sequence of events", "what went on during the stop".
+    reasons, LHC beam mode changes. Use it for "what happened", "sequence of events", "what went on during the stop".
     Gives the order of events, never why: do not say one event caused another.
     """
     a, b = _window(start, end, timezone)
@@ -488,6 +488,8 @@ def get_incident_timeline(start: str, end: str, timezone: str = "", partition: s
     events += timeline.fault_events(fsegs, a, b, who)
     esegs, _ = _load(partition, *catalog.run_control(partition, "errorReasons"), a - LOOK_BACK, b)
     events += timeline.error_events(esegs, a, b, who)
+    bsegs, _ = _lhc("beam_mode", a - LOOK_BACK, b)
+    events += timeline.beam_events(bsegs, a, b)
     kept, left = timeline.cap(events)
     return {"partition": partition, "available": bool(ssegs), "rule": TIMELINE_RULE,
             "from": timeutil.describe(a), "to": timeutil.describe(b),
