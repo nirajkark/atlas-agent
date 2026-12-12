@@ -135,3 +135,9 @@ def test_cap_keeps_the_earliest_events():
     kept, left = timeline.cap(ev, 2)
     assert [e.text for e in kept] == ["10", "20"] and left == 1
     assert timeline.cap(ev)[1] == 0
+
+
+def test_event_reply_has_both_zones():
+    d = timeline.as_dict(Event(at(135), "stop_reason", "x", {"reason": "BeamDump"}))
+    assert d["time"] == {"cern_local": "2025-05-15 06:02:15 CEST", "utc": "2025-05-15 04:02:15 UTC"}
+    assert d["kind"] == "stop_reason" and d["reason"] == "BeamDump"

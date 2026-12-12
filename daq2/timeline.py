@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 import series
+import timeutil
 
 # Order of kinds at the same instant: outside conditions first, then the run, then its signals.
 KINDS = ("beam", "run", "state", "fault", "error", "rate", "stop_reason")
@@ -177,3 +178,8 @@ def cap(events: list[Event], n: int = MAX_EVENTS) -> tuple[list[Event], int]:
     """The first n events in time order and the number left out (ask for a shorter window)."""
     ev = ordered(events)
     return ev[:n], max(0, len(ev) - n)
+
+
+def as_dict(e: Event) -> dict:
+    """An event for a tool reply: the time in CERN local time and UTC, kind, text, details."""
+    return {"time": timeutil.describe(e.time), "kind": e.kind, "text": e.text, **e.detail}
