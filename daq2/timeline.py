@@ -27,6 +27,15 @@ def ordered(events: list[Event]) -> list[Event]:
 
 
 def state_events(segs: list, start: datetime, end: datetime) -> list[Event]:
-    """One event per Run Control state change in [start, end]."""
-    return [Event(t, "state", f"Run Control state {old} -> {new}", {"from": old, "to": new})
-            for t, old, new in series.changes(segs, start, end)]
+    """One event per Run Control state change in [start, end], with the seconds spent in the
+    new state (until the next change, or until `end` with held_to_end) so slow steps show."""
+    ch = series.changes(segs, start, end)
+    out = []
+    for i, (t, old, new) in enumerate(ch):
+        nxt = ch[i + 1][0] if i + 1 < len(ch) else None
+        held = {"held_seconds": round(((nxt or end) - t).total_seconds(), 1)}
+        if nxt is None:
+            held["held_to_end"] = True
+        out.append(Event(t, "state", f"Run Control state {old} -> {new}",
+                         {"from": old, "to": new, **held}))
+    return out

@@ -32,9 +32,17 @@ def test_state_changes_become_events():
     s = segs([(0, "CONNECTED"), (60, "CONNECTED"), (90, "RUNNING"), (400, "RUNNING")])
     (e,) = timeline.state_events(s, at(0), at(500))
     assert e.time == at(90) and e.text == "Run Control state CONNECTED -> RUNNING"
-    assert e.detail == {"from": "CONNECTED", "to": "RUNNING"}
+    assert e.detail["from"] == "CONNECTED" and e.detail["to"] == "RUNNING"
 
 
 def test_changes_outside_the_window_are_left_out():
     s = segs([(0, "NONE"), (100, "INITIAL"), (200, "CONFIGURED")])
     assert [e.detail["to"] for e in timeline.state_events(s, at(150), at(500))] == ["CONFIGURED"]
+
+
+def test_time_in_each_state_shows_a_slow_step():
+    """Like E1: one stop step lasting about 15.7 minutes."""
+    s = segs([(0, "RUNNING"), (100, "SFOSTOPPED"), (130, "GTHSTOPPED"), (1072, "CONNECTED")])
+    ev = timeline.state_events(s, at(0), at(1200))
+    assert [e.detail["held_seconds"] for e in ev] == [30, 942, 128]
+    assert ev[-1].detail["held_to_end"] and "held_to_end" not in ev[0].detail
