@@ -865,4 +865,5 @@ def test_timeline_reports_a_missing_source_instead_of_failing(monkeypatch):
              timezone="CERN")
     assert r["available"] and r["counts"] == {"state": 1}
     assert {u["source"] for u in r["unavailable"]} == {"fault flag", "error reasons",
-                                                     "LHC beam mode", "stop reason", "run number"}
+                                                     "LHC beam mode", "stop reason", "run number",
+                                                     "L1 rate"}

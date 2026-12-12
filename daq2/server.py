@@ -477,7 +477,8 @@ TIMELINE_RULE = ("events in time order from the archived series; the order of tw
 def get_incident_timeline(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
     """What happened between two times (at most 2 hours apart), in time order: Run Control state
     changes (with the time spent in each state), the top controller's fault flag and error
-    reasons, new run numbers, LHC beam mode changes, and stop reasons recorded by Run Control (e.g. BeamDump caused
+    reasons, L1 rate drops (zero or dips, as get_rate_anomalies), new run numbers, LHC beam mode
+    changes, and stop reasons recorded by Run Control (e.g. BeamDump caused
     by LHC: the only cause the archive records; quote it as recorded). Use it for "what happened", "sequence of events", "what went on during the stop".
     Gives the order of events, never why: do not say one event caused another.
     """
@@ -507,6 +508,12 @@ def get_incident_timeline(start: str, end: str, timezone: str = "", partition: s
     part("run number", lambda: _load(partition, *catalog.SERIES["run_number"], a - LOOK_BACK, b,
                                      prev=RUN_PREV)[0],
          lambda g: timeline.run_events(g, a, b))
+
+    def rates(rsegs):
+        found, median, _ = _scan_rates(ssegs, rsegs, a, b)
+        return timeline.rate_events(found, b, median * DIP_FRACTION if median else None)
+    part("L1 rate", lambda: _load(partition, *catalog.SERIES["l1_rate"], a - RATE_LOOK_BACK, b)[0],
+         rates)
     kept, left = timeline.cap(events)
     return {"partition": partition, "available": bool(ssegs), "rule": TIMELINE_RULE,
             "from": timeutil.describe(a), "to": timeutil.describe(b),
