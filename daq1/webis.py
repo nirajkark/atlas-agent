@@ -122,16 +122,28 @@ def get_object(partition: str, server: str, obj: str, timeout: float = 5.0) -> d
 
 def list_partitions(timeout: float = 5.0) -> list[str]:
     """Names of all partitions known to IPC, e.g. ["initial", "mytest"]."""
-    return _get_json(f"{WEBIS_URL.rstrip('/')}/info/current", timeout)
+    url = f"{WEBIS_URL.rstrip('/')}/info/current"
+    return _list_of(_get_json(url, timeout), str, url)
 
 
 def list_servers(partition: str, timeout: float = 5.0) -> list[dict]:
     """IS servers of a partition: [{name, owner, host, pid, time, ctime}, ...]."""
     p = _seg(partition, "partition")
-    return _get_json(f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is", timeout)
+    url = f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is"
+    return _list_of(_get_json(url, timeout), dict, url)
 
 
 def list_objects(partition: str, server: str, timeout: float = 10.0) -> list[dict]:
     """Objects in one IS server: [{name, type, time}, ...]."""
     p, s = _seg(partition, "partition"), _seg(server, "server")
-    return _get_json(f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is/{s}", timeout)
+    url = f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is/{s}"
+    return _list_of(_get_json(url, timeout), dict, url)
+
+
+def _list_of(raw, kind: type, url: str) -> list:
+    """A Webis listing must be a JSON array of `kind`; anything else is a bad response
+    (raised as WebisError so the tools report it instead of crashing)."""
+    if not isinstance(raw, list) or not all(isinstance(x, kind) for x in raw):
+        raise WebisError("bad_response", f"expected a list of {kind.__name__}: {str(raw)[:200]}",
+                         url)
+    return raw
