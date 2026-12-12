@@ -872,7 +872,7 @@ def get_known_series(name: str, partition: str, start: str, end: str, timezone: 
     if name not in catalog.SERIES:
         raise PBeastError("unknown_series", f"{name!r} is not one of "
                           f"{sorted([*catalog.SERIES, *catalog.CONDITIONS])}")
-    return _series_reply(partition, *catalog.SERIES[name], start, end, timezone)
+    return _series_reply(partition, *catalog.series(name, partition), start, end, timezone)
 
 
 COUNTERS = ("l1_triggers", "accepted_events", "recorded_events")

@@ -45,7 +45,7 @@ def pts(sid: str, a: int, b: int) -> list:
 
 
 def S(name, partition="ATLAS"):
-    return pbeast.series_id(partition, *catalog.SERIES[name])
+    return pbeast.series_id(partition, *catalog.series(name, partition))
 
 
 def RC(attr, partition="ATLAS"):

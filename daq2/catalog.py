@@ -44,6 +44,18 @@ def run_control(partition: str, attribute: str = "state") -> tuple[str, str, str
     return "RCStateInfo", attribute, "RunCtrl." + tdaq.root_controller(partition)
 
 
+# The top run controller is named per partition (DefaultRootController in "initial"), so these
+# entries are resolved through run_control(); the objects listed in SERIES are those of ATLAS.
+PER_PARTITION = {"rc_state": "state", "rc_fault": "fault"}
+
+
+def series(name: str, partition: str) -> tuple[str, str, str]:
+    """(class, attribute, object) of a named series in a partition."""
+    if name in PER_PARTITION:
+        return run_control(partition, PER_PARTITION[name])
+    return SERIES[name]
+
+
 # LHC and luminosity values are archived in ONE partition only, whatever partition the question
 # is about: (partition, class, attribute, object, unit or meaning). All returned data for
 # 2025-10-20 (P-BEAST, 2026-12-10). The archive states no units; where one is given it is
