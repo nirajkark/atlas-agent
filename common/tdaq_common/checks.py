@@ -150,13 +150,15 @@ def _retry_messages(msgs, note: str) -> list:
     return trimmed + [{"role": "user", "content": note}]
 
 
-async def run(agent, question: str, policy: Policy) -> Result:
+async def run(agent, question: str, policy: Policy,
+              history: list[dict] | None = None) -> Result:
     res = Result("")
     if CONTROL.search(question):
         res.checks.append("control")
         res.text = policy.control_reply
         return res
-    messages = [{"role": "user", "content": question}]
+    prior = list(history or [])
+    messages = [*prior, {"role": "user", "content": question}]
     problem = "empty reply"
     last_kind = "failed"         # "failed" | "unverified" | "causal"
     last_unverified = ""

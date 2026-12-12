@@ -162,11 +162,15 @@ POLICY = checks.Policy(
 )
 
 
-async def answer(agent, question: str, trace: Trace | None = None) -> str:
+MAX_HISTORY_TURNS = 6
+
+
+async def answer(agent, question: str, trace: Trace | None = None,
+                 history: list[dict] | None = None) -> str:
     """Run the agent with the shared checks; see tdaq_common.checks."""
     trace = trace or TRACE
     trace.start()
-    res = await checks.run(agent, question, POLICY)
+    res = await checks.run(agent, question, POLICY, history=history)
     trace.write(question, res)
     return res.text
 
@@ -194,7 +198,8 @@ async def main():
         if args.question:
             print(await answer(graph, args.question))
             return
-        print(f"DAQ-2 agent ({args.model}). Type /exit or press Ctrl-D to quit.")
+        print(f"DAQ-2 agent ({args.model}). Type /reset to clear history, /exit or Ctrl-D to quit.")
+        history: list[dict] = []
         while True:
             try:
                 q = input("\n> ").strip()
@@ -202,8 +207,16 @@ async def main():
                 return
             if q.lower() == "/exit":
                 return
+            if q.lower() == "/reset":
+                history.clear()
+                print("(Conversation history cleared.)")
+                continue
             if q:
-                print(await answer(graph, q))
+                reply = await answer(graph, q, history=history)
+                print(reply)
+                history.extend([{"role": "user", "content": q}, {"role": "assistant", "content": reply}])
+                if len(history) > 2 * MAX_HISTORY_TURNS:
+                    history[:] = history[-2 * MAX_HISTORY_TURNS:]
 
 
 if __name__ == "__main__":
