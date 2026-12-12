@@ -141,3 +141,11 @@ def test_event_reply_has_both_zones():
     d = timeline.as_dict(Event(at(135), "stop_reason", "x", {"reason": "BeamDump"}))
     assert d["time"] == {"cern_local": "2025-05-15 06:02:15 CEST", "utc": "2025-05-15 04:02:15 UTC"}
     assert d["kind"] == "stop_reason" and d["reason"] == "BeamDump"
+
+
+def test_error_details_do_not_overwrite_the_event_text():
+    """Found on E1: the reason's own "text" replaced the event text in the reply."""
+    (e,) = timeline.error_events(segs([(0, []), (60, [[CAL]])]), at(0), at(100), "RootController")
+    d = timeline.as_dict(e)
+    assert d["text"] == f"RootController error reported: {CAL}" and d["message"] == "app in error"
+    assert list(d)[-3:] == ["time", "kind", "text"]

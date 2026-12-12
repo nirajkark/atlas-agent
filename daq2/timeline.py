@@ -97,7 +97,10 @@ def error_events(segs: list, start: datetime, end: datetime, who: str) -> list[E
         for word, rs, added in (("reported", [r for r in after if r not in before], True),
                                 ("cleared", [r for r in before if r not in after], False)):
             for r in rs[:MAX_ERRORS_PER_CHANGE]:
-                out.append(Event(t, "error", f"{who} error {word}: {r}", {**reason(r), "added": added}))
+                d = reason(r)
+                out.append(Event(t, "error", f"{who} error {word}: {r}",
+                                 {"child": d["child"], "message": d["text"], "code": d["code"],
+                                  "added": added}))
             if len(rs) > MAX_ERRORS_PER_CHANGE:
                 more = len(rs) - MAX_ERRORS_PER_CHANGE
                 out.append(Event(t, "error", f"{who}: {more} more errors {word} at the same time",
@@ -182,4 +185,5 @@ def cap(events: list[Event], n: int = MAX_EVENTS) -> tuple[list[Event], int]:
 
 def as_dict(e: Event) -> dict:
     """An event for a tool reply: the time in CERN local time and UTC, kind, text, details."""
-    return {"time": timeutil.describe(e.time), "kind": e.kind, "text": e.text, **e.detail}
+    core = {"time": timeutil.describe(e.time), "kind": e.kind, "text": e.text}
+    return {**{k: v for k, v in e.detail.items() if k not in core}, **core}
