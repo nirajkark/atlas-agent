@@ -391,18 +391,10 @@ def _rate_kind(state: series.At, rate: series.At, dip_below: float | None) -> st
     return None
 
 
-@tool
-def get_rate_anomalies(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
-    """Find L1 rate problems during runs between two times (at most 2 hours apart): zero rate
-    while RUNNING, short dips, and RUNNING with no rate. Use it for "was the rate OK", "were
-    there rate drops/dips/glitches", "did the trigger stop during the run".
-
-    Rule (also in `rule`): a dip is a rate below 10% of the median rate while RUNNING in this
-    window. Reports what happened and when, never why.
-    """
-    a, b = _window(start, end, timezone)
-    ssegs, src = _load(partition, *catalog.run_control(partition), a - LOOK_BACK, b)
-    rsegs, rsrc = _load(partition, *catalog.SERIES["l1_rate"], a - RATE_LOOK_BACK, b)
+def _scan_rates(ssegs, rsegs, a, b) -> tuple[list[dict], float | None, bool]:
+    """(anomalies with datetime "_from"/"_to", median rate while RUNNING, any run with a rate)
+    in [a, b], from the run-state and L1-rate segments. Shared by get_rate_anomalies and the
+    incident timeline."""
     marks = {a}
     for s in [*ssegs, *rsegs]:
         for m in (s.start, s.end + series.MAX_STALENESS):
@@ -431,6 +423,23 @@ def get_rate_anomalies(start: str, end: str, timezone: str = "", partition: str 
                     if found[-1]["lowest_hz"] is not None else low
         elif kind:
             found.append({"kind": kind, "_from": m, "_to": nxt, "lowest_hz": low})
+    return found, median, bool(running)
+
+
+@tool
+def get_rate_anomalies(start: str, end: str, timezone: str = "", partition: str = "ATLAS") -> dict:
+    """Find L1 rate problems during runs between two times (at most 2 hours apart): zero rate
+    while RUNNING, short dips, and RUNNING with no rate. Use it for "was the rate OK", "were
+    there rate drops/dips/glitches", "did the trigger stop during the run".
+
+    Rule (also in `rule`): a dip is a rate below 10% of the median rate while RUNNING in this
+    window. Reports what happened and when, never why.
+    """
+    a, b = _window(start, end, timezone)
+    ssegs, src = _load(partition, *catalog.run_control(partition), a - LOOK_BACK, b)
+    rsegs, rsrc = _load(partition, *catalog.SERIES["l1_rate"], a - RATE_LOOK_BACK, b)
+    found, median, running = _scan_rates(ssegs, rsegs, a, b)
+    dip_below = median * DIP_FRACTION if median else None
     for f in found:
         t0, t1 = f.pop("_from"), f.pop("_to")
         f.update({"from": timeutil.describe(t0), "to": timeutil.describe(t1),
