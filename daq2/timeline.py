@@ -44,3 +44,20 @@ def state_events(segs: list, start: datetime, end: datetime) -> list[Event]:
             text = f"Run Control state {old} -> {new}"
         out.append(Event(t, "state", text, {"from": old, "to": new, **held}))
     return out
+
+
+def _on(v) -> bool | None:
+    return None if v is None else v in (1, True)
+
+
+def fault_events(segs: list, start: datetime, end: datetime, who: str) -> list[Event]:
+    """The top controller's fault flag being set or cleared in [start, end]."""
+    out = []
+    for t, old, new in series.changes(segs, start, end):
+        if _on(new) is None:
+            out.append(Event(t, "fault", f"{who} fault flag no longer published: unknown from here",
+                             {"fault": None}))
+        elif _on(new) != _on(old):
+            out.append(Event(t, "fault", f"{who} fault flag {'set' if _on(new) else 'cleared'}",
+                             {"fault": _on(new)}))
+    return out

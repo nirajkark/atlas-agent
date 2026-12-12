@@ -54,3 +54,16 @@ def test_end_of_validity_is_unknown_not_a_state():
     a, b = timeline.state_events(s, at(0), at(400))
     assert "no longer published" in a.text and "unknown" in a.text and a.detail["to"] is None
     assert b.text == "Run Control state published again: NONE (unknown before)"
+
+
+def test_fault_flag_set_and_cleared():
+    s = segs([(0, 0), (40, 0), (60, 1), (500, 1), (520, 0)])
+    ev = timeline.fault_events(s, at(0), at(600), "RootController")
+    assert [(e.time, e.text) for e in ev] == [(at(60), "RootController fault flag set"),
+                                              (at(520), "RootController fault flag cleared")]
+
+
+def test_fault_flag_as_boolean_and_unknown():
+    s = segs([(0, False), (60, True), (90, None)])
+    ev = timeline.fault_events(s, at(0), at(600), "RootController")
+    assert [e.detail["fault"] for e in ev] == [True, None]
