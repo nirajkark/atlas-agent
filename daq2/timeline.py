@@ -4,6 +4,7 @@ The timeline gives the order of recorded changes, never their causes: two events
 time are not evidence that one led to the other.
 """
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -61,3 +62,22 @@ def fault_events(segs: list, start: datetime, end: datetime, who: str) -> list[E
             out.append(Event(t, "fault", f"{who} fault flag {'set' if _on(new) else 'cleared'}",
                              {"fault": _on(new)}))
     return out
+
+
+# errorReasons entries read "<child>: <text> (<CODE>)" (RunControl code; codes seen:
+# APPLICATION_ERROR, BAD_HOST, APPLICATION_DEAD).
+REASON = re.compile(r"^(?P<child>[^:]+):\s*(?P<text>.*?)\s*(?:\((?P<code>[A-Z_]+)\))?$")
+
+
+def flat(v) -> list[str]:
+    """errorReasons / badChildren are archived as lists of one-item lists."""
+    out = []
+    for x in v or []:
+        out.extend(flat(x) if isinstance(x, list) else [str(x)])
+    return out
+
+
+def reason(text: str) -> dict:
+    m = REASON.match(text)
+    return ({"child": m["child"].strip(), "text": m["text"], "code": m["code"]} if m
+            else {"child": None, "text": text, "code": None})

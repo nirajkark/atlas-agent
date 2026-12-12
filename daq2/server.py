@@ -17,6 +17,7 @@ from tdaq_common import servers
 import catalog
 import pbeast
 import series
+import timeline
 import timeutil
 from errors import PBeastError
 
@@ -468,25 +469,15 @@ def get_rate_anomalies(start: str, end: str, timezone: str = "", partition: str 
             "cause": "not recorded in the archive"}
 
 
-REASON = re.compile(r"^(?P<child>[^:]+):\s*(?P<text>.*?)\s*(?:\((?P<code>[A-Z_]+)\))?$")
 MAX_REASONS = 20
 
 
 def _flat(v) -> list[str]:
-    """errorReasons / badChildren are archived as lists of one-item lists."""
-    out = []
-    for x in v or []:
-        out.extend(_flat(x) if isinstance(x, list) else [str(x)])
-    return out
+    return timeline.flat(v)
 
 
 def _reasons(v) -> list[dict]:
-    out = []
-    for r in _flat(v)[:MAX_REASONS]:
-        m = REASON.match(r)
-        out.append({"child": m["child"].strip(), "text": m["text"], "code": m["code"]}
-                   if m else {"child": None, "text": r, "code": None})
-    return out
+    return [timeline.reason(r) for r in _flat(v)[:MAX_REASONS]]
 
 
 def _problem_values(partition: str, a, b) -> dict:
