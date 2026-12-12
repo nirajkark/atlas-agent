@@ -12,6 +12,69 @@ code (`daq2/bench/judge.py`), never by an LLM.
 
 ---
 
+## Summary for the supervisor (meeting on Tuesday 15 December 2026)
+
+**What we built.** A read-only assistant that answers shifter questions from real ATLAS data:
+DAQ-1 reads current values from IS, DAQ-2 reads past values from P-BEAST. It cannot change
+anything, it gives every time in CERN time and UTC, and it says "unknown" instead of guessing.
+
+**How we test it.** We recorded real 2025 episodes from P-BEAST (small, read-only requests of
+at most 2 hours) and replay them, so every test can be repeated without load on the archive.
+The questions have answers computed from the raw data, and answers are scored by code, not by
+an AI. Some questions are kept unseen until they are run once.
+
+**What we added: a "meaning layer".** The model often misread what words mean. We added small
+tools that apply one agreed definition each:
+
+| Concept | Definition we use |
+|---|---|
+| Taking data | Run Control RUNNING **and** L1 rate above 0 (your rule, thank you) |
+| Problem | the top run controller's fault flag, with its error reasons; a stopped state is not a problem |
+| Stable beams | LHC beam mode STABLE BEAMS; the stable-beams flag only as a fallback (we found it stuck at 1 for a month) |
+| Rate drop | zero L1 rate while RUNNING, or below 10 % of the median rate while RUNNING |
+| What happened | all recorded changes in time order (state, fault, errors, rate drops, beam mode, recorded stop reason), never causes |
+
+We also made the assistant say when the archive copy is behind (it was about 2 days behind on
+12 December) instead of "nothing happened".
+
+**Main result.** The same model with and without these tools:
+
+| Test | With | Without |
+|---|---|---|
+| Development questions (106) | 106 | 96 |
+| Held-out questions (46), first unseen run | 45 | 38 |
+| Fresh unseen questions, 10 random times in 2025 (135) | 135 | 114 |
+| Rate-drop questions (22) | 21 | 7 |
+| "What happened?" questions (20) | 20 | 6 |
+
+Every failure without the tools is on a question that a tool covers; all other questions
+score the same either way. Example: for 15 May 2025, without the timeline the model listed only
+state changes; with it, it gives the recorded BeamDump stop at 06:02, the stop step stuck for
+15.7 minutes with the Calorimeters error, and the end at 06:28, without claiming causes.
+
+**Honest limits.**
+- One model (gpt-oss-20b) and one run per test so far; repeats, a second model and statistics
+  come in the final evaluation.
+- The random-time test contains no real faults, so it shows the assistant does not invent
+  problems, not that it finds them.
+- The 10 % dip threshold is our choice, not an agreed ATLAS rule.
+- Tested on the archive and the testbed only; no production access.
+
+**Questions for you.**
+1. Is "below 10 % of the median rate while RUNNING" a sensible definition of a rate dip?
+2. Should the few seconds of zero rate at the start and end of a run count as drops?
+3. Is `HLTSV.Rate` the right "L1 rate", or should we use the CTP L1A rate?
+4. Do you know periods with real faults (in ATLAS or the `TDAQ` partition) that we could use
+   for an unseen test of problem detection?
+5. Is the list of shifter questions still coming? We would keep some of them unseen for the
+   final test.
+
+**Next steps.** Follow an error from the top controller down to the failing program (needs a
+few new small recordings of child controllers); then one assistant for current and past data
+(DAQ-1 and DAQ-2 together); then the final evaluation with repeats and a second model.
+
+---
+
 ## 0. One-page summary
 
 **Goal.** An AI assistant for ATLAS TDAQ shifters that answers questions about the system
