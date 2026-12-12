@@ -8,7 +8,12 @@ import pbeast
 
 @pytest.fixture
 def server(monkeypatch):
-    """server(status, body) installs a reply; server.seen collects the requests."""
+    """server(status, body) installs a reply; server.seen collects the requests.
+
+    Clears PBEAST_REPLAY and PBEAST_URL so developer shell env vars cannot leak into tests.
+    """
+    monkeypatch.delenv("PBEAST_REPLAY", raising=False)
+    monkeypatch.delenv("PBEAST_URL", raising=False)
     seen = []
 
     def install(status=200, body=None, text=None, headers=None, exc=None):

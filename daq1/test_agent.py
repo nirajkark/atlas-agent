@@ -70,6 +70,11 @@ def test_server_transport_passes_webis_url(monkeypatch):
     monkeypatch.delenv("WEBIS_URL", raising=False)
     assert agent.server_transport("http://127.0.0.1:8081").env["WEBIS_URL"] == "http://127.0.0.1:8081"
     monkeypatch.setenv("WEBIS_URL", "http://example:9999")
-    assert agent.server_transport().env["WEBIS_URL"] == "http://example:9999"
+    monkeypatch.setenv("WEBIS_TZ", "UTC")
+    monkeypatch.setenv("TDAQ_SERVER_LOG", "/tmp/daq1.jsonl")
+    env = agent.server_transport().env
+    assert env["WEBIS_URL"] == "http://example:9999"
+    assert env["WEBIS_TZ"] == "UTC"
+    assert env["TDAQ_SERVER_LOG"] == "/tmp/daq1.jsonl"
     monkeypatch.delenv("WEBIS_URL")
     assert agent.server_transport().env["WEBIS_URL"] == agent.DEFAULT_WEBIS

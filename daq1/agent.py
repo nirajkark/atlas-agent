@@ -29,14 +29,16 @@ DEFAULT_WEBIS = "http://127.0.0.1:8080"
 
 
 def server_transport(webis_url: str | None = None) -> PythonStdioTransport:
-    """Start server.py as a child process, passing WEBIS_URL explicitly.
+    """Start server.py as a child process, passing WEBIS_URL and server config explicitly.
 
     MCP's stdio launcher does not forward the parent's environment, so without
-    this the server always used the default Webis (seen live: a request meant for
-    port 8081 went to 8080).
+    this the server always used defaults (seen live: port 8081 went to 8080).
     """
-    url = webis_url or os.environ.get("WEBIS_URL", DEFAULT_WEBIS)
-    return PythonStdioTransport(HERE / "server.py", env={"WEBIS_URL": url})
+    env = {"WEBIS_URL": webis_url or os.environ.get("WEBIS_URL", DEFAULT_WEBIS)}
+    for k in ("WEBIS_TZ", "TDAQ_SERVER_LOG"):
+        if k in os.environ:
+            env[k] = os.environ[k]
+    return PythonStdioTransport(HERE / "server.py", env=env)
 
 SYSTEM_PROMPT = """You assist ATLAS TDAQ shifters with the current state of the online system.
 

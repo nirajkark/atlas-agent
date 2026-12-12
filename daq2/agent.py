@@ -120,7 +120,7 @@ TRACE = Trace(model="")
 def server_transport() -> PythonStdioTransport:
     """MCP stdio does not forward the environment (DAQ-1 lesson), so pass what is needed."""
     env = {k: os.environ[k] for k in ("PBEAST_URL", "PBEAST_CA_BUNDLE", "PBEAST_REPLAY",
-                                           "TDAQ_MEANING") if k in os.environ}
+                                      "TDAQ_MEANING", "TDAQ_SERVER_LOG") if k in os.environ}
     return PythonStdioTransport(HERE / "server.py", env=env)
 
 
