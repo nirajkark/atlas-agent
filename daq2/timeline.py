@@ -163,3 +163,8 @@ def run_events(segs: list, start: datetime, end: datetime) -> list[Event]:
     """A new run number in [start, end] (from LumiBlock, republished during a run)."""
     return [Event(t, "run", f"Run number {old} -> {new}", {"from": old, "to": new})
             for t, old, new in series.changes(segs, start, end) if new is not None]
+
+
+def counts(events: list[Event]) -> dict:
+    """Number of events per kind, in the order of KINDS, kinds without events left out."""
+    return {k: n for k in KINDS if (n := sum(e.kind == k for e in events))}

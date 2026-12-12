@@ -123,3 +123,8 @@ def test_new_run_number():
     s = segs([(0, 498010), (100, 498010), (700, 498011)])
     (e,) = timeline.run_events(s, at(0), at(800))
     assert e.time == at(700) and e.text == "Run number 498010 -> 498011"
+
+
+def test_counts_per_kind():
+    ev = [Event(at(0), "state", "a"), Event(at(1), "state", "b"), Event(at(2), "beam", "c")]
+    assert timeline.counts(ev) == {"beam": 1, "state": 2}
