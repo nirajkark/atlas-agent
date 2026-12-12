@@ -24,6 +24,23 @@ def test_environment_reaches_the_server(monkeypatch):
     assert "AIGW_API_KEY" not in env       # the server does not need the LLM key
 
 
+def test_meaning_layer_can_be_switched_off(monkeypatch):
+    """TDAQ_MEANING=off: the server drops the 6 rule tools and the prompt the 3 rule lines."""
+    monkeypatch.setenv("TDAQ_MEANING", "off")
+    assert agent.server_transport().env["TDAQ_MEANING"] == "off"
+
+    async def names():
+        async with Client(agent.server_transport()) as c:
+            return {t.name for t in await c.list_tools()}
+    off = asyncio.run(names())
+    assert len(off) == 18 and not off & set(srv.MEANING_TOOLS)
+    p = agent.system_prompt()
+    assert "get_taking_data" not in p and "get_problem" not in p and "get_stable_beams" not in p
+    assert "Stable beams is the LHC beam mode" in p and "CEST (UTC+2)" in p   # zone rule stays
+    monkeypatch.setenv("TDAQ_MEANING", "on")
+    assert agent.system_prompt() == agent.SYSTEM_PROMPT
+
+
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa: E402
 
 BAD = AIMessage(content="", invalid_tool_calls=[{"type": "invalid_tool_call", "id": "x",

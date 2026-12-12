@@ -209,7 +209,11 @@ the previous one is done, except where marked "in parallel".
   (held since 2025-09-17) trusted over the beam mode. *Stable beams* done:
   `get_stable_beams_at` and `get_stable_beams_periods` (beam mode first, flag as fallback, with
   warnings). Dev 106/106; held-out 46/46, but held-out is no longer unseen (run once before).
-  Next: the on/off switch, then a fresh held-out set (new cases) for an unseen score.
+  *On/off switch* done (2026-12-12): `TDAQ_MEANING=off` removes the 6 rule tools, their hints
+  in other tools, and the 3 rule lines of the prompt, giving the Stage 2 agent (zone rule kept,
+  as it is not part of the layer). Bench files of such runs end in `-meaning-off`.
+  Next: run dev and held-out with the layer off for the comparison (needs the AI Gateway), then
+  a fresh held-out set (new cases) for an unseen score.
 
 ### Stage 4: One assistant for current and past
 - Build three setups using the same tools and model:

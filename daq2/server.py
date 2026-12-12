@@ -1,10 +1,11 @@
 """DAQ-2: read-only MCP server for archived ATLAS TDAQ data in P-BEAST.
 
 Run (stdio):  uv run python server.py
-Environment:  PBEAST_URL, PBEAST_CA_BUNDLE
+Environment:  PBEAST_URL, PBEAST_CA_BUNDLE, TDAQ_MEANING (on|off, default on)
 """
 
 import logging
+import os
 import re
 from datetime import timedelta
 
@@ -24,6 +25,12 @@ mcp = FastMCP("atlas-pbeast", instructions=(
 
 # Read-only registration, errors as available=false, long text cut, optional call log.
 tool = servers.read_only_tool(mcp, PBeastError, PBeastError.as_dict)
+
+# Meaning layer (Stage 3): tools that apply an agreed rule (taking data, problem, stable beams).
+# TDAQ_MEANING=off removes them and their hints, to measure what they add on the same questions.
+MEANING = os.environ.get("TDAQ_MEANING", "on").lower() != "off"
+MEANING_TOOLS = ("get_taking_data_at", "get_taking_data_periods", "get_problem_at",
+                 "get_problem_periods", "get_stable_beams_at", "get_stable_beams_periods")
 
 
 @tool
@@ -153,7 +160,7 @@ def get_state_at(partition: str, time: str, timezone: str = "",
             "next_running": timeutil.describe(nxt) if nxt else None,
             **({"note": "RUNNING means a run is in progress; it does not show that data was "
                         "taken. For that use get_taking_data_at."}
-               if at.known and at.value == "RUNNING" else {}),
+               if MEANING and at.known and at.value == "RUNNING" else {}),
             **src}
 
 
@@ -743,8 +750,9 @@ def get_controllers_at(partition: str, time: str, timezone: str = "") -> dict:
                            timeutil.to_seconds(b))
     if len(names) > MAX_CONTROLLERS:
         raise PBeastError("too_many_objects", f"{partition} has more than {MAX_CONTROLLERS} "
-                          "run controllers; use get_problem_at for the top controller's fault and errors, "
-                          "or get_state_at for its state")
+                          + ("run controllers; use get_problem_at for the top controller's fault "
+                             "and errors, or get_state_at for its state" if MEANING else
+                             "run controllers; ask about one controller or use get_state_at"))
     if not names:
         raise PBeastError("no_data", f"no run controller of {partition} was archived in the "
                           "two minutes before this time")
@@ -796,6 +804,11 @@ def get_stream_rates_at(partition: str, time: str, timezone: str = "") -> dict:
     return {"partition": partition, "available": True, "time": timeutil.describe(t), "unit": "Hz",
             "total": total, "streams": dict(sorted(rates.items(), key=lambda x: -x[1])),
             "series": sid}
+
+
+if not MEANING:
+    for _name in MEANING_TOOLS:
+        mcp.local_provider.remove_tool(_name)
 
 
 if __name__ == "__main__":
