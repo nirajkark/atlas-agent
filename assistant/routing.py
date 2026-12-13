@@ -5,10 +5,25 @@ The combined server names DAQ-1's tools now_* (current values in IS) and DAQ-2's
 no network, no model.
 """
 
+import re
 from collections.abc import Iterable
 
 NOW, PAST = "now", "past"
 PREFIXES = {NOW: "now_", PAST: "past_"}
+BOTH = "both"
+
+# Words that ask for the present. A present-tense question with no time ("Is ATLAS running?")
+# also asks for the present; see expected().
+NOW_WORDS = re.compile(r"\b(right now|now|currently|current|at the moment|at present|presently|"
+                       r"still|live|latest)\b", re.I)
+MONTHS = r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
+PAST_WORDS = re.compile(
+    r"\b(yesterday|ago|earlier|last (night|week|month|year|run|fill|weekend)|this morning|"
+    r"(was|were|did|had|happened|went|stopped|started)\b|history|historical|archived?)\b"
+    r"|\b\d{4}-\d\d-\d\d\b|\b\d{1,2}\s+(" + MONTHS + r")[a-z]*\b"
+    r"|\b(" + MONTHS + r")[a-z]*\s+\d{1,2}\b|\bat \d{1,2}[:h.]\d\d\b|\bsince \d", re.I)
+PRESENT = re.compile(r"^\s*(is|are|does|do|has|have|what is|what's|what are|which|how many|"
+                     r"how much|show|list|give)\b", re.I)
 
 
 def side_of(tool: str) -> str | None:
@@ -27,3 +42,28 @@ def sides_used(calls: Iterable) -> set[str]:
         if side:
             out.add(side)
     return out
+
+
+def asks_now(question: str) -> bool:
+    return bool(NOW_WORDS.search(question))
+
+
+def asks_past(question: str) -> bool:
+    return bool(PAST_WORDS.search(question))
+
+
+def expected(question: str) -> str | None:
+    """'now', 'past' or 'both' for the half a question needs; None if the text does not say.
+
+    A time in the past wins over present tense: "Is ATLAS running at 08:00 on 20 Oct 2025?"
+    asks about the past. Words for the present together with a past time ("Is the rate now
+    higher than this morning?") need both halves.
+    """
+    now, past = asks_now(question), asks_past(question)
+    if now and past:
+        return BOTH
+    if past:
+        return PAST
+    if now or PRESENT.search(question):
+        return NOW
+    return None

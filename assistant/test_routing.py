@@ -12,3 +12,28 @@ def test_sides_used_takes_names_or_trace_entries():
     assert routing.sides_used([{"tool": "past_get_state_at"}, {"tool": "now_get_run_state"}]) \
         == {"now", "past"}
     assert routing.sides_used([]) == set()
+
+
+def test_questions_about_the_present():
+    for q in ("Is ATLAS running?", "What is the current L1 rate?", "Which partitions are up right now?",
+              "Is there a fault at the moment?", "Show me the run number"):
+        assert routing.expected(q) == "now", q
+
+
+def test_questions_about_the_past():
+    for q in ("Was ATLAS running at 08:00 CERN time on 20 October 2025?",
+              "What happened yesterday between 10:00 and 11:00 UTC?",
+              "Is ATLAS running at 08:00 on 20 Oct 2025?",        # a past time beats present tense
+              "When did the run stop last night?", "L1 rate on 2025-10-20 at 08:30 UTC"):
+        assert routing.expected(q) == "past", q
+
+
+def test_questions_that_need_both_halves():
+    for q in ("Is the L1 rate now higher than this morning?",
+              "Is the same run still going as at 08:00 yesterday?",
+              "Compare the current run number with last night's"):
+        assert routing.expected(q) == "both", q
+
+
+def test_text_without_a_hint_is_left_open():
+    assert routing.expected("ATLAS") is None
