@@ -198,3 +198,9 @@ def test_command_line_refuses_to_record_while_replaying(monkeypatch, tmp_path):
     monkeypatch.setenv("WEBIS_REPLAY", "x.json")
     assert record.main(["--scene", "running", "--partition", PART], tmp_path) == 2
     assert not (tmp_path / "running.json").exists()
+
+
+def test_hostname_like_names_are_counted_not_listed(tmp_path):
+    p = tmp_path / "x.json"
+    p.write_text('{"host": "pc-tdq-01", "h2": "PC-TDQ-01", "other": "box.cern.ch", "x": "ATLAS"}')
+    assert record.host_like_count(p) == 2

@@ -172,6 +172,15 @@ def summary(scene: str, partition: str, result: dict) -> dict:
     }
 
 
+HOST_LIKE = re.compile(r"\b(?:pc|sbc|vm|lnx|node)-[a-z0-9-]+|\b[a-z0-9-]+\.cern\.ch\b", re.I)
+
+
+def host_like_count(path: pathlib.Path) -> int:
+    """How many distinct hostname-like strings a recording holds (IS data names the hosts of
+    servers and applications). Counted, never listed, so the summary itself stays clean."""
+    return len(set(m.lower() for m in HOST_LIKE.findall(path.read_text())))
+
+
 def meta_path(path: pathlib.Path) -> pathlib.Path:
     return path.with_name(path.stem + ".meta.json")
 
@@ -201,9 +210,12 @@ def main(argv=None, folder: pathlib.Path = CASSETTES) -> int:
         print(e)
         return 2
     meta = summary(args.scene, args.partition, result)
+    meta["host_like_names"] = host_like_count(path)
     meta_path(path).write_text(json.dumps(meta, indent=1) + "\n")
     print(f"{path.name}: {meta['tool_calls']} tool calls in {meta['burst_seconds']} s, "
           f"{meta['unavailable_calls']} unavailable; stable {meta['stable']}")
+    if meta["host_like_names"]:
+        print(f"holds {meta['host_like_names']} hostname-like names: keep it local (gitignored)")
     if meta["objects_left_out"]:
         print(f"objects left out per server: {meta['objects_left_out']}")
     return 0
