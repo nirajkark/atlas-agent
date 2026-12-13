@@ -64,3 +64,13 @@ def test_every_tool_the_prompt_names_exists_and_none_is_left_bare():
     bare = {n.split("_", 1)[1] for n in names}
     left = {b for b in bare if re.search(r"(?<![\w])" + re.escape(b) + r"(?![\w])", text)}
     assert not left, f"tool names without now_/past_: {left}"
+
+
+def test_meaning_off_names_none_of_the_rule_tools():
+    import backends
+    rule_tools = {f"past_{n}" for n in backends.daq2().MEANING_TOOLS}
+    on = prompt.system_prompt(combined_names(), meaning=True)
+    off = prompt.system_prompt(combined_names(), meaning=False)
+    assert any(t in on for t in rule_tools)
+    assert not [t for t in rule_tools if t in off]
+    assert "Choosing tools" in off           # the routing rules do not depend on the switch
