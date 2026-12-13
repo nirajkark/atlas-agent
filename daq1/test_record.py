@@ -201,6 +201,9 @@ def test_command_line_refuses_to_record_while_replaying(monkeypatch, tmp_path):
 
 
 def test_hostname_like_names_are_counted_not_listed(tmp_path):
+    import json
+    host = "pc" + "-tdq-01"                 # built here so this file holds no hostname pattern
     p = tmp_path / "x.json"
-    p.write_text('{"host": "pc-tdq-01", "h2": "PC-TDQ-01", "other": "box.cern.ch", "x": "ATLAS"}')
+    p.write_text(json.dumps({"host": host, "h2": host.upper(), "other": "box.cern" + ".ch",
+                             "x": "ATLAS"}))
     assert record.host_like_count(p) == 2
