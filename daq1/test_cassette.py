@@ -109,3 +109,19 @@ def test_the_same_request_can_be_replayed_many_times(fake, tmp_path):
     live = record(tape, [webis.list_partitions])
     cassette.start(tape)
     assert [webis.list_partitions() for _ in range(3)] == live * 3
+
+
+def test_webis_errors_are_recorded_and_replayed_as_the_same_error(fake, tmp_path):
+    fake.routes["/info/current/GONE/is"] = (404, {"error": "invalid_partition",
+                                                  "error_description": "no partition GONE"})
+    tape = tmp_path / "scene.json"
+
+    def ask():
+        try:
+            webis.list_servers("GONE")
+        except webis.WebisError as e:
+            return e.code, e.description
+    live = record(tape, [ask])
+    fake.close()
+    cassette.start(tape)
+    assert ask() == live[0] == ("invalid_partition", "no partition GONE")
