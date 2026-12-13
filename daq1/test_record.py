@@ -190,6 +190,7 @@ def test_command_line_records_a_scene_and_its_summary(fake, tmp_path, capsys):
     assert (tmp_path / "running.json").is_file()
     meta = json.loads((tmp_path / "running.meta.json").read_text())
     assert meta["scene"] == "running" and meta["stable"]["running"] is True
+    assert meta["replay_serves_all"] is True
     assert "running.json:" in capsys.readouterr().out
     assert record.main(["--scene", "running", "--partition", PART], tmp_path) == 2   # no overwrite
 
