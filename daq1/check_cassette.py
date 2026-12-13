@@ -10,6 +10,7 @@ is a real difference. DAQ-2's counterpart is daq2/check_replay.py.
 import json
 import pathlib
 import random
+import re
 from collections import Counter
 from urllib.parse import urlsplit
 
@@ -37,6 +38,11 @@ def interactions(path: pathlib.Path) -> list[dict]:
 # IS attributes that define a scene: if one of these differs, the recording is not faithful.
 STABLE_ATTRS = {"state", "fault", "run_number", "run_type", "badChildren", "errorReasons"}
 SAME, MOVED, DIFFERS = "same", "moved", "differs"
+# The process manager runs short self-tests that come and go in its IS listing
+# (PMG.<host>|<app>@...:TestRCAppRunning:test_app_pmg, ...:TestPMG:test_dummy). They are not part of
+# a scene. Rule added on 2026-12-13 AFTER seeing the first live checks (running and stopped each
+# had one such difference), decided by the user; nothing else is ignored.
+SELF_TEST = re.compile(r"^PMG\..*:Test[A-Za-z]*:test_[A-Za-z_]+$")
 
 
 def _is_object(body) -> bool:
@@ -49,7 +55,9 @@ def _attrs(body) -> dict:
 
 
 def _names(body) -> list:
-    return sorted(x if isinstance(x, str) else str(x.get("name")) for x in body)
+    """Names in a listing, without the process manager's passing self-test entries."""
+    names = (x if isinstance(x, str) else str(x.get("name")) for x in body)
+    return sorted(n for n in names if not SELF_TEST.match(n))
 
 
 def compare(recorded: dict, live: dict) -> dict:
