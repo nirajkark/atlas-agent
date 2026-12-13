@@ -83,6 +83,10 @@ CHECK = "[Check:"
 STALE = (f"{CHECK} this answer comes only from the P-BEAST archive, which lags behind real time; "
          "it is not the current state. Current values are read with the now_ tools (IS).]")
 
+NOT_HISTORY = (f"{CHECK} this answer comes only from IS, which holds current values and no "
+               "history; it is not the state at the time asked about. Past values are read with "
+               "the past_ tools (P-BEAST).]")
+
 
 def notes(question: str, reply: str, sides: set[str]) -> list[str]:
     """Warnings to put under a reply whose tool calls reached `sides`; [] if none."""
@@ -90,4 +94,6 @@ def notes(question: str, reply: str, sides: set[str]) -> list[str]:
     old_only = PAST in sides and NOW not in sides and not NOT_LIVE.search(reply)
     if old_only and (NOW_CLAIM.search(reply) or expected(question) == NOW):
         out.append(STALE)
+    if sides == {NOW} and expected(question) == PAST:
+        out.append(NOT_HISTORY)
     return out

@@ -58,3 +58,9 @@ def test_a_question_about_now_answered_from_the_archive_gets_a_note():
     assert routing.notes("Is ATLAS running?", reply, {"past"}) == [routing.STALE]
     # the same reply to a question about that time is fine
     assert routing.notes("Was ATLAS running at 09:45 CET on 10 December?", reply, {"past"}) == []
+
+
+def test_a_question_about_the_past_answered_from_is_gets_a_note():
+    q = "Was ATLAS running at 08:00 CERN time on 20 October 2025?"
+    assert routing.notes(q, "ATLAS is RUNNING.", {"now"}) == [routing.NOT_HISTORY]
+    assert routing.notes(q, "ATLAS was in NONE.", {"past"}) == []
