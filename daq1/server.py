@@ -185,6 +185,10 @@ def get_run_state(partition: str) -> dict:
     root controller state is exactly "RUNNING" (same rule as the ATLAS Run
     Status page). If `fault` is true, `bad_children` and `error_reasons` say why.
 
+    If the root controller has not republished its state for over an hour, the state is
+    stale (`stale`=true, `stale_note`): the controller has probably stopped, so `running` is
+    null (unknown) and the state must not be reported as current.
+
     `mode` is the Run Status page header's "Physics" / "StandBy", from
     RunParams.Ready4Physics.ready4physics (true -> Physics, false -> StandBy).
     The page shows it only while RUNNING, so `mode` is null otherwise, and also
@@ -235,11 +239,15 @@ def get_run_state(partition: str) -> dict:
     else:
         mode, mode_note = ("Physics" if flag else "StandBy"), None
 
+    age = staleness(obj["updated"])
     return {
+        **({"conclusion": f"Unknown whether {partition} is running: {age['stale_note']} "
+                          f"IS still shows {a['state']}."} if age["stale"] else {}),
         "partition": partition,
         "available": True,
         "state": a["state"],
-        "running": running,
+        "running": None if age["stale"] else running,     # a stale state is not evidence
+        **age,
         "mode": mode,
         "mode_note": mode_note,
         "ready4physics": ready,

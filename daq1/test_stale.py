@@ -37,3 +37,34 @@ def test_unknown_times_flag_nothing(at, monkeypatch):
     assert server.staleness("") == {"is_updated_age_s": None, "stale": False}
     monkeypatch.setattr(server.clock, "now", lambda: None)
     assert server.staleness("13/12/26 10:00:00.0") == {"is_updated_age_s": None, "stale": False}
+
+
+def run_state(monkeypatch, updated, state="RUNNING"):
+    obj = {"name": "RunCtrl.RootController", "type": "RCStateInfo", "updated": updated,
+           "source": "u", "attributes": {"state": state, "fault": False, "busy": False,
+                                         "transitioning": False, "errorReasons": [],
+                                         "badChildren": [], "lastTransitionName": "START"},
+           "descriptions": {}}
+
+    def get_object(p, server_, name, timeout=5.0):
+        if name == "RootController":
+            return obj
+        raise server.webis.WebisError("invalid_object", "no", "u")
+    monkeypatch.setattr(server.webis, "get_object", get_object)
+    f = getattr(server.get_run_state, "fn", server.get_run_state)
+    return f("mytest")
+
+
+def test_a_stale_running_state_is_unknown_with_the_warning_first(at, monkeypatch):
+    at("2026-12-13T06:27:08Z")
+    r = run_state(monkeypatch, "23/11/26 21:07:58.967951")
+    assert r["running"] is None and r["stale"] is True and r["state"] == "RUNNING"
+    assert list(r)[0] == "conclusion" and "STALE" in r["conclusion"]
+    assert "IS still shows RUNNING" in r["conclusion"]
+
+
+def test_a_fresh_running_state_is_running(at, monkeypatch):
+    at("2026-12-13T10:30:45Z")
+    r = run_state(monkeypatch, "13/12/26 11:27:05.032500")
+    assert r["running"] is True and r["stale"] is False and "conclusion" not in r
+    assert r["is_updated_age_s"] == 220

@@ -4,6 +4,8 @@ webis.get_object is replaced by fakes built from responses captured on the testb
 Run:  uv run pytest
 """
 
+import pytest
+
 import asyncio
 
 from fastmcp import Client
@@ -13,6 +15,16 @@ import webis
 
 URL = "http://127.0.0.1:8080/info/current/mytest/is/RunCtrl/RunCtrl.RootController"
 
+
+
+@pytest.fixture(autouse=True)
+def _clock_at_the_sample_data(monkeypatch):
+    """The samples here were captured live on 20/11/26 at 10:42 CET. Without this the staleness rule (server.STALE_AFTER_S) would, correctly, call
+    them stale on any later day."""
+    from datetime import datetime, timezone
+    import clock
+    t = datetime.strptime("2026-11-20T09:45:00Z", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    monkeypatch.setattr(clock, "now", lambda: t)
 
 def root_controller(state="INITIAL"):
     return {
