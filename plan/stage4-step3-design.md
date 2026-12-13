@@ -111,7 +111,28 @@ Each scene is recorded twice, a minute apart; values that should not change betw
    - Rejected reads: 92 histogram objects have `/` in their names, which `webis.py` refuses by
      design (path safety); the replay gives the same refusal.
 
-   Next: write the "now" questions and their keys from these scenes.
+5. **"Now" questions, first run (2026-12-13, DAQ-1 agent, gpt-oss-20b, replay).**
+   `daq1/now_bench.py`: 6 questions per scene (running, state, run number, fault, partitions,
+   overview); keys computed by code from the raw IS replies; a root-controller state older than
+   1 h at recording time is stale (chosen after seeing ages of 207 s and 220 s alive vs 19 days
+   dead); judge fixed and tested before any answer. The question set names our partition, so it
+   stays with the recordings (gitignored).
+
+   | Scene | Right |
+   |---|---|
+   | running | 6/6 |
+   | stopped | 6/6 |
+   | down | 6/6 |
+   | stale-running | **1/6** |
+   | total | 19/24 |
+
+   In `stale-running` the agent says "Yes, currently running" every time. In the overview it
+   even reports "IS last update: 23 Nov" next to "currently RUNNING (no fault)": the age is in
+   the tool reply, but nothing tells the model that a 19-day-old state cannot be trusted. Other
+   objects of the partition (e.g. the luminosity block) were still updated that morning, so a
+   staleness check must look at the root controller itself. This is the first measured failure
+   of the "now" half, and a candidate fix for DAQ-1 (a `stale` flag from the root controller's
+   update age, as the meaning layer did for the archive).
 5. Rerun the routing bench with live recordings (the 9 "extra" calls should disappear).
 
 ## 6. Open question for the supervisor
