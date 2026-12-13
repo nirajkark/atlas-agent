@@ -4,7 +4,7 @@ Goal: questions about **now** must be testable like questions about the past. IS
 second, so a test needs a fixed copy of what IS said: record once from our own partition,
 replay in every test run, and compute the answer keys from the same copy.
 
-## 1. What others do (13 December 2026)
+## 1. What others do (13 December 2026; full references in references.md)
 
 | Approach | Layer recorded | Match key | On a request with no recording |
 |---|---|---|---|
