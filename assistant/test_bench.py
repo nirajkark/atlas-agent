@@ -36,3 +36,16 @@ def test_tool_check_fails_extras_unless_allowed():
     assert not score.tool_check("now", {"now", "past"})
     assert score.tool_check("now", {"now", "past"}, allow_extra=True)
     assert not score.tool_check("both", {"past"}, allow_extra=True)
+
+
+def test_summary_gives_all_measures():
+    rows = [{"route": "now", "calls": ["now_get_run_state"]},
+            {"route": "now", "calls": ["now_get_run_state", "past_get_state_at"]},
+            {"route": "both", "calls": ["past_get_rates_at"]}]
+    s = score.summary(rows)
+    assert s["all"]["n"] == 3 and s["all"]["counts"] == {"right": 1, "extra": 1, "wrong": 1}
+    assert s["now"]["deepeval_mean"] == 0.75 and s["now"]["pydantic_strict"] == 0.5
+    assert s["now"]["pydantic_allow_extra"] == 1.0
+    # DeepEval's formula divides by the calls made, so a missing half is not seen: a "both"
+    # question that read only the archive scores 1.0; our count and Pydantic's check fail it.
+    assert s["both"]["deepeval_mean"] == 1.0 and s["both"]["pydantic_allow_extra"] == 0.0
