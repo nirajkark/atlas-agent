@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from fastmcp import FastMCP
 from tdaq_common import servers, tdaq
 
+import clock
 import webis
 
 mcp = FastMCP(
@@ -99,6 +100,43 @@ def is_instant(value) -> dict | None:
     return None
 
 
+# A live root controller republishes its state every few minutes (3-4 min old in our recordings of
+# 2026-12-13). Older than this, the controller has probably stopped and the state is stale
+# (seen: a dead controller's RUNNING kept in IS for 19 days).
+STALE_AFTER_S = 3600
+
+
+def _age_text(seconds: int) -> str:
+    if seconds >= 2 * 86400:
+        return f"{seconds // 86400} days"
+    if seconds >= 2 * 3600:
+        return f"{seconds // 3600} hours"
+    return f"{seconds // 60} minutes"
+
+
+def staleness(updated) -> dict:
+    """How old a root controller's state is, and whether it is stale. Age None when the update
+    time or the current time is unknown (then nothing is flagged)."""
+    now = clock.now()
+    t = None
+    for fmt in ("%d/%m/%y %H:%M:%S.%f", "%d/%m/%y %H:%M:%S"):
+        try:
+            t = datetime.strptime(str(is_time(updated) or "").strip(), fmt).replace(
+                tzinfo=ZoneInfo(WEBIS_TZ))
+            break
+        except ValueError:
+            continue
+    if t is None or now is None:
+        return {"is_updated_age_s": None, "stale": False}
+    age = round((now - t).total_seconds())
+    if age <= STALE_AFTER_S:
+        return {"is_updated_age_s": age, "stale": False}
+    return {"is_updated_age_s": age, "stale": True,
+            "stale_note": (f"STALE: the root controller last updated its state {_age_text(age)} "
+                           f"ago (it republishes every few minutes while alive), so it has "
+                           f"probably stopped; this state cannot be trusted as current.")}
+
+
 def hhmmss(seconds: int) -> str:
     """Same formatting as ATLAS.js setDurationValue(), safe for negative durations."""
     sign = "-" if seconds < 0 else ""
@@ -146,6 +184,10 @@ def get_run_state(partition: str) -> dict:
     run, not that ATLAS takes data. `is_updated_time` is is_updated in both zones. `running` is true only when the
     root controller state is exactly "RUNNING" (same rule as the ATLAS Run
     Status page). If `fault` is true, `bad_children` and `error_reasons` say why.
+
+    If the root controller has not republished its state for over an hour, the state is
+    stale (`stale`=true, `stale_note`): the controller has probably stopped, so `running` is
+    null (unknown) and the state must not be reported as current.
 
     `mode` is the Run Status page header's "Physics" / "StandBy", from
     RunParams.Ready4Physics.ready4physics (true -> Physics, false -> StandBy).
@@ -197,11 +239,15 @@ def get_run_state(partition: str) -> dict:
     else:
         mode, mode_note = ("Physics" if flag else "StandBy"), None
 
+    age = staleness(obj["updated"])
     return {
+        **({"conclusion": f"Unknown whether {partition} is running: {age['stale_note']} "
+                          f"IS still shows {a['state']}."} if age["stale"] else {}),
         "partition": partition,
         "available": True,
         "state": a["state"],
-        "running": running,
+        "running": None if age["stale"] else running,     # a stale state is not evidence
+        **age,
         "mode": mode,
         "mode_note": mode_note,
         "ready4physics": ready,
@@ -292,7 +338,8 @@ def get_partition_overview(partition: str) -> dict:
                 "existing_partitions": state.get("existing_partitions")}
     run_info = get_run_info(partition)
     timing = _run_timing(partition, run_info=run_info)
-    return {"partition": partition,
+    return {**({"conclusion": state["conclusion"]} if state.get("stale") else {}),
+            "partition": partition,
             "available": any(x.get("available", False) for x in (state, run_info, timing)),
             "running": state.get("running"),     # None = unknown
             "state": state,
@@ -466,11 +513,13 @@ def _partition_state_summary(partition: str) -> dict:
     if not state:
         return {"partition": partition, "available": False, "running": None,
                 "state": None, "reason": "missing_attribute", "detail": f"{obj['name']} has no 'state'"}
+    age = staleness(obj["updated"])
     return {
         "partition": partition,
         "available": True,
         "state": state,
-        "running": state == "RUNNING",
+        "running": None if age["stale"] else state == "RUNNING",
+        **age,
         "fault": a.get("fault"),
         "service_partition": partition in tdaq.SERVICE_PARTITIONS,
     }
@@ -505,6 +554,7 @@ def list_partitions(name_contains: str = "", include_states: bool = False) -> di
     service_running = [s for s in summaries if s["running"] is True and s.get("service_partition")]
     not_running = [s for s in summaries if s["running"] is False]
     unknown = [s for s in summaries if s["running"] is None]
+    stale = [s for s in unknown if s.get("stale")]
 
     parts = []
     if running:
@@ -516,8 +566,11 @@ def list_partitions(name_contains: str = "", include_states: bool = False) -> di
                      + ", ".join(s["partition"] for s in service_running))
     if not_running:
         parts.append(f"{len(not_running)} not running")
-    if unknown:
-        parts.append(f"{len(unknown)} with unknown state (no RunCtrl state published)")
+    if stale:
+        parts.append("STALE state, so unknown whether running (root controller not updating): "
+                     + ", ".join(f"{s['partition']} (IS still shows {s['state']})" for s in stale))
+    if len(unknown) > len(stale):
+        parts.append(f"{len(unknown) - len(stale)} with unknown state (no RunCtrl state published)")
     conclusion = "; ".join(parts) + f" (checked {len(checked)} of {len(matched)} partitions)."
     return {
         "conclusion": conclusion,

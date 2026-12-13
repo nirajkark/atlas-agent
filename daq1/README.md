@@ -42,6 +42,12 @@ question ─► agent.py (LangGraph, LLM on CERN AI Gateway)
    partitions (`initial`, `initialL1CT`, `OLC`) are marked: RUNNING there means services run.
 9. **Shared checks.** The answer loop, grounding mark, step limit and tool registration come
    from `common/` (see `common/README.md`), the same code as DAQ-2.
+10. **Stale state ⇒ unknown.** A live root controller republishes its state every few
+   minutes. If its IS update is older than 1 h (`STALE_AFTER_S`), the root controller has
+   probably stopped and IS still shows its last state (seen on the dev VM: RUNNING, 19 days
+   old). `get_run_state`, `get_partition_overview` and `list_partitions` then return
+   `stale: true`, `stale_note` with the age, `running: null`, and a conclusion that leads
+   with the warning; the agent is told never to call such a state current.
 
 ## Tools
 
@@ -150,6 +156,8 @@ uv run fastmcp dev inspector server.py          # MCP Inspector in the browser
 | File | Purpose |
 |---|---|
 | `webis.py` | Webis HTTP client: object/partition/server/object-list reads, `WebisError` codes |
+| `clock.py` | The only time source: the recording time in a replay, the real time live |
+| `now_bench.py` | Builds "now" questions from the recorded scenes and runs the agent on them |
 | `cassette.py` | Recorded Webis replies (VCR.py) served in place of Webis under `WEBIS_REPLAY` |
 | `record.py` | Records one scene (our partition in one known state) into `bench/cassettes/<scene>.json`, with a check take and a summary |
 | `check_cassette.py` | Compares a recorded scene with live Webis request by request (`--offline`: replay vs recording, no Webis) |
@@ -179,7 +187,8 @@ WEBIS_REPLAY=bench/cassettes/running.json uv run python agent.py -q "Is mytest r
 - Recordings hold no Webis address, port or request headers, and only the content type of
   the reply headers. They still hold hostnames and application names from IS, so
   `bench/cassettes/` is gitignored.
-- DAQ-1 reads no clock, so a replay answers the same on any day (a test keeps it so).
+- DAQ-1 reads the time only through `clock.py`, which in a replay gives the recording time
+  (from `<scene>.meta.json`), so a replay answers the same on any day (a test keeps it so).
 - `agent.py` and the combined assistant forward `WEBIS_REPLAY` to the server they start.
 
 Recording a scene (needs the Webis tunnel; hold the partition steady while it runs):

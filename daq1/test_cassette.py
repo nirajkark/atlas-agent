@@ -190,7 +190,8 @@ def test_a_tool_reports_not_recorded_never_not_running(fake, tmp_path):
     assert out["running"] is None                    # unknown, never "not running"
 
 
-def test_daq1_reads_no_clock_so_replays_do_not_change_with_the_day():
+def test_daq1_reads_the_clock_only_through_clock_py():
+    """So a replay answers the same on any day: clock.now() is the recording time there."""
     import pathlib
     import re
     here = pathlib.Path(__file__).parent
@@ -206,3 +207,32 @@ def test_the_agent_passes_the_replay_setting_to_its_server(monkeypatch):
     monkeypatch.setenv("AIGW_API_KEY", "secret")
     env = agent.server_transport().env
     assert env["WEBIS_REPLAY"] == "/somewhere/scene.json" and "AIGW_API_KEY" not in env
+
+
+def test_a_replay_knows_when_its_scene_was_recorded(fake, tmp_path):
+    import json
+    from datetime import datetime, timezone
+    tape = tmp_path / "scene.json"
+    record(tape, [webis.list_partitions])
+    cassette.start(tape)
+    assert cassette.recorded_at() is None                     # no summary yet
+    (tmp_path / "scene.meta.json").write_text(json.dumps({"recorded_utc": "2026-12-13T10:30:45Z"}))
+    cassette.start(tape)
+    assert cassette.recorded_at() == datetime(2026, 12, 13, 10, 30, 45, tzinfo=timezone.utc)
+    cassette.stop()
+    assert cassette.recorded_at() is None
+
+
+def test_clock_is_the_recording_time_in_a_replay(fake, tmp_path):
+    import json
+    from datetime import datetime, timezone
+    import clock
+    live = clock.now()
+    assert live is not None and abs((datetime.now(timezone.utc) - live).total_seconds()) < 5
+    tape = tmp_path / "scene.json"
+    record(tape, [webis.list_partitions])
+    cassette.start(tape)
+    assert clock.now() is None                               # replay without a recording time
+    (tmp_path / "scene.meta.json").write_text(json.dumps({"recorded_utc": "2026-12-13T10:30:45Z"}))
+    cassette.start(tape)
+    assert clock.now() == datetime(2026, 12, 13, 10, 30, 45, tzinfo=timezone.utc)

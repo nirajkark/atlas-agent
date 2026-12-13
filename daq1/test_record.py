@@ -3,6 +3,16 @@ import pytest
 import record
 
 
+
+@pytest.fixture(autouse=True)
+def _clock_at_the_sample_data(monkeypatch):
+    """The fake root controller here was updated on 13/12/26 at 11:00 CET. Without this the staleness rule (server.STALE_AFTER_S) would, correctly, call
+    them stale on any later day."""
+    from datetime import datetime, timezone
+    import clock
+    t = datetime.strptime("2026-12-13T10:02:00Z", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    monkeypatch.setattr(clock, "now", lambda: t)
+
 def test_scene_path_and_names(tmp_path):
     assert record.scene_path("running", tmp_path) == tmp_path / "running.json"
     for bad in ("../x", "Running", "a/b", "", "x" * 50):
