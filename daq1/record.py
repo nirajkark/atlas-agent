@@ -155,6 +155,27 @@ def changed(a: dict, b: dict, partition: str) -> list[str]:
             if sa.get(k) != sb.get(k)]
 
 
+def summary(scene: str, partition: str, result: dict) -> dict:
+    """What is written next to a scene as <scene>.meta.json: no addresses, only what the
+    scene is, when it was recorded (UTC), its stable values and what was left out."""
+    from datetime import datetime, timezone
+    calls = result["calls"]
+    return {
+        "scene": scene, "partition": partition,
+        "recorded_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "burst_seconds": result["seconds"],
+        "tool_calls": len(calls),
+        "unavailable_calls": sum(1 for c in calls if (c["result"] or {}).get("available") is False),
+        "objects_left_out": result["skipped"],
+        "stable": stable(result, partition),
+        "checked_after_seconds": result.get("checked_after"),
+    }
+
+
+def meta_path(path: pathlib.Path) -> pathlib.Path:
+    return path.with_name(path.stem + ".meta.json")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene", required=True, help="name, e.g. running, stopped, down, fault")

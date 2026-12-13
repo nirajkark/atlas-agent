@@ -171,3 +171,14 @@ def test_a_scene_that_changed_while_recording_is_deleted(fake, tmp_path, monkeyp
     with pytest.raises(record.SceneChanged, match="RUNNING' -> 'CONNECTED"):
         asyncio.run(record.record_scene(tape, PART, gap=1))
     assert not tape.exists()
+
+
+def test_summary_of_a_scene_has_no_address(fake, tmp_path):
+    import json
+    out = asyncio.run(record.record_scene(tmp_path / "running.json", PART, gap=0))
+    meta = record.summary("running", PART, out)
+    assert meta["stable"]["state"] == "RUNNING" and meta["tool_calls"] == len(out["calls"])
+    assert meta["checked_after_seconds"] == 0 and meta["recorded_utc"].endswith("Z")
+    text = json.dumps(meta)
+    assert "127.0.0.1" not in text and fake.url.rsplit(":", 1)[1] not in text
+    assert record.meta_path(tmp_path / "running.json").name == "running.meta.json"
