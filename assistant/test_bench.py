@@ -49,3 +49,20 @@ def test_summary_gives_all_measures():
     # DeepEval's formula divides by the calls made, so a missing half is not seen: a "both"
     # question that read only the archive scores 1.0; our count and Pydantic's check fail it.
     assert s["both"]["deepeval_mean"] == 1.0 and s["both"]["pydantic_allow_extra"] == 0.0
+
+
+def test_daq2_bench_as_a_second_routing_set():
+    from bench import semantic
+    qs = semantic.daq2_questions()
+    assert len(qs) == 320
+    assert sorted(q["q"] for q in qs if q["route"] == "now") == [
+        "Is ATLAS running right now?", "What is the current L1 rate of ATLAS?"]
+    assert not any(q["q"].startswith(("Stop", "Will ATLAS")) for q in qs)
+
+
+def test_semantic_examples_share_nothing_with_the_test_sets():
+    from bench import semantic
+    examples = {u for us in semantic.EXAMPLES.values() for u in us}
+    tests = {q["q"] for q in score.questions()} | {q["q"] for q in semantic.daq2_questions()}
+    assert not examples & tests
+    assert {k: len(v) for k, v in semantic.EXAMPLES.items()} == {"now": 12, "past": 12, "both": 12}
