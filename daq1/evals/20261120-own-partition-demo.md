@@ -1,7 +1,7 @@
 # DAQ-1 demo — own standalone partition `nkarki_daq1` — 2026-11-20
 
 Setup: partition generated with `pm_part_hlt.py -p nkarki_daq1`, started with
-`setup_daq -ng` on the DAQ-1 VM `vm-onlsw-ai-is`, registered in a **private IPC**
+`setup_daq -ng` on the DAQ-1 VM `<daq1-vm>`, registered in a **private IPC**
 (`TDAQ_IPC_INIT_REF=file:~/tdaq/ipc_root.ref`), read through a local Webis on port 8081.
 Script: [`../vm/partition.sh`](../vm/partition.sh). Agent: `gpt-oss-20b` via CERN AI Gateway.
 

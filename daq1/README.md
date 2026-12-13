@@ -89,7 +89,7 @@ Check: `is_ls -p <partition> -n RunCtrl` lists objects (if it prints
 
 ```bash
 ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
-    -L 8080:127.0.0.1:8080 <user>@vm-onlsw-ai-is.cern.ch      # keep open
+    -L 8080:127.0.0.1:8080 <user>@<daq1-vm>      # keep open
 cd daq1
 uv sync
 echo "AIGW_API_KEY=..." > .env && chmod 600 .env                 # git-ignored
@@ -112,7 +112,7 @@ Copy [`vm/partition.sh`](vm/partition.sh) to the VM (`~/tdaq/`) and run it there
 From the Mac: tunnel port 8081 as well, and point the tools at it:
 
 ```bash
-ssh -f -N -o ExitOnForwardFailure=yes -L 8081:127.0.0.1:8081 <username>@vm-onlsw-ai-is.cern.ch
+ssh -f -N -o ExitOnForwardFailure=yes -L 8081:127.0.0.1:8081 <username>@<daq1-vm>
 uv run python agent.py -w http://127.0.0.1:8081 -q "What is the current status of the mytest_daq1 partition?"
 ```
 

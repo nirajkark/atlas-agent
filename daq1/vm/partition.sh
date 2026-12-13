@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Own standalone TDAQ partition on the DAQ-1 VM (vm-onlsw-ai-is), isolated from the
+# Own standalone TDAQ partition on the DAQ-1 VM (<daq1-vm>), isolated from the
 # shared testbed by a PRIVATE IPC ("initial" partition) in ~/tdaq.
 #
 # Run ON THE VM:

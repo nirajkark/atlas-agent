@@ -13,7 +13,7 @@ No – at 2025‑10‑20 08:00 CERN local time the ATLAS partition was in st
 **Plain curl**
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RCStateInfo.state.RunCtrl.RootController' -d plotType=line -d from=1760940000 -d to=1760943600 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RCStateInfo.state.RunCtrl.RootController' -d plotType=line -d from=1760940000 -d to=1760943600 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -43,7 +43,7 @@ The archived state at that instant was **NONE** (not RUNNING). It entered the RU
 **Plain curl**
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RCStateInfo.state.RunCtrl.RootController' -d plotType=line -d from=1760940000 -d to=1760943600 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RCStateInfo.state.RunCtrl.RootController' -d plotType=line -d from=1760940000 -d to=1760943600 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -80,7 +80,7 @@ The archive does not record the reason for these changes.
 **Plain curl**
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RCStateInfo.state.RunCtrl.RootController' -d plotType=line -d from=1760940000 -d to=1760943600 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RCStateInfo.state.RunCtrl.RootController' -d plotType=line -d from=1760940000 -d to=1760943600 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -109,7 +109,7 @@ The remaining time in that hour was spent in the following states: NONE 582.06
 **Plain curl**
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RCStateInfo.state.RunCtrl.RootController' -d plotType=line -d from=1760940000 -d to=1760943600 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RCStateInfo.state.RunCtrl.RootController' -d plotType=line -d from=1760940000 -d to=1760943600 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -147,7 +147,7 @@ The ATLAS detector was in **run 508865** (a Physics run with recording enabled
 **Plain curl**
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.LumiBlock.RunNumber.RunParams.LumiBlock' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.LumiBlock.RunNumber.RunParams.LumiBlock' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -157,7 +157,7 @@ curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbe
 (last point at or before 08:30 CEST of each series)
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.LumiBlock.LumiBlockNumber.RunParams.LumiBlock' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.LumiBlock.LumiBlockNumber.RunParams.LumiBlock' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -167,7 +167,7 @@ curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbe
 (last point at or before 08:30 CEST of each series)
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RunParams.run_type.RunParams.RunParams' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RunParams.run_type.RunParams.RunParams' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -177,7 +177,7 @@ curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbe
 (last point at or before 08:30 CEST of each series)
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RunParams.recording_enabled.RunParams.RunParams' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RunParams.recording_enabled.RunParams.RunParams' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -202,7 +202,7 @@ No run was active in ATLAS at 2025‑10‑20 08:00:00 CEST.
 **Plain curl**
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RCStateInfo.state.RunCtrl.RootController' -d plotType=line -d from=1760940000 -d to=1760943600 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.RCStateInfo.state.RunCtrl.RootController' -d plotType=line -d from=1760940000 -d to=1760943600 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -230,7 +230,7 @@ At 08:30 CERN time (2025‑10‑20 08:30:00 CEST) the ATLAS detector recor
 **Plain curl**
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.HLTSV.Rate.DF.HLTSV.Events' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.HLTSV.Rate.DF.HLTSV.Events' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -240,7 +240,7 @@ curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbe
 (last point at or before 08:30 CEST of each series)
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.CtpBusyInfo.ctpcore_objects/CtpcoreBusyInfoObject/fraction.L1CT.CTP.Instantaneous.BusyFractions/ctpcore_objects[9]' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.CtpBusyInfo.ctpcore_objects/CtpcoreBusyInfoObject/fraction.L1CT.CTP.Instantaneous.BusyFractions/ctpcore_objects[9]' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |
@@ -260,7 +260,7 @@ The storage stream with the highest rate at 08:30 CERN time on 20 October 
 **Plain curl**
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.SFOngCounters.WritingEventRate.DF[.]TopMIG-IS:HLT[.]Counters[.].*' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=true -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=ATLAS.SFOngCounters.WritingEventRate.DF[.]TopMIG-IS:HLT[.]Counters[.].*' -d plotType=line -d from=1760941680 -d to=1760941801 -d isRegexp=true -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 | object | time (CEST) | ms | value |

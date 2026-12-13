@@ -50,7 +50,7 @@ LangGraph Agent + tdaq-common (grounding, retry & safety checks) <──HTTPS─
 
 ## Running DAQ-1 (Live IS Data via Webis)
 
-Webis runs read-only on `vm-onlsw-ai-is.cern.ch` bound to localhost (`127.0.0.1:8080` for the shared testbed, `127.0.0.1:8081` for the standalone private partition).
+Webis runs read-only on `<daq1-vm>` bound to localhost (`127.0.0.1:8080` for the shared testbed, `127.0.0.1:8081` for the standalone private partition).
 
 ### 1. Open the SSH tunnel (run on your laptop, not on `lxplus`)
 
@@ -60,7 +60,7 @@ ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
     -J <username>@lxplus.cern.ch \
     -L 8080:127.0.0.1:8080 \
     -L 8081:127.0.0.1:8081 \
-    <username>@vm-onlsw-ai-is.cern.ch
+    <username>@<daq1-vm>
 ```
 
 **With eduVPN (direct — omit `-J <username>@lxplus.cern.ch`):**
@@ -68,7 +68,7 @@ ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
 ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
     -L 8080:127.0.0.1:8080 \
     -L 8081:127.0.0.1:8081 \
-    <username>@vm-onlsw-ai-is.cern.ch
+    <username>@<daq1-vm>
 ```
 
 > **Note:** `-N` tells SSH not to open an interactive shell. Once connected, the terminal will sit silently — leave it open and run the commands below in a **second terminal on your laptop**.
@@ -79,7 +79,7 @@ curl -s "http://127.0.0.1:8080/info/current?format=json"
 ```
 This should print a JSON list of active partitions (e.g., `["initial", ...]`).
 
-*(If `curl -v` shows `Connection reset` / `Empty reply`, SSH into `vm-onlsw-ai-is.cern.ch` and check `pgrep -af webis_server`; if not running, start it read-only as documented in [daq1/README.md](daq1/README.md).)*
+*(If `curl -v` shows `Connection reset` / `Empty reply`, SSH into `<daq1-vm>` and check `pgrep -af webis_server`; if not running, start it read-only as documented in [daq1/README.md](daq1/README.md).)*
 
 ### 2. Sync dependencies, test, and run the DAQ-1 agent
 

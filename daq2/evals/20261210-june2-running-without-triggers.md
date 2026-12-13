@@ -40,7 +40,7 @@ state alone; neither the trigger rate, the event counter nor the fault flag is c
 All series were read with:
 
 ```bash
-curl -s -m 30 --cacert certs/cern-ca.pem -G https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=<SERIES>' -d plotType=line -d from=<FROM> -d to=<TO> -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
+curl -s -m 30 --cacert certs/cern-ca.pem -G https://<pbeast-host>/tbed/pbeast/api/tdaq/pbeast/readSeries --data-urlencode 'id=<SERIES>' -d plotType=line -d from=<FROM> -d to=<TO> -d isRegexp=false -d readRawData=true -d useFQN=false -d maxDataPoints=5000 -d nextInterval=0
 ```
 
 ### Run Control state: `ATLAS.RCStateInfo.state.RunCtrl.RootController`, from=1748815200 to=1748818800 (00:00–01:00)
