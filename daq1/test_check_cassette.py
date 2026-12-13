@@ -159,3 +159,30 @@ def test_offline_command_line(fake, tmp_path):
     tape.rename(tmp_path / "running.json")
     assert check_cassette.main(["--scene", "running", "--offline"], tmp_path) == 0
     assert check_cassette.main(["--scene", "nothing", "--offline"], tmp_path) == 2
+
+
+def test_passing_pmg_self_tests_in_a_listing_are_normal():
+    host = "h" + "1.example"
+    base = [{"name": f"PMG.{host}|ROS@RunControlApplication:ROS-1"}]
+    tests = [{"name": f"PMG.{host}|DF@IPCServiceApplication:TestRCAppRunning:test_app_pmg"},
+             {"name": f"PMG.{host}|{host}@Computer:TestPMG:test_dummy"}]
+    assert check_cassette.compare(rec(base), rec(base + tests))["kind"] == "moved"
+
+
+def test_only_pmg_self_tests_are_ignored():
+    host = "h" + "1.example"
+    base = [{"name": f"PMG.{host}|ROS@RunControlApplication:ROS-1"}]
+    new_app = [{"name": f"PMG.{host}|ROS@RunControlApplication:ROS-2"}]
+    not_pmg = [{"name": "DF.X:TestRCAppRunning:test_app_pmg"}]
+    assert check_cassette.compare(rec(base), rec(base + new_app))["kind"] == "differs"
+    assert check_cassette.compare(rec(base), rec(base + not_pmg))["kind"] == "differs"
+
+
+def test_a_pmg_self_test_object_that_went_away_is_normal():
+    host = "h" + "1.example"
+    path = f"/info/current/P/is/PMG/PMG.{host}%7C{host}%40Computer:TestPMG:test_dummy"
+    recorded = {"path": path, "query": "format=json", "status": 200, "body": ["x", "t", "u"]}
+    live = {**recorded, "status": 404, "body": {"error": "invalid_object"}}
+    assert check_cassette.compare(recorded, live)["kind"] == "moved"
+    other = {**recorded, "path": f"/info/current/P/is/PMG/PMG.{host}%7CROS%40App:ROS-1"}
+    assert check_cassette.compare(other, {**other, "status": 404, "body": {}})["kind"] == "differs"

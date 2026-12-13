@@ -83,7 +83,35 @@ Each scene is recorded twice, a minute apart; values that should not change betw
    Webis (same / moved / differs; faithful only with no real difference and no gap), and
    `--offline`, replay vs recording, which `record.py` runs itself (16 tests in
    `daq1/test_check_cassette.py`).
-4. With the tunnel: record S1–S4, check fidelity, write the "now" questions and their keys.
+4. **Recorded 2026-12-13** on our own partition (scenes in `daq1/bench/cassettes/`, local only):
+
+   | Scene | Partition state | Tool calls | Check vs live | Replay vs recording |
+   |---|---|---|---|---|
+   | `stale-running` | IS says RUNNING, but the root controller had been gone since 23 Nov | 423 | faithful (334 requests) | 334/334 |
+   | `down` | partition not in IS | 13 | faithful (22) | 22/22 |
+   | `stopped` | CONNECTED after STOP | 403 | faithful (314) | 314/314 |
+   | `running` | RUNNING, recorded after 5 min warm-up | 415 | faithful (326) | 326/326 |
+
+   Lessons:
+   - **Stale state.** On arrival the partition showed RUNNING in IS, but its root controller
+     process had died about 20 days earlier; other applications kept publishing, so IS looked
+     alive. DAQ-1 answers "running" for it (it returns the update time, but does not warn that
+     it is old). Kept as scene `stale-running`: a test of whether the assistant is fooled by
+     stale data.
+   - **Clean restart.** `pmg_kill_partition` had no effect (the process manager had lost its
+     registration); the leftover processes of our private partition and its private `initial`
+     were ended directly, old IS backup files moved aside, and the partition started fresh.
+   - **Warm-up.** A first `running` take one minute after START was not faithful: new histogram
+     objects appeared during the check. After a 5 minute warm-up it was.
+   - **Process manager self-tests.** Short-lived PMG self-test entries
+     (`...:TestRCAppRunning:test_app_pmg`, `...:TestPMG:test_dummy`) came and went between
+     recording and check. Rule added AFTER these first checks, by the user's decision: they are
+     normal (listing or reading them); nothing else is ignored. `stopped` and `running` were
+     then recorded and checked again; `stale-running` and `down` were faithful without it.
+   - Rejected reads: 92 histogram objects have `/` in their names, which `webis.py` refuses by
+     design (path safety); the replay gives the same refusal.
+
+   Next: write the "now" questions and their keys from these scenes.
 5. Rerun the routing bench with live recordings (the 9 "extra" calls should disappear).
 
 ## 6. Open question for the supervisor
