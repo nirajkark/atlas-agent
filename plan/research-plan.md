@@ -248,6 +248,14 @@ the previous one is done, except where marked "in parallel".
   B. one agent that first picks the relevant tools (router);
   C. a coordinator with one agent per service.
 - **Done when:** all three answer the Stage 1 questions from fixtures with the same step limit.
+- **Progress 2026-12-13.** Step 1 (one server, `now_*` + `past_*`, 40 tools) and step 2 (now vs
+  past) done in `assistant/`. Step 2: routing rules in the prompt, DAQ-1 and DAQ-2 rules reused
+  with prefixed names; a code check marks archived data called current, a question about the
+  past answered from IS, and a comparison that read one half. First run on 30 labelled
+  questions (Webis down): 19 right, 9 extra (archive as fallback), 2 wrong, both caught by the
+  check. Scored also with DeepEval's and Pydantic Evals' tool correctness. Our word rules for
+  reading a question (30/30, DAQ-2 bench 320/320) beat semantic-router (18/30, 318/320).
+  Next: step 3, DAQ-1 recordings from our own partition (needs the Webis tunnel).
 
 ### Stage 5: Evaluation
 - Run all setups with the meaning layer on and off (2 × 3), 3 repeats each, on gpt-oss-20b and

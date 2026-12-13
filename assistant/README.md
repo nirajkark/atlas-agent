@@ -4,7 +4,7 @@ DAQ-1 answers about **now** (IS through Webis); DAQ-2 about **the past** (P-BEAS
 puts both behind one assistant, so a shifter does not have to know which one to ask.
 
 ```
-question -> agent (later steps) -MCP/stdio-> server.py (40 tools)
+question -> agent.py -MCP/stdio-> server.py (40 tools)
                                               ├─ now_*  = DAQ-1 server (12 tools) -> Webis -> IS
                                               └─ past_* = DAQ-2 server (28 tools) -> P-BEAST
 ```
@@ -34,8 +34,72 @@ uv run pytest -q
 uv run python server.py          # MCP over stdio
 ```
 
+## Step 2: now vs past (done)
+
+| File | Purpose |
+|---|---|
+| `prompt.py` | One prompt: routing rules, then DAQ-1's rules as `now_*` and DAQ-2's as `past_*` (reused, not copied; the two lines that send the user to the other assistant are dropped) |
+| `routing.py` | Which half a tool reaches; whether a question asks about now, the past or both; the notes below |
+| `agent.py` | The shared answer loop (`tdaq_common.checks`) plus the notes; command line |
+| `bench/` | 30 questions labelled now / past / both, scorer (right / extra / wrong) and runner |
+
+Routing rules (prompt): present -> `now_*`; a past time -> `past_*`; now compared with a past
+time -> both, each value labelled current or archived; never call an archived value current.
+
+The prompt asks; code checks. After every answer, `routing.notes` compares what the question
+asks with the halves the tool calls reached and adds a `[Check: ...]` line when they disagree:
+
+| Question | Tools read | Note |
+|---|---|---|
+| about now | only `past_*` (or the reply calls archived data "currently ...") | archived data, not the current state |
+| about the past | only `now_*` | IS has no history |
+| now compared with the past | one half | the comparison is incomplete |
+
+A reply that already says its data is not live gets no note.
+
+```bash
+uv run python agent.py -v -q "Is ATLAS running now, and was it at 08:00 CERN time on 20 October 2025?"
+PBEAST_REPLAY=../daq2/bench/fixtures uv run python -m bench.run_routing   # needs the AI gateway
+```
+
+### Results (13 December 2026)
+
+**Routing run** (gpt-oss-20b, 30 questions, archive on the recordings, Webis not reachable):
+
+| | now (10) | past (10) | both (10) | all (30) |
+|---|---|---|---|---|
+| ours: right / extra / wrong | 1 / 9 / 0 | 10 / 0 / 0 | 8 / 0 / 2 | 19 / 9 / 2 |
+| DeepEval tool correctness (mean) | 0.40 | 1.00 | 1.00 | 0.80 |
+| Pydantic Evals check, strict | 0.1 | 1.0 | 0.8 | 0.63 |
+| Pydantic Evals check, extra calls allowed | 1.0 | 1.0 | 0.8 | 0.93 |
+
+- The 9 "extra" calls are questions about now that also read the archive: Webis was not
+  reachable, so IS answered `available: false`, and the prompt allows the newest archived
+  value when it is labelled as archived. To repeat with Webis up (step 3).
+- The 2 "wrong" (B03, B05) each read one half; both got the "comparison is incomplete" note,
+  so the code check caught what the prompt missed.
+- DeepEval's formula divides by the calls made, so it does not see a missing half: B03 and
+  B05 score 1.0 there. Our count and Pydantic's check do see it.
+
+**Reading the question: our word rules vs semantic-router** (`bench/semantic.py`; 12 example
+questions per route, local FastEmbed encoder, not tuned):
+
+| | 30 routing questions | DAQ-2 bench (320, written earlier) |
+|---|---|---|
+| word rules (`routing.expected`) | 30/30 | 320/320 |
+| semantic-router | 18/30 (now 6, past 8, both 4) | 318/320 |
+
+semantic-router matches by topic (rate, beam mode, fault), but here the route depends on time
+words ("now", "at 08:30 on 20 October"); "both" questions, which mix the two, were its weakest.
+Caveat: the 30 questions and the word rules were written by the same person; the DAQ-2 bench
+was not written for this, and both methods do well there.
+
+```bash
+uv sync --extra router && uv run python -m bench.semantic      # comparison (no network after the model download)
+uv run python -m bench.score bench/results/raw/routing-*.jsonl   # rescore a saved run
+```
+
 ## Next steps
-2. Rules for "now" vs "past" (the archive lags behind; current questions go to IS).
 3. Recordings of IS replies from our own partition, so DAQ-1 can be replayed too.
 4. Questions that need both halves, with answer keys.
 5–8. Setups A (one agent, all tools), B (pick tools first), C (coordinator and two

@@ -13,5 +13,10 @@ dependencies = [
     "pytest>=9.2.0",
 ]
 
+[project.optional-dependencies]
+router = [
+    "semantic-router[fastembed]>=1.4.0",
+]
+
 [tool.uv.sources]
 tdaq-common = { path = "../common", editable = true }
