@@ -11,6 +11,10 @@ import json
 import pathlib
 from urllib.parse import urlsplit
 
+import httpx
+
+UNREACHABLE = "unreachable"
+
 
 def interactions(path: pathlib.Path) -> list[dict]:
     """The recorded requests of a cassette: path with query, HTTP status and JSON body
@@ -78,3 +82,19 @@ def compare(recorded: dict, live: dict) -> dict:
                     "moved": []}
         return {"kind": MOVED, "why": "", "moved": ["listing details"]}
     return {"kind": DIFFERS, "why": "reply of another shape", "moved": []}
+
+
+def fetch(base_url: str, entry: dict, timeout: float = 10.0) -> dict:
+    """The live reply to a recorded request, in the same form as interactions() gives
+    (status None when Webis cannot be reached)."""
+    url = base_url.rstrip("/") + entry["path"] + (f"?{entry['query']}" if entry["query"] else "")
+    try:
+        r = httpx.get(url, timeout=timeout)
+    except httpx.HTTPError as e:
+        return {"path": entry["path"], "query": entry["query"], "status": None,
+                "body": None, "error": type(e).__name__}
+    try:
+        body = r.json()
+    except ValueError:
+        body = None
+    return {"path": entry["path"], "query": entry["query"], "status": r.status_code, "body": body}

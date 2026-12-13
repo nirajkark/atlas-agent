@@ -75,3 +75,18 @@ def test_status_structure_and_listing_changes_are_real_differences():
 def test_the_same_error_is_the_same():
     e = {"error": "invalid_partition", "error_description": "no X"}
     assert check_cassette.compare(rec(e, 404), rec({**e, "error_description": "no X!"}, 404))["kind"] == "same"
+
+
+def test_fetch_asks_live_webis_the_recorded_request(fake, tmp_path):
+    tape = tmp_path / "s.json"
+    record(tape, [webis.list_partitions])
+    entry = check_cassette.interactions(tape)[0]
+    live = check_cassette.fetch(fake.url, entry)
+    assert live["status"] == 200 and live["body"] == ["ATLAS", "initial"]
+    assert check_cassette.compare(entry, live)["kind"] == "same"
+
+
+def test_fetch_reports_an_unreachable_webis():
+    entry = {"path": "/info/current", "query": "format=json", "status": 200, "body": []}
+    live = check_cassette.fetch("http://127.0.0.1:9", entry, timeout=1)
+    assert live["status"] is None and live["error"]
