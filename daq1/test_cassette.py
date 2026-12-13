@@ -134,3 +134,11 @@ def test_the_cassette_file_holds_no_address_or_server_headers(fake, tmp_path):
     port = fake.url.rsplit(":", 1)[1]
     assert "127.0.0.1" not in text and port not in text and "fake-webis" not in text
     assert "http://webis/info/current" in text
+
+
+def test_a_missing_cassette_never_falls_back_to_live_webis(fake, tmp_path):
+    cassette.start(tmp_path / "typo.json")
+    with pytest.raises(webis.WebisError) as e:
+        webis.list_partitions()
+    assert e.value.code == "not_recorded" and "typo.json" in e.value.description
+    assert fake.hits == []
