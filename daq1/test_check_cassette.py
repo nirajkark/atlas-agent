@@ -90,3 +90,40 @@ def test_fetch_reports_an_unreachable_webis():
     entry = {"path": "/info/current", "query": "format=json", "status": 200, "body": []}
     live = check_cassette.fetch("http://127.0.0.1:9", entry, timeout=1)
     assert live["status"] is None and live["error"]
+
+
+def scene(fake, tmp_path):
+    fake.routes["/info/current/P/is/RunCtrl/RunCtrl.RootController"] = (
+        200, is_object("RunCtrl.RootController", "RCStateInfo", "t1", **RC))
+    tape = tmp_path / "s.json"
+    record(tape, [webis.list_partitions,
+                  lambda: webis.get_object("P", "RunCtrl", "RootController")])
+    return tape
+
+
+def test_a_steady_scene_is_faithful_even_when_counters_move(fake, tmp_path):
+    tape = scene(fake, tmp_path)
+    fake.routes["/info/current/P/is/RunCtrl/RunCtrl.RootController"] = (
+        200, is_object("RunCtrl.RootController", "RCStateInfo", "t2", **{**RC, "rate": 99.0}))
+    out = check_cassette.check(tape, fake.url)
+    assert out["faithful"] and out["counts"] == {"same": 1, "moved": 1}
+    assert ("rate", 1) in out["moved_most"]
+
+
+def test_a_changed_state_makes_the_scene_unfaithful(fake, tmp_path):
+    tape = scene(fake, tmp_path)
+    fake.routes["/info/current/P/is/RunCtrl/RunCtrl.RootController"] = (
+        200, is_object("RunCtrl.RootController", "RCStateInfo", "t2", **{**RC, "fault": True}))
+    out = check_cassette.check(tape, fake.url)
+    assert not out["faithful"] and "fault: False -> True" in out["differs"][0]["why"]
+
+
+def test_unreachable_webis_is_not_called_faithful(fake, tmp_path):
+    tape = scene(fake, tmp_path)
+    out = check_cassette.check(tape, "http://127.0.0.1:9")
+    assert not out["faithful"] and out["counts"] == {"unreachable": 2}
+
+
+def test_a_sample_checks_only_n_requests(fake, tmp_path):
+    tape = scene(fake, tmp_path)
+    assert check_cassette.check(tape, fake.url, n=1)["checked"] == 1

@@ -9,6 +9,8 @@ is a real difference. DAQ-2's counterpart is daq2/check_replay.py.
 
 import json
 import pathlib
+import random
+from collections import Counter
 from urllib.parse import urlsplit
 
 import httpx
@@ -98,3 +100,25 @@ def fetch(base_url: str, entry: dict, timeout: float = 10.0) -> dict:
     except ValueError:
         body = None
     return {"path": entry["path"], "query": entry["query"], "status": r.status_code, "body": body}
+
+
+def check(path: pathlib.Path, base_url: str, n: int | None = None, seed: int = 1) -> dict:
+    """Compare `n` recorded requests (all if None) with live Webis. Faithful when no request
+    really differs and none went unanswered."""
+    entries = interactions(path)
+    if n is not None and n < len(entries):
+        entries = random.Random(seed).sample(entries, n)
+    kinds, moved, differs = Counter(), Counter(), []
+    for e in entries:
+        live = fetch(base_url, e)
+        if live["status"] is None:
+            kinds[UNREACHABLE] += 1
+            continue
+        c = compare(e, live)
+        kinds[c["kind"]] += 1
+        moved.update(c["moved"])
+        if c["kind"] == DIFFERS:
+            differs.append({"path": e["path"], "why": c["why"]})
+    return {"checked": len(entries), "counts": dict(kinds),
+            "faithful": not differs and not kinds[UNREACHABLE] and bool(entries),
+            "differs": differs, "moved_most": moved.most_common(10)}
