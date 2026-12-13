@@ -146,6 +146,40 @@ def build(partition: str, folder: pathlib.Path = record.CASSETTES) -> dict:
     return out
 
 
+async def run(built: dict, model: str, folder: pathlib.Path = record.CASSETTES) -> int:
+    """Ask the DAQ-1 agent every question, each scene served from its recording
+    (WEBIS_REPLAY); judge, print a summary, keep the answers next to the recordings."""
+    import os
+    import time
+    from collections import defaultdict
+    from fastmcp import Client
+    import agent
+    partition = built["partition"]
+    known = {p for f in built["facts"] for p in f["partitions"]} | {partition}
+    out = folder / f"now-run-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
+    score = defaultdict(lambda: [0, 0])
+    for scene in [f["scene"] for f in built["facts"]]:
+        os.environ["WEBIS_REPLAY"] = str(record.scene_path(scene, folder))
+        async with Client(agent.server_transport()) as client:
+            graph = agent.build(model, await agent.mcp_tools(client, False, agent.TRACE.record))
+            for q in [q for q in built["questions"] if q["scene"] == scene]:
+                text = await agent.answer(graph, q["q"])
+                ok, why = judge(q["kind"], q["key"], text, partition, known)
+                score[scene][0] += ok
+                score[scene][1] += 1
+                row = {**q, "ok": ok, "rule": why, "answer": text,
+                       "calls": [c["tool"] for c in agent.TRACE.calls]}
+                with out.open("a") as fh:
+                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+                print(f"{'ok ' if ok else 'BAD'} {q['id']:24} key={q['key']}")
+    os.environ.pop("WEBIS_REPLAY", None)
+    total = [sum(v[i] for v in score.values()) for i in (0, 1)]
+    for scene, (good, n) in score.items():
+        print(f"  {scene:14} {good}/{n}")
+    print(f"total {total[0]}/{total[1]}; answers in {out.name}")
+    return 0
+
+
 def main(argv=None) -> int:
     import argparse
     ap = argparse.ArgumentParser()
