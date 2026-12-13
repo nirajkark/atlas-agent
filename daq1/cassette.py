@@ -10,11 +10,24 @@ Webis address or tunnel port is. One cassette holds one scene (our partition in 
 DAQ-1 never reads the clock, so a replay gives the same answers on any day.
 """
 
+from urllib.parse import urlsplit, urlunsplit
+
 import vcr
 
 MATCH_ON = ("method", "path", "query")
 # Per cassette (VCR.py takes these in use_cassette): the agent may ask the same thing twice.
 CASSETTE_OPTIONS = {"allow_playback_repeats": True}
+
+PLACEHOLDER_HOST = "webis"          # stands for the real address in every recording
+
+
+def scrub_request(request):
+    """Before a request is written: the Webis address becomes PLACEHOLDER_HOST and the
+    headers are dropped, so a cassette holds no hostname, port or client details."""
+    parts = urlsplit(request.uri)
+    request.uri = urlunsplit(("http", PLACEHOLDER_HOST, parts.path, parts.query, ""))
+    request.headers = {}
+    return request
 
 
 def recorder(mode: str = "none") -> vcr.VCR:
@@ -25,4 +38,5 @@ def recorder(mode: str = "none") -> vcr.VCR:
         record_mode=mode,
         match_on=MATCH_ON,
         decode_compressed_response=True,
+        before_record_request=scrub_request,
     )
