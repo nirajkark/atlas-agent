@@ -21,3 +21,10 @@ def test_drop_rule_fails_loudly_when_the_rule_is_gone():
     import pytest
     with pytest.raises(ValueError):
         prompt.drop_rule("- something else\n", "drop this")
+
+
+def test_routing_rules_name_both_halves_and_the_lag():
+    text = prompt.HEADER + prompt.ROUTING
+    for words in ("now_*", "past_*", "lags behind", "Never call an archived value current",
+                  "both", "unavailable"):
+        assert words in text, words
