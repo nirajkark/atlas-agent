@@ -176,3 +176,13 @@ def test_only_pmg_self_tests_are_ignored():
     not_pmg = [{"name": "DF.X:TestRCAppRunning:test_app_pmg"}]
     assert check_cassette.compare(rec(base), rec(base + new_app))["kind"] == "differs"
     assert check_cassette.compare(rec(base), rec(base + not_pmg))["kind"] == "differs"
+
+
+def test_a_pmg_self_test_object_that_went_away_is_normal():
+    host = "h" + "1.example"
+    path = f"/info/current/P/is/PMG/PMG.{host}%7C{host}%40Computer:TestPMG:test_dummy"
+    recorded = {"path": path, "query": "format=json", "status": 200, "body": ["x", "t", "u"]}
+    live = {**recorded, "status": 404, "body": {"error": "invalid_object"}}
+    assert check_cassette.compare(recorded, live)["kind"] == "moved"
+    other = {**recorded, "path": f"/info/current/P/is/PMG/PMG.{host}%7CROS%40App:ROS-1"}
+    assert check_cassette.compare(other, {**other, "status": 404, "body": {}})["kind"] == "differs"

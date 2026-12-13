@@ -41,7 +41,8 @@ SAME, MOVED, DIFFERS = "same", "moved", "differs"
 # The process manager runs short self-tests that come and go in its IS listing
 # (PMG.<host>|<app>@...:TestRCAppRunning:test_app_pmg, ...:TestPMG:test_dummy). They are not part of
 # a scene. Rule added on 2026-12-13 AFTER seeing the first live checks (running and stopped each
-# had one such difference), decided by the user; nothing else is ignored.
+# had one such difference), decided by the user; covers listing them and reading one that came or
+# went. Nothing else is ignored.
 SELF_TEST = re.compile(r"^PMG\..*:Test[A-Za-z]*:test_[A-Za-z_]+$")
 
 
@@ -60,8 +61,16 @@ def _names(body) -> list:
     return sorted(n for n in names if not SELF_TEST.match(n))
 
 
+def _self_test_object(path: str) -> bool:
+    """A read of one of the process manager's passing self-test entries (see SELF_TEST)."""
+    from urllib.parse import unquote
+    return bool(SELF_TEST.match(unquote(path.rsplit("/", 1)[-1])))
+
+
 def compare(recorded: dict, live: dict) -> dict:
     """{'kind': same | moved | differs, 'why': ..., 'moved': [names]} for one request."""
+    if recorded["status"] != live["status"] and _self_test_object(recorded["path"]):
+        return {"kind": MOVED, "why": "", "moved": ["PMG self-test came or went"]}
     if recorded["status"] != live["status"]:
         return {"kind": DIFFERS, "why": f"HTTP {recorded['status']} -> {live['status']}",
                 "moved": []}
