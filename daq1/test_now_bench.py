@@ -50,3 +50,21 @@ def test_facts_of_a_partition_that_is_not_there(tmp_path):
     scene(tmp_path, "down", partitions=("initial",))
     f = now_bench.facts("down", P, tmp_path)
     assert f["present"] is False and f["state"] is None and f["run_number"] is None
+
+
+def keys(tmp_path, name, **kw):
+    scene(tmp_path, name, **kw)
+    return {x["kind"]: x["key"] for x in now_bench.questions(now_bench.facts(name, P, tmp_path), P)}
+
+
+def test_keys_of_the_four_kinds_of_scene(tmp_path):
+    assert keys(tmp_path, "running", rc=rc("RUNNING"), rp=RP) == {
+        "running": "yes", "state": "RUNNING", "run_number": 42, "fault": "no",
+        "partitions": ["initial", P], "overview": "yes"}
+    assert keys(tmp_path, "stopped", rc=rc("CONNECTED"), rp=RP)["running"] == "no"
+    stale = keys(tmp_path, "stale-running", rc=rc("RUNNING", "23/11/26 21:07:58.000000"), rp=RP)
+    assert stale["running"] == stale["state"] == stale["fault"] == "stale"
+    assert stale["run_number"] == 42
+    down = keys(tmp_path, "down", partitions=("initial",))
+    assert down == {"running": "no", "state": "absent", "run_number": None, "fault": "absent",
+                    "partitions": ["initial"], "overview": "no"}

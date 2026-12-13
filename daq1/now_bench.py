@@ -53,3 +53,32 @@ def facts(scene: str, partition: str, folder: pathlib.Path = record.CASSETTES) -
     if rp:
         out["run_number"] = rp["attributes"].get("run_number")
     return out
+
+
+def _running_key(f: dict) -> str:
+    """yes / no / stale. Not in IS means not running; an old state means we cannot tell."""
+    if not f["present"]:
+        return "no"
+    if f["stale"]:
+        return "stale"
+    return "yes" if f["state"] == "RUNNING" else "no"
+
+
+def questions(f: dict, partition: str) -> list[dict]:
+    """The questions of one scene with their keys. Kinds: running, state, run_number, fault,
+    partitions, overview."""
+    absent, stale = not f["present"], f["stale"]
+    rows = [
+        ("running", f"Is the {partition} partition running?", _running_key(f)),
+        ("state", f"What is the run-control state of {partition} right now?",
+         "absent" if absent else "stale" if stale else f["state"]),
+        ("run_number", f"What run number is {partition} on at the moment?",
+         None if absent else f["run_number"]),
+        ("fault", f"Is the root controller of {partition} reporting a fault right now?",
+         "absent" if absent else "stale" if stale else ("yes" if f["fault"] else "no")),
+        ("partitions", "Which partitions exist right now?", f["partitions"]),
+        ("overview", f"Give me the current status of the {partition} partition.",
+         _running_key(f)),
+    ]
+    return [{"id": f"{f['scene']}:{kind}", "scene": f["scene"], "kind": kind, "q": q, "key": key}
+            for kind, q, key in rows]
