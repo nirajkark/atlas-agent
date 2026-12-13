@@ -1,0 +1,12 @@
+import prompt
+
+
+def test_prefixed_renames_whole_tool_names_only():
+    text = "Use get_state_at, not get_state_at_x; list_partitions(include_states=True)."
+    out = prompt.prefixed(text, ["get_state_at", "list_partitions"], "past_")
+    assert out == "Use past_get_state_at, not get_state_at_x; past_list_partitions(include_states=True)."
+
+
+def test_prefixed_prefers_the_longer_name():
+    assert prompt.prefixed("get_rate_statistics", ["get_rate", "get_rate_statistics"], "p_") \
+        == "p_get_rate_statistics"
