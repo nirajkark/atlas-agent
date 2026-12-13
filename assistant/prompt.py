@@ -9,6 +9,9 @@ a single-half assistant ("IS has no history, ask P-BEAST") are dropped.
 import re
 from collections.abc import Iterable
 
+import backends
+import routing
+
 
 def prefixed(text: str, names: Iterable[str], prefix: str) -> str:
     """`text` with every bare tool name in `names` written as prefix + name."""
@@ -54,3 +57,35 @@ ROUTING = """Choosing tools (now or past):
   and why; you may add the newest archived value, clearly labelled with its time as archived.
 - Never answer a question about the past from IS: IS values are only the present.
 """
+
+
+# Lines of the single-half prompts that send the user to the other assistant: here the other
+# half is one tool call away, so ROUTING replaces them.
+DAQ1_DROP = ("IS holds only CURRENT values",)
+DAQ2_DROP = ("Exceptions where you must NOT call a tool",)
+
+
+def _rules(text: str) -> str:
+    """The rules of a single-half prompt, without its opening sentence."""
+    start = text.find("\n- ")
+    return text[start + 1:] if start >= 0 else text
+
+
+def _half(text: str, drop: tuple[str, ...], names: set[str], prefix: str) -> str:
+    text = _rules(text)
+    for starts in drop:
+        text = drop_rule(text, starts)
+    return prefixed(text, names, prefix)
+
+
+def system_prompt(tool_names: Iterable[str], meaning: bool | None = None) -> str:
+    """The prompt for an agent that sees `tool_names` (now_* and past_*); `meaning` as in DAQ-2
+    (None: from TDAQ_MEANING)."""
+    tool_names = list(tool_names)
+    bare = {side: {n[len(pre):] for n in tool_names if routing.side_of(n) == side}
+            for side, pre in routing.PREFIXES.items()}
+    now = _half(backends.daq1_agent().SYSTEM_PROMPT, DAQ1_DROP, bare[routing.NOW], "now_")
+    past = _half(backends.daq2_agent().system_prompt(meaning), DAQ2_DROP, bare[routing.PAST],
+                 "past_")
+    return (f"{HEADER}\n{ROUTING}\nCurrent values (now_* tools, IS):\n{now.rstrip()}\n\n"
+            f"Archived values (past_* tools, P-BEAST):\n{past.rstrip()}\n")

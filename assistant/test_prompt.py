@@ -28,3 +28,27 @@ def test_routing_rules_name_both_halves_and_the_lag():
     for words in ("now_*", "past_*", "lags behind", "Never call an archived value current",
                   "both", "unavailable"):
         assert words in text, words
+
+
+def combined_names():
+    import asyncio
+    from fastmcp import Client
+    import server
+    async def go():
+        async with Client(server.mcp) as c:
+            return [t.name for t in await c.list_tools()]
+    return asyncio.run(go())
+
+
+def test_system_prompt_has_routing_then_both_halves():
+    text = prompt.system_prompt(combined_names(), meaning=True)
+    assert text.index("Choosing tools") < text.index("Current values (now_") \
+        < text.index("Archived values (past_")
+    assert "now_list_partitions(include_states=True)" in text
+    assert "past_get_state_at" in text and "past_get_incident_timeline" in text
+
+
+def test_single_half_redirects_are_gone():
+    text = prompt.system_prompt(combined_names(), meaning=True)
+    assert "IS holds only CURRENT values" not in text
+    assert "Exceptions where you must NOT call a tool" not in text
