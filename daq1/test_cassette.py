@@ -198,3 +198,11 @@ def test_daq1_reads_no_clock_so_replays_do_not_change_with_the_day():
         text = (here / name).read_text()
         assert not re.search(r"\b(datetime\.now|datetime\.utcnow|time\.time|date\.today)\(",
                              text), name
+
+
+def test_the_agent_passes_the_replay_setting_to_its_server(monkeypatch):
+    import agent
+    monkeypatch.setenv("WEBIS_REPLAY", "/somewhere/scene.json")
+    monkeypatch.setenv("AIGW_API_KEY", "secret")
+    env = agent.server_transport().env
+    assert env["WEBIS_REPLAY"] == "/somewhere/scene.json" and "AIGW_API_KEY" not in env
