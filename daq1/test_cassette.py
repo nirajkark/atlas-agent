@@ -44,3 +44,43 @@ def test_fake_webis_answers_and_counts():
         assert fake.hits == ["/info/current", "/nope"]
     finally:
         fake.close()
+
+
+# --- record from a fake Webis, replay without it -------------------------------------------------
+
+import pytest
+
+import webis
+from fake_webis import FakeWebis
+
+ROUTES = {
+    "/info/current": (200, ["ATLAS", "initial"]),
+    "/info/current/ATLAS/is": (200, [{"name": "RunCtrl", "owner": "x", "host": "h", "pid": 1,
+                                      "time": "t", "ctime": "c"}]),
+}
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    f = FakeWebis(ROUTES)
+    monkeypatch.setattr(webis, "WEBIS_URL", f.url)
+    yield f
+    cassette.stop()
+    f.close()
+
+
+def record(path, calls):
+    cassette.start(path, mode="once")
+    out = [c() for c in calls]
+    cassette.stop()
+    return out
+
+
+def test_record_then_replay_without_webis(fake, tmp_path):
+    tape = tmp_path / "scene.json"
+    live = record(tape, [webis.list_partitions, lambda: webis.list_servers("ATLAS")])
+    assert tape.is_file() and len(fake.hits) == 2
+    fake.close()                                     # Webis gone
+    cassette.start(tape)
+    assert [webis.list_partitions(), webis.list_servers("ATLAS")] == live
+    assert len(fake.hits) == 2                       # replay did not reach it
