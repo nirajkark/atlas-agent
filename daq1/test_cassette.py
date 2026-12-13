@@ -188,3 +188,13 @@ def test_a_tool_reports_not_recorded_never_not_running(fake, tmp_path):
     out = asyncio.run(go())
     assert out["available"] is False and out["reason"] == "not_recorded"
     assert out["running"] is None                    # unknown, never "not running"
+
+
+def test_daq1_reads_no_clock_so_replays_do_not_change_with_the_day():
+    import pathlib
+    import re
+    here = pathlib.Path(__file__).parent
+    for name in ("server.py", "webis.py", "cassette.py"):
+        text = (here / name).read_text()
+        assert not re.search(r"\b(datetime\.now|datetime\.utcnow|time\.time|date\.today)\(",
+                             text), name
