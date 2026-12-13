@@ -5,16 +5,20 @@ Needs AIGW_API_KEY (environment, or .env in ../daq2 or ../daq1), Webis for now_*
 P-BEAST (or PBEAST_REPLAY) for past_* answers.
 """
 
+import argparse
+import asyncio
 import os
 
+from fastmcp import Client
 from langchain.agents import create_agent
 from langchain_openai import ChatOpenAI
-from tdaq_common import checks, keys
+from tdaq_common import bridge, checks, keys
 from tdaq_common.trace import Trace
 
 import backends
 import prompt
 import routing
+from transport import server_transport
 
 AIGW_URL = "https://aigw.cern.ch/"
 TRACE = Trace(model="")
@@ -80,3 +84,44 @@ def build(model: str, tools):
     text = prompt.system_prompt([t.name for t in tools])
     return create_agent(llm, tools, system_prompt=text).with_config(
         recursion_limit=checks.recursion_limit())
+
+
+MAX_HISTORY_TURNS = 6
+
+
+async def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-q", "--question", help="ask one question and exit")
+    ap.add_argument("-m", "--model", default="gpt-oss-20b")
+    ap.add_argument("-v", "--verbose", action="store_true", help="show tool calls")
+    args = ap.parse_args()
+    async with Client(server_transport()) as client:
+        graph = build(args.model, await bridge.mcp_tools(client, args.verbose, TRACE.record))
+        if args.question:
+            print(await answer(graph, args.question))
+            return
+        print(f"ATLAS TDAQ assistant, now and past ({args.model}). /reset clears history, "
+              "/exit or Ctrl-D quits.")
+        history: list[dict] = []
+        while True:
+            try:
+                q = input("\n> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                return
+            if q.lower() == "/exit":
+                return
+            if q.lower() == "/reset":
+                history.clear()
+                print("(Conversation history cleared.)")
+                continue
+            if q:
+                reply = await answer(graph, q, history=history)
+                print(reply)
+                if not reply.startswith("[No answer"):
+                    history.extend([{"role": "user", "content": q},
+                                    {"role": "assistant", "content": reply}])
+                    del history[:-2 * MAX_HISTORY_TURNS]
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
