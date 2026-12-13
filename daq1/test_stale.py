@@ -88,3 +88,8 @@ def test_the_overview_puts_the_stale_warning_first(at, monkeypatch):
     r = f("mytest")
     assert list(r)[0] == "conclusion" and r["conclusion"].startswith("Unknown whether mytest")
     assert r["running"] is None
+
+
+def test_the_agent_is_told_never_to_call_a_stale_state_current():
+    import agent
+    assert "stale=true" in agent.SYSTEM_PROMPT and "stale_note" in agent.SYSTEM_PROMPT
