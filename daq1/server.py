@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from fastmcp import FastMCP
 from tdaq_common import servers, tdaq
 
+import clock
 import webis
 
 mcp = FastMCP(
@@ -97,6 +98,43 @@ def is_instant(value) -> dict | None:
             continue
         return tdaq.describe(t.replace(tzinfo=ZoneInfo(WEBIS_TZ)))
     return None
+
+
+# A live root controller republishes its state every few minutes (3-4 min old in our recordings of
+# 2026-12-13). Older than this, the controller has probably stopped and the state is stale
+# (seen: a dead controller's RUNNING kept in IS for 19 days).
+STALE_AFTER_S = 3600
+
+
+def _age_text(seconds: int) -> str:
+    if seconds >= 2 * 86400:
+        return f"{seconds // 86400} days"
+    if seconds >= 2 * 3600:
+        return f"{seconds // 3600} hours"
+    return f"{seconds // 60} minutes"
+
+
+def staleness(updated) -> dict:
+    """How old a root controller's state is, and whether it is stale. Age None when the update
+    time or the current time is unknown (then nothing is flagged)."""
+    now = clock.now()
+    t = None
+    for fmt in ("%d/%m/%y %H:%M:%S.%f", "%d/%m/%y %H:%M:%S"):
+        try:
+            t = datetime.strptime(str(is_time(updated) or "").strip(), fmt).replace(
+                tzinfo=ZoneInfo(WEBIS_TZ))
+            break
+        except ValueError:
+            continue
+    if t is None or now is None:
+        return {"is_updated_age_s": None, "stale": False}
+    age = round((now - t).total_seconds())
+    if age <= STALE_AFTER_S:
+        return {"is_updated_age_s": age, "stale": False}
+    return {"is_updated_age_s": age, "stale": True,
+            "stale_note": (f"STALE: the root controller last updated its state {_age_text(age)} "
+                           f"ago (it republishes every few minutes while alive), so it has "
+                           f"probably stopped; this state cannot be trusted as current.")}
 
 
 def hhmmss(seconds: int) -> str:
