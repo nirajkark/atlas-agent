@@ -32,3 +32,15 @@ def test_replay_of_a_missing_file_is_active_and_says_why(tmp_path):
     assert cassette.active() and cassette.problem() == "recording not found: nothing.json"
     cassette.stop()
     assert not cassette.active() and cassette.problem() == ""
+
+
+def test_fake_webis_answers_and_counts():
+    import httpx
+    from fake_webis import FakeWebis
+    fake = FakeWebis({"/info/current": (200, ["ATLAS"])})
+    try:
+        assert httpx.get(fake.url + "/info/current").json() == ["ATLAS"]
+        assert httpx.get(fake.url + "/nope").status_code == 404
+        assert fake.hits == ["/info/current", "/nope"]
+    finally:
+        fake.close()
