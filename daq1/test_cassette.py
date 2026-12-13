@@ -18,3 +18,10 @@ def test_scrub_request_removes_the_address_and_headers():
     out = cassette.scrub_request(r)
     assert out.uri == "http://webis/info/current/ATLAS/is?format=json"
     assert dict(out.headers) == {}
+
+
+def test_scrub_response_keeps_only_the_content_type():
+    resp = {"status": {"code": 200}, "body": {"string": "[]"},
+            "headers": {"Content-Type": ["application/json"], "Server": ["webis on pc-x"],
+                        "Set-Cookie": ["s=1"], "Date": ["Sun, 13 Dec 2026"]}}
+    assert cassette.scrub_response(resp)["headers"] == {"Content-Type": ["application/json"]}

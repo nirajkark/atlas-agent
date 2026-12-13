@@ -30,6 +30,18 @@ def scrub_request(request):
     return request
 
 
+KEEP_RESPONSE_HEADERS = ("content-type",)
+
+
+def scrub_response(response: dict) -> dict:
+    """Before a reply is written: only the content type is kept of its headers (no server
+    name, cookies or dates)."""
+    headers = response.get("headers") or {}
+    response["headers"] = {k: v for k, v in headers.items()
+                           if k.lower() in KEEP_RESPONSE_HEADERS}
+    return response
+
+
 def recorder(mode: str = "none") -> vcr.VCR:
     """A VCR.py recorder with our settings; `mode` is a VCR.py record mode
     ('none' to replay only, 'once' or 'new_episodes' to record)."""
@@ -39,4 +51,5 @@ def recorder(mode: str = "none") -> vcr.VCR:
         match_on=MATCH_ON,
         decode_compressed_response=True,
         before_record_request=scrub_request,
+        before_record_response=scrub_response,
     )
