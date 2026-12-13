@@ -52,3 +52,15 @@ def test_single_half_redirects_are_gone():
     text = prompt.system_prompt(combined_names(), meaning=True)
     assert "IS holds only CURRENT values" not in text
     assert "Exceptions where you must NOT call a tool" not in text
+
+
+def test_every_tool_the_prompt_names_exists_and_none_is_left_bare():
+    import re
+    names = combined_names()
+    text = prompt.system_prompt(names, meaning=True)
+    named = set(re.findall(r"\b(?:now|past)_[a-z_]+[a-z]\b", text))
+    assert named, "the prompt names no tools"
+    assert named <= set(names), named - set(names)
+    bare = {n.split("_", 1)[1] for n in names}
+    left = {b for b in bare if re.search(r"(?<![\w])" + re.escape(b) + r"(?![\w])", text)}
+    assert not left, f"tool names without now_/past_: {left}"
