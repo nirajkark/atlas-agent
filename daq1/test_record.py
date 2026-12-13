@@ -110,3 +110,23 @@ def test_explore_caps_objects_per_server_and_says_how_many_were_left_out(fake):
     calls, skipped = run(lambda c: record.explore(c, PART, max_objects=2))
     assert sum(c["tool"] == "read_is_object" for c in calls) == 2
     assert skipped == {"RunCtrl": 3}
+
+
+def test_a_recorded_scene_replays_every_call_offline(fake, tmp_path):
+    tape = tmp_path / "running.json"
+    live = asyncio.run(record.record_scene(tape, PART))
+    assert tape.is_file()
+    fake.close()
+    cassette.start(tape)
+    again = run(lambda c: record.run_calls(c, [(x["tool"], x["args"]) for x in live["calls"]]))
+    assert [x["result"] for x in again] == [x["result"] for x in live["calls"]]
+
+
+def test_a_filtered_object_list_replays_from_the_full_listing(fake, tmp_path):
+    tape = tmp_path / "running.json"
+    asyncio.run(record.record_scene(tape, PART))
+    fake.close()
+    cassette.start(tape)
+    out = run(lambda c: record.run_calls(c, [("list_is_objects", {
+        "partition": PART, "server": "RunCtrl", "name_contains": "Root", "limit": 5})]))
+    assert out[0]["result"]["total"] == 1

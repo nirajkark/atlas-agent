@@ -86,6 +86,32 @@ async def explore(client, partition: str, max_objects: int = MAX_OBJECTS) -> tup
     return calls, skipped
 
 
+async def take(client, partition: str, max_objects: int = MAX_OBJECTS) -> dict:
+    """One burst: the fixed tool calls, then the walk through IS."""
+    t0 = time.monotonic()
+    calls = await run_calls(client, tool_plan(partition))
+    walked, skipped = await explore(client, partition, max_objects)
+    return {"calls": calls + walked, "skipped": skipped,
+            "seconds": round(time.monotonic() - t0, 2)}
+
+
+async def record_scene(path: pathlib.Path, partition: str, force: bool = False,
+                       max_objects: int = MAX_OBJECTS) -> dict:
+    """Record one take of a scene into `path` (a new file)."""
+    import cassette
+    from fastmcp import Client
+    import server
+    fresh(path, force)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cassette.start(path, mode="once")
+    try:
+        async with Client(server.mcp) as client:
+            result = await take(client, partition, max_objects)
+    finally:
+        cassette.stop()                  # writes the file
+    return result
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene", required=True, help="name, e.g. running, stopped, down, fault")
