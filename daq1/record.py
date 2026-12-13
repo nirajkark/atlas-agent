@@ -176,13 +176,38 @@ def meta_path(path: pathlib.Path) -> pathlib.Path:
     return path.with_name(path.stem + ".meta.json")
 
 
-def main(argv=None):
+def main(argv=None, folder: pathlib.Path = CASSETTES) -> int:
+    import asyncio
+    import json
+    import os
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene", required=True, help="name, e.g. running, stopped, down, fault")
     ap.add_argument("--partition", required=True, help="our partition, e.g. mytest_daq1")
     ap.add_argument("--force", action="store_true", help="record again over an existing scene")
-    return ap.parse_args(argv)
+    ap.add_argument("--max-objects", type=int, default=MAX_OBJECTS,
+                    help=f"objects read per IS server (default {MAX_OBJECTS})")
+    ap.add_argument("--gap", type=float, default=CHECK_GAP,
+                    help=f"seconds before the check take (default {CHECK_GAP:.0f})")
+    ap.add_argument("--no-check", action="store_true", help="skip the check take")
+    args = ap.parse_args(argv)
+    if os.environ.get("WEBIS_REPLAY"):
+        print("WEBIS_REPLAY is set: recording needs live Webis; unset it first.")
+        return 2
+    path = scene_path(args.scene, folder)
+    try:
+        result = asyncio.run(record_scene(path, args.partition, args.force, args.max_objects,
+                                          None if args.no_check else args.gap))
+    except (FileExistsError, SceneChanged) as e:
+        print(e)
+        return 2
+    meta = summary(args.scene, args.partition, result)
+    meta_path(path).write_text(json.dumps(meta, indent=1) + "\n")
+    print(f"{path.name}: {meta['tool_calls']} tool calls in {meta['burst_seconds']} s, "
+          f"{meta['unavailable_calls']} unavailable; stable {meta['stable']}")
+    if meta["objects_left_out"]:
+        print(f"objects left out per server: {meta['objects_left_out']}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

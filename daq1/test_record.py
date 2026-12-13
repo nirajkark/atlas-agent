@@ -182,3 +182,19 @@ def test_summary_of_a_scene_has_no_address(fake, tmp_path):
     text = json.dumps(meta)
     assert "127.0.0.1" not in text and fake.url.rsplit(":", 1)[1] not in text
     assert record.meta_path(tmp_path / "running.json").name == "running.meta.json"
+
+
+def test_command_line_records_a_scene_and_its_summary(fake, tmp_path, capsys):
+    import json
+    assert record.main(["--scene", "running", "--partition", PART, "--gap", "0"], tmp_path) == 0
+    assert (tmp_path / "running.json").is_file()
+    meta = json.loads((tmp_path / "running.meta.json").read_text())
+    assert meta["scene"] == "running" and meta["stable"]["running"] is True
+    assert "running.json:" in capsys.readouterr().out
+    assert record.main(["--scene", "running", "--partition", PART], tmp_path) == 2   # no overwrite
+
+
+def test_command_line_refuses_to_record_while_replaying(monkeypatch, tmp_path):
+    monkeypatch.setenv("WEBIS_REPLAY", "x.json")
+    assert record.main(["--scene", "running", "--partition", PART], tmp_path) == 2
+    assert not (tmp_path / "running.json").exists()
