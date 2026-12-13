@@ -37,3 +37,17 @@ def test_questions_that_need_both_halves():
 
 def test_text_without_a_hint_is_left_open():
     assert routing.expected("ATLAS") is None
+
+
+def test_archived_data_called_current_gets_a_note():
+    reply = "ATLAS is currently RUNNING (run 512345)."
+    assert routing.notes("Is ATLAS running?", reply, {"past"}) == [routing.STALE]
+
+
+def test_no_note_when_the_live_half_was_read_or_the_reply_says_it_is_old():
+    reply = "ATLAS is currently RUNNING (run 512345)."
+    assert routing.notes("Is ATLAS running?", reply, {"now"}) == []
+    assert routing.notes("Is ATLAS running?", reply, {"now", "past"}) == []
+    old = ("The newest archived data is from 10 Dec 09:45 CET; at that time ATLAS is running. "
+           "This is not the current state.")
+    assert routing.notes("Is ATLAS running?", old, {"past"}) == []

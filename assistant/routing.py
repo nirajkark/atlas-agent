@@ -67,3 +67,26 @@ def expected(question: str) -> str | None:
     if now or PRESENT.search(question):
         return NOW
     return None
+
+
+# --- checks on a reply, given the halves its tool calls reached ---------------------------------
+
+NOW_CLAIM = re.compile(r"\b(currently|right now|at the moment|at present|presently|"
+                       r"is (now )?(running|in|at|taking)|are (now )?(running|in)|"
+                       r"current (state|rate|run|value|status|beam))\b", re.I)
+# A reply that already says its data is not live needs no note.
+NOT_LIVE = re.compile(r"\bnot (the )?(current|live)\b|\bnot live\b|lags? behind|not archived yet|"
+                      r"\b(newest|latest) archived\b|archive (is|runs) \S+ behind|"
+                      r"(current|live) (state|values?|data) (is|are) (not available|unavailable|"
+                      r"in IS)", re.I)
+CHECK = "[Check:"
+STALE = (f"{CHECK} this answer comes only from the P-BEAST archive, which lags behind real time; "
+         "it is not the current state. Current values are read with the now_ tools (IS).]")
+
+
+def notes(question: str, reply: str, sides: set[str]) -> list[str]:
+    """Warnings to put under a reply whose tool calls reached `sides`; [] if none."""
+    out = []
+    if sides == {PAST} and NOW_CLAIM.search(reply) and not NOT_LIVE.search(reply):
+        out.append(STALE)
+    return out
