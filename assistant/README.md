@@ -62,6 +62,43 @@ uv run python agent.py -v -q "Is ATLAS running now, and was it at 08:00 CERN tim
 PBEAST_REPLAY=../daq2/bench/fixtures uv run python -m bench.run_routing   # needs the AI gateway
 ```
 
+### Results (13 December 2026)
+
+**Routing run** (gpt-oss-20b, 30 questions, archive on the recordings, Webis not reachable):
+
+| | now (10) | past (10) | both (10) | all (30) |
+|---|---|---|---|---|
+| ours: right / extra / wrong | 1 / 9 / 0 | 10 / 0 / 0 | 8 / 0 / 2 | 19 / 9 / 2 |
+| DeepEval tool correctness (mean) | 0.40 | 1.00 | 1.00 | 0.80 |
+| Pydantic Evals check, strict | 0.1 | 1.0 | 0.8 | 0.63 |
+| Pydantic Evals check, extra calls allowed | 1.0 | 1.0 | 0.8 | 0.93 |
+
+- The 9 "extra" calls are questions about now that also read the archive: Webis was not
+  reachable, so IS answered `available: false`, and the prompt allows the newest archived
+  value when it is labelled as archived. To repeat with Webis up (step 3).
+- The 2 "wrong" (B03, B05) each read one half; both got the "comparison is incomplete" note,
+  so the code check caught what the prompt missed.
+- DeepEval's formula divides by the calls made, so it does not see a missing half: B03 and
+  B05 score 1.0 there. Our count and Pydantic's check do see it.
+
+**Reading the question: our word rules vs semantic-router** (`bench/semantic.py`; 12 example
+questions per route, local FastEmbed encoder, not tuned):
+
+| | 30 routing questions | DAQ-2 bench (320, written earlier) |
+|---|---|---|
+| word rules (`routing.expected`) | 30/30 | 320/320 |
+| semantic-router | 18/30 (now 6, past 8, both 4) | 318/320 |
+
+semantic-router matches by topic (rate, beam mode, fault), but here the route depends on time
+words ("now", "at 08:30 on 20 October"); "both" questions, which mix the two, were its weakest.
+Caveat: the 30 questions and the word rules were written by the same person; the DAQ-2 bench
+was not written for this, and both methods do well there.
+
+```bash
+uv sync --extra router && uv run python -m bench.semantic      # comparison (no network after the model download)
+uv run python -m bench.score bench/results/raw/routing-*.jsonl   # rescore a saved run
+```
+
 ## Next steps
 3. Recordings of IS replies from our own partition, so DAQ-1 can be replayed too.
 4. Questions that need both halves, with answer keys.
