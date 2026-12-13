@@ -142,3 +142,33 @@ def test_a_missing_cassette_never_falls_back_to_live_webis(fake, tmp_path):
         webis.list_partitions()
     assert e.value.code == "not_recorded" and "typo.json" in e.value.description
     assert fake.hits == []
+
+
+# --- through a DAQ-1 tool -------------------------------------------------------------------------
+
+def is_object(name, is_type, updated, **attrs):
+    """An IS object in Webis's array format."""
+    return [name, is_type, updated, *({"name": k, "descr": "", "type": "", "range": "",
+                                        "value": v} for k, v in attrs.items())]
+
+
+def test_a_tool_answers_the_same_from_the_recording(fake, tmp_path):
+    import asyncio
+    from fastmcp import Client
+    import server
+    fake.routes["/info/current/mytest/is/RunCtrl/RunCtrl.RootController"] = (200, is_object(
+        "RunCtrl.RootController", "RCStateInfo", "13/12/26 11:00:00.000000", state="RUNNING",
+        busy=False, fault=False, transitioning=False, errorReasons=[], badChildren=[],
+        lastTransitionName="START"))
+
+    def state():
+        async def go():
+            async with Client(server.mcp) as c:
+                return (await c.call_tool("get_run_state", {"partition": "mytest"})).data
+        return asyncio.run(go())
+    tape = tmp_path / "running.json"
+    live = record(tape, [state])[0]
+    assert live["running"] is True
+    fake.close()
+    cassette.start(tape)
+    assert state() == live
