@@ -151,6 +151,7 @@ uv run fastmcp dev inspector server.py          # MCP Inspector in the browser
 |---|---|
 | `webis.py` | Webis HTTP client: object/partition/server/object-list reads, `WebisError` codes |
 | `cassette.py` | Recorded Webis replies (VCR.py) served in place of Webis under `WEBIS_REPLAY` |
+| `record.py` | Records one scene (our partition in one known state) into `bench/cassettes/<scene>.json`, with a check take and a summary |
 | `fake_webis.py` | A small local HTTP server that answers like Webis, for the replay tests |
 | `server.py` | The MCP server and its 12 tools |
 | `agent.py` | LangGraph agent; bridge and guarded `answer()` from `common/tdaq_common` |
@@ -179,6 +180,24 @@ WEBIS_REPLAY=bench/cassettes/running.json uv run python agent.py -q "Is mytest r
   `bench/cassettes/` is gitignored.
 - DAQ-1 reads no clock, so a replay answers the same on any day (a test keeps it so).
 - `agent.py` and the combined assistant forward `WEBIS_REPLAY` to the server they start.
+
+Recording a scene (needs the Webis tunnel; hold the partition steady while it runs):
+
+```bash
+uv run python record.py --scene running --partition <our partition>
+WEBIS_REPLAY=bench/cassettes/running.json uv run python agent.py -q "Is <our partition> running?"
+```
+
+- One burst: every DAQ-1 tool for the partition (and the beam from `initial`), then every IS
+  server, its object list and up to 60 objects per server (`--max-objects`); objects left out
+  are listed in the summary, and questions about them answer `not_recorded`.
+- Check take: after 60 s (`--gap`) the scene is read again without recording; if the run
+  state, fault flag, run number or the partition list changed, the recording is deleted.
+- `bench/cassettes/<scene>.meta.json`: partition, time (UTC), burst seconds, tool calls,
+  unavailable calls, objects left out, stable values, and how many hostname-like names the
+  recording holds (counted, never listed).
+- A scene is never recorded over by accident (`--force`), and recording refuses to run while
+  `WEBIS_REPLAY` is set.
 
 ## Findings (2026-11-20, tdaq-14-00-00, testbed partition `mytest`)
 

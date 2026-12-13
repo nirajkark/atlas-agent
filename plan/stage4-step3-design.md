@@ -75,7 +75,10 @@ Each scene is recorded twice, a minute apart; values that should not change betw
    and a missing file as `not_recorded`; tests with a fake Webis (`daq1/fake_webis.py`,
    17 tests in `daq1/test_cassette.py`, 1 through the combined server). Header scrubbing is
    done at record time here already.
-2. Recorder script: one scene, one burst of requests, written to a cassette.
+2. **Done 2026-12-13.** Recorder `daq1/record.py`: one scene, one burst (all tool calls, then
+   every IS server and up to 60 objects each), a check take after 60 s that deletes the scene
+   if the state, fault, run number or partition list changed, and a summary file (17 tests in
+   `daq1/test_record.py`, on the fake Webis).
 3. Fidelity check script.
 4. With the tunnel: record S1–S4, check fidelity, write the "now" questions and their keys.
 5. Rerun the routing bench with live recordings (the 9 "extra" calls should disappear).
