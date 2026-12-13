@@ -10,6 +10,7 @@ dependencies = [
     "langchain-openai>=1.8.5",
     "langgraph>=1.2.24",
     "tzdata>=2025.1",
+    "vcrpy>=7.0",
 ]
 
 [dependency-groups]

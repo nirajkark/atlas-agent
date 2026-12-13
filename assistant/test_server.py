@@ -61,3 +61,23 @@ def test_an_unreachable_webis_is_unknown_not_an_error(monkeypatch):
     monkeypatch.setattr(w, "list_partitions", down)
     r = call("now_list_partitions")
     assert r["available"] is False and "unreachable" in str(r)
+
+
+def test_now_tools_answer_from_a_webis_recording(tmp_path, monkeypatch):
+    backends.daq1()                          # puts daq1/ on the import path
+    import cassette
+    import webis
+    from fake_webis import FakeWebis
+    fake = FakeWebis({"/info/current": (200, ["ATLAS", "initial"])})
+    monkeypatch.setattr(webis, "WEBIS_URL", fake.url)
+    tape = tmp_path / "scene.json"
+    try:
+        cassette.start(tape, mode="once")
+        live = call("now_list_partitions")
+        cassette.stop()
+        fake.close()
+        cassette.start(tape)
+        assert call("now_list_partitions") == live
+        assert len(fake.hits) == 1
+    finally:
+        cassette.stop()

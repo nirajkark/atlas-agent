@@ -453,7 +453,7 @@ The prior study asked whether P-BEAST "can be queried directly from an automated
 
 **No browser step is required.** A `kinit` ticket or a user certificate is sufficient, both of which work in an automated context. This closes the medium-priority open item.
 
-Dashboards: [Point 1](https://atlasop.cern.ch/tdaq/pbeastDashboard/), [Test Bed](https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/grafana/). Note that as of tdaq-11-02-00 P-BEAST dropped its dependency on the obsolete CERN IT authentication and supports proxy Kerberos for general-purpose-network access.
+Dashboards: [Point 1](https://atlasop.cern.ch/tdaq/pbeastDashboard/), [Test Bed](https://<pbeast-host>/tbed/pbeast/grafana/). Note that as of tdaq-11-02-00 P-BEAST dropped its dependency on the obsolete CERN IT authentication and supports proxy Kerberos for general-purpose-network access.
 
 ### 8.4 Scale
 

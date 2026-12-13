@@ -89,7 +89,7 @@ Check: `is_ls -p <partition> -n RunCtrl` lists objects (if it prints
 
 ```bash
 ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
-    -L 8080:127.0.0.1:8080 <user>@vm-onlsw-ai-is.cern.ch      # keep open
+    -L 8080:127.0.0.1:8080 <user>@<daq1-vm>      # keep open
 cd daq1
 uv sync
 echo "AIGW_API_KEY=..." > .env && chmod 600 .env                 # git-ignored
@@ -112,7 +112,7 @@ Copy [`vm/partition.sh`](vm/partition.sh) to the VM (`~/tdaq/`) and run it there
 From the Mac: tunnel port 8081 as well, and point the tools at it:
 
 ```bash
-ssh -f -N -o ExitOnForwardFailure=yes -L 8081:127.0.0.1:8081 <username>@vm-onlsw-ai-is.cern.ch
+ssh -f -N -o ExitOnForwardFailure=yes -L 8081:127.0.0.1:8081 <username>@<daq1-vm>
 uv run python agent.py -w http://127.0.0.1:8081 -q "What is the current status of the mytest_daq1 partition?"
 ```
 
@@ -150,12 +150,35 @@ uv run fastmcp dev inspector server.py          # MCP Inspector in the browser
 | File | Purpose |
 |---|---|
 | `webis.py` | Webis HTTP client: object/partition/server/object-list reads, `WebisError` codes |
+| `cassette.py` | Recorded Webis replies (VCR.py) served in place of Webis under `WEBIS_REPLAY` |
+| `fake_webis.py` | A small local HTTP server that answers like Webis, for the replay tests |
 | `server.py` | The MCP server and its 12 tools |
 | `agent.py` | LangGraph agent; bridge and guarded `answer()` from `common/tdaq_common` |
 | `check_llm.py` | Asks the agent about random partitions and checks against raw Webis (curl); needs the Webis tunnel |
 | `eval_agent.py` | 13 fixed shifter questions → Markdown transcript for review |
 | `probe_llm.py` | One-off check of which gateway models do tool calling |
 | `test_*.py` | Offline tests built from responses captured live on 2026-11-20 |
+
+## Replay: recorded Webis replies (Stage 4, step 3)
+
+IS changes every second, so questions about now are tested on recordings, like DAQ-2's archive
+replay. Design and sources: `plan/stage4-step3-design.md`, `plan/references.md`.
+
+```bash
+WEBIS_REPLAY=bench/cassettes/running.json uv run python agent.py -q "Is mytest running?"
+```
+
+- Built on VCR.py; matched on method, path and query, so a recording replays through any
+  Webis address or tunnel port.
+- A request that is not in the recording, or a missing recording file, is
+  `WebisError('not_recorded')`: tools answer `available: false` (`running: null`), never
+  "not running", and never go to the network.
+- Webis errors (no such partition) are recorded and replayed as the same error.
+- Recordings hold no Webis address, port or request headers, and only the content type of
+  the reply headers. They still hold hostnames and application names from IS, so
+  `bench/cassettes/` is gitignored.
+- DAQ-1 reads no clock, so a replay answers the same on any day (a test keeps it so).
+- `agent.py` and the combined assistant forward `WEBIS_REPLAY` to the server they start.
 
 ## Findings (2026-11-20, tdaq-14-00-00, testbed partition `mytest`)
 

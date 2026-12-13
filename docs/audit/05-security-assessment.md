@@ -1,7 +1,7 @@
 # 05 — Security Assessment
 
 > **Audited Commit:** `8d27b4f` (`suyash`)  
-> **Trust Model:** Read-only MCP servers + LLM agents running on operator workstations/CERN VMs against live Webis (`127.0.0.1:8080` tunnel), CERN P-BEAST (`https://vm-atlas-tdaq-cc.cern.ch`), and CERN AI Gateway (`https://aigw.cern.ch/v1`).  
+> **Trust Model:** Read-only MCP servers + LLM agents running on operator workstations/CERN VMs against live Webis (`127.0.0.1:8080` tunnel), CERN P-BEAST (`https://<pbeast-host>`), and CERN AI Gateway (`https://aigw.cern.ch/v1`).  
 > **Secret Hygiene Check:** `daq1/.env` was never read during this audit; zero tokens or credentials appear in this report.
 
 ---

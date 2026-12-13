@@ -8,6 +8,7 @@ Webis returns an IS object as a JSON array:
 where each attr is {"name", "descr", "type", "range", "value"}.
 
 Rule: never invent values. Any failure raises WebisError; nothing is defaulted.
+WEBIS_REPLAY=<cassette.json> answers from a recording instead (cassette.py).
 """
 
 import os
@@ -15,8 +16,14 @@ import threading
 from urllib.parse import quote
 
 import httpx
+from vcr.errors import CannotOverwriteExistingCassetteException
+
+import cassette
 
 WEBIS_URL = os.environ.get("WEBIS_URL", "http://127.0.0.1:8080")
+# WEBIS_REPLAY=<cassette.json>: answer every request from a recording (cassette.py).
+if os.environ.get("WEBIS_REPLAY"):
+    cassette.start(os.environ["WEBIS_REPLAY"])
 _ORIG_HTTPX_GET = httpx.get
 _POOL_LOCK = threading.Lock()
 _POOLED_CLIENT: httpx.Client | None = None
@@ -79,6 +86,8 @@ def parse_object(raw: list) -> dict:
 
 def _get_json(url: str, timeout: float):
     """GET a Webis URL as JSON. Raises WebisError on any failure."""
+    if cassette.problem():                       # replay asked for, but no recording
+        raise WebisError("not_recorded", cassette.problem(), url)
     try:
         if httpx.get is _ORIG_HTTPX_GET:
             r = _shared_client().get(url, params={"format": "json"}, timeout=timeout)
@@ -86,6 +95,9 @@ def _get_json(url: str, timeout: float):
             r = httpx.get(url, params={"format": "json"}, timeout=timeout)
     except httpx.HTTPError as e:
         raise WebisError("unreachable", f"cannot reach Webis: {e}", url) from e
+    except CannotOverwriteExistingCassetteException as e:
+        raise WebisError("not_recorded", "this request is not in the recording being "
+                         "replayed", url) from e
 
     if r.status_code != 200:
         # Webis sends {"error": ..., "error_description": ...} on failure

@@ -55,7 +55,7 @@ However, deep code-level inspection and in-memory proof verification uncovered *
 ### 3.3 Explicitly Uninspected / Excluded Areas
 - **`daq1/.env`**: Intentionally **never read** to guarantee zero secret exposure.
 - **Local P-BEAST fixture directories** (outside git repo / not committed): Replay behavior audited directly from `daq2/replay.py`, `daq2/bench/record.py`, and `daq2/bench/testset.json`.
-- **Live CERN endpoints** (`vm-onlsw-ai-is.cern.ch`, `vm-atlas-tdaq-cc.cern.ch`, `aigw.cern.ch`): Intentionally not queried during this offline audit.
+- **Live CERN endpoints** (`<daq1-vm>`, `<pbeast-host>`, `aigw.cern.ch`): Intentionally not queried during this offline audit.
 - **Category I (DevOps / Deployment / Docker / CI-CD)** & **online CVE scan (`pip-audit`)**: Deferred per user instruction / offline posture.
 - **Personal/local folders (`mydoc/`, `Report-BE-Project(1)/`)**: User's college report/notes, out of application audit scope.
 

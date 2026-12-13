@@ -239,7 +239,7 @@ flowchart TD
 ```
 
 **VMs (provided by the supervisor):** one per project, kept separate —
-`vm-onlsw-ai-is.cern.ch` for **DAQ-1** and `vm-onlsw-ai-pbeast.cern.ch` for **DAQ-2**.
+`<daq1-vm>` for **DAQ-1** and `<daq2-vm>` for **DAQ-2**.
 Both mount AFS, EOS and CVMFS (TDAQ release), and accept login with the CERN user name.
 On the IS VM the same two fixes were needed as described in §5: `glibc-devel`/`kernel-headers`
 for Webis, and a firewall rule letting the testbed's IS servers connect back.
@@ -248,15 +248,15 @@ What each step looked like in practice:
 
 | Step | Command / fact |
 |---|---|
-| Login path (no VPN) | Mac → `ssh lxplus.cern.ch` (password + 2FA) → `ssh vm-onlsw-ai-is.cern.ch` (Kerberos) |
-| Login path (eduVPN) | Mac → `ssh vm-onlsw-ai-is.cern.ch` directly |
+| Login path (no VPN) | Mac → `ssh lxplus.cern.ch` (password + 2FA) → `ssh <daq1-vm>` (Kerberos) |
+| Login path (eduVPN) | Mac → `ssh <daq1-vm>` directly |
 | Load TDAQ | `source /cvmfs/atlas.cern.ch/repo/sw/tdaq/tools/cmake_tdaq/bin/cm_setup.sh tdaq-14-00-00` |
 | List partitions | `ipc_ls -P` |
 | List IS servers / objects | `is_ls -p mytest` · `is_ls -p mytest -n RunCtrl` |
 | Start Webis | `webis_server -p 8080 -a 127.0.0.1` (read-only: **never** `-W`) |
 | First query | `curl -s "http://127.0.0.1:8080/info/current?format=json"` |
 
-**Own partition (done).** A private partition (e.g. `mytest_daq1`, default `PART="${USER}_daq1"`) runs on `vm-onlsw-ai-is` with a **private IPC**, so it
+**Own partition (done).** A private partition (e.g. `mytest_daq1`, default `PART="${USER}_daq1"`) runs on `<daq1-vm>` with a **private IPC**, so it
 does not appear in the shared testbed list:
 
 ```bash
@@ -289,7 +289,7 @@ flowchart LR
         AG["agent.py"] --> MS["server.py (MCP)"]
         MS --> L["localhost:8080"]
     end
-    subgraph VM["🖥️ VM vm-onlsw-ai-is"]
+    subgraph VM["🖥️ VM <daq1-vm>"]
         WS["webis_server<br/>127.0.0.1:8080"]
     end
     subgraph TB["🏭 TDAQ testbed (<testbed-private-range>)"]
@@ -335,7 +335,7 @@ the Mac, an **SSH tunnel** maps Mac port 8080 → VM port 8080:
 
 ```bash
 ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
-    -L 8080:127.0.0.1:8080 <username>@vm-onlsw-ai-is.cern.ch
+    -L 8080:127.0.0.1:8080 <username>@<daq1-vm>
 ```
 
 Run it **on the Mac**. (Running it on the VM fails with `Address already in use`, because
@@ -555,7 +555,7 @@ Question: "Was ATLAS running at 08:00?"  → look up the value in force at 08:00
 ```mermaid
 flowchart LR
     A["🤖 Agent"] -- MCP --> M["DAQ-2 MCP server"]
-    M -- "HTTPS REST<br/>readSeries" --> API["P-BEAST API<br/>https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/"]
+    M -- "HTTPS REST<br/>readSeries" --> API["P-BEAST API<br/>https://<pbeast-host>/tbed/pbeast/api/"]
     API --> DB[("P-BEAST archive")]
     G["Grafana Basic dashboard"] -. "only to DISCOVER which<br/>IS objects to query" .-> API
     IS["IS"] -. "archived continuously" .-> DB
@@ -563,7 +563,7 @@ flowchart LR
 
 | PDF detail | Meaning |
 |---|---|
-| Base URL `https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api/` | Talk to P-BEAST **directly**, not through Grafana. |
+| Base URL `https://<pbeast-host>/tbed/pbeast/api/` | Talk to P-BEAST **directly**, not through Grafana. |
 | Health check `…/api/tdaq/pbeast/health` | Note the extra `/tdaq/pbeast` path. |
 | Main endpoint: **`readSeries`** | Read a time series for one IS attribute over a time window. |
 | Use Grafana's browser dev-tools (or panel editor) | To find out *which* IS objects/attributes the dashboard plots. |
@@ -645,9 +645,9 @@ flowchart TD
 | # | PDF requirement | Status | Where |
 |---|---|---|---|
 | 1 | CERN account; eduVPN optional | ✅ | — |
-| 2 | VM on CERN OpenStack | ✅ provided by the supervisor: `vm-onlsw-ai-is` (DAQ-1); `vm-onlsw-ai-pbeast` is for DAQ-2 | §4 |
+| 2 | VM on CERN OpenStack | ✅ provided by the supervisor: `<daq1-vm>` (DAQ-1); `<daq2-vm>` is for DAQ-2 | §4 |
 | 3 | Load tdaq-14-00-00 | ✅ | §4 |
-| 4 | **Run a standalone partition on your VM** | ✅ Standalone partition on `vm-onlsw-ai-is`, private IPC, driven NONE → RUNNING → CONNECTED (`daq1/vm/partition.sh`) | §4 |
+| 4 | **Run a standalone partition on your VM** | ✅ Standalone partition on `<daq1-vm>`, private IPC, driven NONE → RUNNING → CONNECTED (`daq1/vm/partition.sh`) | §4 |
 | 5 | Identify relevant services | ✅ RunCtrl, RunParams, DF, DQM, LHC | §6.2 |
 | 6 | Retrieve example operational data | ✅ | §6.3 |
 | 7 | Webis running; `curl …/info/current?format=json` | ✅ | §3.4, §5 |
@@ -716,7 +716,7 @@ pgrep -af webis_server || nohup webis_server -p 8080 -a 127.0.0.1 > ~/webis.log 
 # --- on the Mac (eduVPN on) ---------------------------------------------
 kinit <username>@CERN.CH                        # Kerberos ticket (~1 day): password-free ssh/tunnel
 ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
-    -L 8080:127.0.0.1:8080 <username>@vm-onlsw-ai-is.cern.ch      # keep open
+    -L 8080:127.0.0.1:8080 <username>@<daq1-vm>      # keep open
 curl -s "http://127.0.0.1:8080/info/current?format=json"            # tunnel check
 
 cd daq1
