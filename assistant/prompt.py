@@ -17,3 +17,17 @@ def prefixed(text: str, names: Iterable[str], prefix: str) -> str:
         return text
     pattern = re.compile(r"(?<![\w])(" + "|".join(map(re.escape, names)) + r")(?![\w])")
     return pattern.sub(lambda m: prefix + m[1], text)
+
+
+def drop_rule(text: str, starts: str) -> str:
+    """`text` without the bullet ("- ...") that begins with `starts`, and its indented
+    continuation lines. Raises if the bullet is not there, so a reworded source prompt shows up
+    as a failing test instead of a silently kept line."""
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if line.startswith("- " + starts):
+            j = i + 1
+            while j < len(lines) and lines[j].startswith(" ") and lines[j].strip():
+                j += 1
+            return "\n".join(lines[:i] + lines[j:])
+    raise ValueError(f"no rule starting with {starts!r}")
