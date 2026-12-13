@@ -125,3 +125,12 @@ def test_webis_errors_are_recorded_and_replayed_as_the_same_error(fake, tmp_path
     fake.close()
     cassette.start(tape)
     assert ask() == live[0] == ("invalid_partition", "no partition GONE")
+
+
+def test_the_cassette_file_holds_no_address_or_server_headers(fake, tmp_path):
+    tape = tmp_path / "scene.json"
+    record(tape, [webis.list_partitions])
+    text = tape.read_text()
+    port = fake.url.rsplit(":", 1)[1]
+    assert "127.0.0.1" not in text and port not in text and "fake-webis" not in text
+    assert "http://webis/info/current" in text
