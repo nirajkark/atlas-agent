@@ -68,3 +68,14 @@ def test_a_fresh_running_state_is_running(at, monkeypatch):
     r = run_state(monkeypatch, "13/12/26 11:27:05.032500")
     assert r["running"] is True and r["stale"] is False and "conclusion" not in r
     assert r["is_updated_age_s"] == 220
+
+
+def test_the_partition_listing_never_calls_a_stale_state_running(at, monkeypatch):
+    at("2026-12-13T06:27:08Z")
+    run_state(monkeypatch, "23/11/26 21:07:58.967951")        # installs the fake get_object
+    monkeypatch.setattr(server.webis, "list_partitions", lambda timeout=5.0: ["mytest"])
+    f = getattr(server.list_partitions, "fn", server.list_partitions)
+    r = f(include_states=True)
+    assert r["running"] == [] and r["unknown"][0]["stale"] is True
+    assert "STALE state" in r["conclusion"] and "mytest (IS still shows RUNNING)" in r["conclusion"]
+    assert "Currently running partitions" not in r["conclusion"]

@@ -512,11 +512,13 @@ def _partition_state_summary(partition: str) -> dict:
     if not state:
         return {"partition": partition, "available": False, "running": None,
                 "state": None, "reason": "missing_attribute", "detail": f"{obj['name']} has no 'state'"}
+    age = staleness(obj["updated"])
     return {
         "partition": partition,
         "available": True,
         "state": state,
-        "running": state == "RUNNING",
+        "running": None if age["stale"] else state == "RUNNING",
+        **age,
         "fault": a.get("fault"),
         "service_partition": partition in tdaq.SERVICE_PARTITIONS,
     }
@@ -551,6 +553,7 @@ def list_partitions(name_contains: str = "", include_states: bool = False) -> di
     service_running = [s for s in summaries if s["running"] is True and s.get("service_partition")]
     not_running = [s for s in summaries if s["running"] is False]
     unknown = [s for s in summaries if s["running"] is None]
+    stale = [s for s in unknown if s.get("stale")]
 
     parts = []
     if running:
@@ -562,8 +565,11 @@ def list_partitions(name_contains: str = "", include_states: bool = False) -> di
                      + ", ".join(s["partition"] for s in service_running))
     if not_running:
         parts.append(f"{len(not_running)} not running")
-    if unknown:
-        parts.append(f"{len(unknown)} with unknown state (no RunCtrl state published)")
+    if stale:
+        parts.append("STALE state, so unknown whether running (root controller not updating): "
+                     + ", ".join(f"{s['partition']} (IS still shows {s['state']})" for s in stale))
+    if len(unknown) > len(stale):
+        parts.append(f"{len(unknown) - len(stale)} with unknown state (no RunCtrl state published)")
     conclusion = "; ".join(parts) + f" (checked {len(checked)} of {len(matched)} partitions)."
     return {
         "conclusion": conclusion,
