@@ -133,7 +133,27 @@ Each scene is recorded twice, a minute apart; values that should not change betw
    staleness check must look at the root controller itself. This is the first measured failure
    of the "now" half, and a candidate fix for DAQ-1 (a `stale` flag from the root controller's
    update age, as the meaning layer did for the archive).
-5. Rerun the routing bench with live recordings (the 9 "extra" calls should disappear).
+
+6. **Stale warning, second run (2026-12-13, same questions, same judge, same model).**
+   DAQ-1 now reads the time only through `clock.py` (the recording time in a replay). If the
+   root controller's IS update is older than 1 h, `get_run_state`, `get_partition_overview` and
+   `list_partitions` return `stale: true`, `running: null` and a conclusion that starts with
+   "Unknown whether ... is running", and the prompt tells the agent never to call a stale state
+   current.
+
+   | Scene | First run | Second run |
+   |---|---|---|
+   | running | 6/6 | 6/6 |
+   | stopped | 6/6 | 6/6 |
+   | down | 6/6 | 6/6 |
+   | stale-running | 1/6 | **5/6** |
+   | total | 19/24 | **23/24** |
+
+   The one miss: "What run number is it on at the moment?" The agent called only
+   `get_run_info`, which reads the run parameters and has no stale check, and answered the old
+   run number as current. The judge was not changed. The fix is to give `get_run_info` (and any
+   other tool that answers "now" from the root controller's data) the same stale check.
+7. Rerun the routing bench with live recordings (the 9 "extra" calls should disappear).
 
 ## 6. Open question for the supervisor
 
