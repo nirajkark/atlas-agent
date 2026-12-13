@@ -127,3 +127,21 @@ def test_unreachable_webis_is_not_called_faithful(fake, tmp_path):
 def test_a_sample_checks_only_n_requests(fake, tmp_path):
     tape = scene(fake, tmp_path)
     assert check_cassette.check(tape, fake.url, n=1)["checked"] == 1
+
+
+def test_command_line_writes_a_report_and_sets_the_exit_code(fake, tmp_path, capsys):
+    import json
+    tape = scene(fake, tmp_path)
+    tape.rename(tmp_path / "running.json")
+    assert check_cassette.main(["--scene", "running"], tmp_path) == 0
+    rep = json.loads((tmp_path / "running.check.json").read_text())
+    assert rep["faithful"] and rep["scene"] == "running"
+    assert "FAITHFUL" in capsys.readouterr().out
+    fake.routes["/info/current"] = (200, ["ATLAS"])           # a partition went away
+    assert check_cassette.main(["--scene", "running"], tmp_path) == 1
+
+
+def test_command_line_needs_a_recording_and_live_webis(monkeypatch, tmp_path):
+    assert check_cassette.main(["--scene", "nothing"], tmp_path) == 2
+    monkeypatch.setenv("WEBIS_REPLAY", "x.json")
+    assert check_cassette.main(["--scene", "nothing"], tmp_path) == 2

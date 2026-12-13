@@ -122,3 +122,43 @@ def check(path: pathlib.Path, base_url: str, n: int | None = None, seed: int = 1
     return {"checked": len(entries), "counts": dict(kinds),
             "faithful": not differs and not kinds[UNREACHABLE] and bool(entries),
             "differs": differs, "moved_most": moved.most_common(10)}
+
+
+def report_path(path: pathlib.Path) -> pathlib.Path:
+    return path.with_name(path.stem + ".check.json")
+
+
+def main(argv=None, folder: pathlib.Path | None = None) -> int:
+    import argparse
+    import os
+    from datetime import datetime, timezone
+    import record
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scene", required=True)
+    ap.add_argument("-n", type=int, help="check a random sample of n requests (default: all)")
+    ap.add_argument("--seed", type=int, default=1)
+    args = ap.parse_args(argv)
+    if os.environ.get("WEBIS_REPLAY"):
+        print("WEBIS_REPLAY is set: the check needs live Webis; unset it first.")
+        return 2
+    path = record.scene_path(args.scene, folder or record.CASSETTES)
+    if not path.is_file():
+        print(f"{path.name} not found; record it first (record.py)")
+        return 2
+    import webis
+    out = check(path, webis.WEBIS_URL, args.n, args.seed)
+    out["scene"] = args.scene
+    out["checked_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    report_path(path).write_text(json.dumps(out, indent=1) + "\n")
+    verdict = "FAITHFUL" if out["faithful"] else "NOT FAITHFUL"
+    print(f"{path.name}: {verdict}; {out['checked']} requests checked, {out['counts']}")
+    for d in out["differs"][:10]:
+        print(f"   differs: {d['path']}: {d['why']}")
+    if out["moved_most"]:
+        print("   values that moved (normal for live data): "
+              + ", ".join(f"{k} x{n}" for k, n in out["moved_most"]))
+    return 0 if out["faithful"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
