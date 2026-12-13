@@ -4,7 +4,7 @@ DAQ-1 answers about **now** (IS through Webis); DAQ-2 about **the past** (P-BEAS
 puts both behind one assistant, so a shifter does not have to know which one to ask.
 
 ```
-question -> agent (later steps) -MCP/stdio-> server.py (40 tools)
+question -> agent.py -MCP/stdio-> server.py (40 tools)
                                               ├─ now_*  = DAQ-1 server (12 tools) -> Webis -> IS
                                               └─ past_* = DAQ-2 server (28 tools) -> P-BEAST
 ```
@@ -34,8 +34,35 @@ uv run pytest -q
 uv run python server.py          # MCP over stdio
 ```
 
+## Step 2: now vs past (done)
+
+| File | Purpose |
+|---|---|
+| `prompt.py` | One prompt: routing rules, then DAQ-1's rules as `now_*` and DAQ-2's as `past_*` (reused, not copied; the two lines that send the user to the other assistant are dropped) |
+| `routing.py` | Which half a tool reaches; whether a question asks about now, the past or both; the notes below |
+| `agent.py` | The shared answer loop (`tdaq_common.checks`) plus the notes; command line |
+| `bench/` | 30 questions labelled now / past / both, scorer (right / extra / wrong) and runner |
+
+Routing rules (prompt): present -> `now_*`; a past time -> `past_*`; now compared with a past
+time -> both, each value labelled current or archived; never call an archived value current.
+
+The prompt asks; code checks. After every answer, `routing.notes` compares what the question
+asks with the halves the tool calls reached and adds a `[Check: ...]` line when they disagree:
+
+| Question | Tools read | Note |
+|---|---|---|
+| about now | only `past_*` (or the reply calls archived data "currently ...") | archived data, not the current state |
+| about the past | only `now_*` | IS has no history |
+| now compared with the past | one half | the comparison is incomplete |
+
+A reply that already says its data is not live gets no note.
+
+```bash
+uv run python agent.py -v -q "Is ATLAS running now, and was it at 08:00 CERN time on 20 October 2025?"
+PBEAST_REPLAY=../daq2/bench/fixtures uv run python -m bench.run_routing   # needs the AI gateway
+```
+
 ## Next steps
-2. Rules for "now" vs "past" (the archive lags behind; current questions go to IS).
 3. Recordings of IS replies from our own partition, so DAQ-1 can be replayed too.
 4. Questions that need both halves, with answer keys.
 5–8. Setups A (one agent, all tools), B (pick tools first), C (coordinator and two
