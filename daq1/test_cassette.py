@@ -84,3 +84,13 @@ def test_record_then_replay_without_webis(fake, tmp_path):
     cassette.start(tape)
     assert [webis.list_partitions(), webis.list_servers("ATLAS")] == live
     assert len(fake.hits) == 2                       # replay did not reach it
+
+
+def test_a_request_not_in_the_recording_is_not_recorded(fake, tmp_path):
+    tape = tmp_path / "scene.json"
+    record(tape, [webis.list_partitions])
+    cassette.start(tape)
+    with pytest.raises(webis.WebisError) as e:
+        webis.list_servers("ATLAS")                  # never recorded
+    assert e.value.code == "not_recorded"
+    assert len(fake.hits) == 1                       # and Webis was not asked
