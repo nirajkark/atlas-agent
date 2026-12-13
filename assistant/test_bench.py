@@ -22,3 +22,17 @@ def test_word_rules_agree_with_the_hand_labels():
     wrong = [(q["id"], routing.expected(q["q"])) for q in score.questions()
              if routing.expected(q["q"]) != q["route"]]
     assert not wrong, wrong
+
+
+def test_tool_correctness_is_correct_calls_over_all_calls():
+    assert score.tool_correctness("now", ["now_get_run_state"]) == 1.0
+    assert score.tool_correctness("now", ["now_get_run_state", "past_get_state_at"]) == 0.5
+    assert score.tool_correctness("both", ["now_get_run_state", "past_get_state_at"]) == 1.0
+    assert score.tool_correctness("past", []) == 0.0
+
+
+def test_tool_check_fails_extras_unless_allowed():
+    assert score.tool_check("now", {"now"})
+    assert not score.tool_check("now", {"now", "past"})
+    assert score.tool_check("now", {"now", "past"}, allow_extra=True)
+    assert not score.tool_check("both", {"past"}, allow_extra=True)
