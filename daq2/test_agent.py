@@ -18,9 +18,11 @@ def test_bridge_calls_the_server_tools():
 
 def test_environment_reaches_the_server(monkeypatch):
     monkeypatch.setenv("PBEAST_URL", "http://localhost:1")
+    monkeypatch.setenv("TDAQ_SERVER_LOG", "/tmp/daq2.jsonl")
     monkeypatch.setenv("AIGW_API_KEY", "secret")
     env = agent.server_transport().env
     assert env["PBEAST_URL"] == "http://localhost:1"
+    assert env["TDAQ_SERVER_LOG"] == "/tmp/daq2.jsonl"
     assert "AIGW_API_KEY" not in env       # the server does not need the LLM key
 
 

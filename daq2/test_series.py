@@ -192,3 +192,46 @@ def test_silent_gaps():
     assert series.silent_gaps(u, at(0), at(720)) == [(at(20), at(700))]
     assert series.silent_gaps([], at(0), at(400)) == [(at(0), at(400))]
     assert series.silent_gaps(u, at(0), at(30)) == []
+
+
+def test_microsecond_overflow_becomes_bad_response():
+    """ISS-015: out-of-range integer timestamp must raise PBeastError, not OverflowError."""
+    with pytest.raises(PBeastError) as e:
+        series.points([{"datapoints": [[1760940000000000, "A"]]}])
+    assert e.value.code == "bad_response"
+
+
+def test_durations_preserves_literal_unknown_state_and_1ms_gap():
+    """ISS-014: literal 'unknown' state must not be overwritten by unpublished gap time."""
+    s = segs((0, "unknown"), (50, "unknown"), (60, None), (100, "RUNNING"))
+    d = series.durations(s, at(0), at(100))
+    assert d["state:unknown"] == pytest.approx(60.0)
+    assert d["unknown"] == pytest.approx(40.0)
+    assert sum(d.values()) == pytest.approx(100.0)
+    # 1 ms gap at window start is preserved
+    d_ms = series.durations(segs((0.001, "A"), (10, "A")), at(0), at(10))
+    assert d_ms["unknown"] == pytest.approx(0.001)
+
+
+def test_secondary_series_math_fixes():
+    """ISS-034: 0==0.0 merges, duplicate-ms dip & NaN in statistics, unsorted silent_gaps."""
+    assert len(segs((0, 0), (10, 0.0))) == 1
+    s = segs((0, 100.0), (50, 0.0), (50, 100.0), (100, 100.0))
+    st = series.statistics(s, at(0), at(100))
+    assert st["min"] == 0.0 and st["max"] == 100.0
+
+    s_nan = segs((0, 10.0), (20, float("nan")), (40, 10.0), (60, 10.0))
+    st_nan = series.statistics(s_nan, at(0), at(60))
+    assert st_nan["mean"] == pytest.approx(10.0)
+
+    gaps = series.silent_gaps([at(500), at(10)], at(0), at(600))
+    assert gaps == [(at(10), at(500))]
+
+
+def test_weighted_median_and_fast_bisect_value_at():
+    """ISS-020: O(N log N) weighted median & O(log N) value_at on 5000 segments."""
+    import analytics
+    assert analytics.weighted_median([(10.0, 1.0), (100.0, 99.0)]) == 100.0
+    assert analytics.weighted_median([(10.0, 5.0), (20.0, 5.0)]) == 15.0
+    big = [series.Segment(float(i), at(i), at(i)) for i in range(5000)]
+    assert series.value_at(big, at(4999)).value == 4999.0

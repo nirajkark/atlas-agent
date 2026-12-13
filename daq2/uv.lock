@@ -406,9 +406,15 @@ dependencies = [
     { name = "langchain" },
     { name = "langchain-openai" },
     { name = "langgraph" },
-    { name = "pytest" },
+    { name = "starlette" },
     { name = "tdaq-common" },
     { name = "tzdata" },
+    { name = "uvicorn" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
 ]
 
 [package.metadata]
@@ -418,10 +424,14 @@ requires-dist = [
     { name = "langchain", specifier = ">=1.5.2" },
     { name = "langchain-openai", specifier = ">=1.8.5" },
     { name = "langgraph", specifier = ">=1.2.24" },
-    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "starlette", specifier = ">=0.40" },
     { name = "tdaq-common", editable = "../common" },
-    { name = "tzdata", specifier = ">=2026.6" },
+    { name = "tzdata", specifier = ">=2025.1" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=9.2.0" }]
 
 [[package]]
 name = "distro"
@@ -1733,16 +1743,20 @@ source = { editable = "../common" }
 dependencies = [
     { name = "fastmcp" },
     { name = "langchain-core" },
+    { name = "langgraph" },
     { name = "openai" },
     { name = "pydantic" },
+    { name = "tzdata" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "fastmcp", specifier = ">=4.2.3" },
     { name = "langchain-core", specifier = ">=1.0" },
+    { name = "langgraph", specifier = ">=1.2.0" },
     { name = "openai", specifier = ">=1.0" },
     { name = "pydantic", specifier = ">=2.0" },
+    { name = "tzdata", specifier = ">=2025.1" },
 ]
 
 [[package]]

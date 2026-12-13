@@ -344,6 +344,41 @@ def test_overview_partition_not_up(monkeypatch):
 
 
 def test_list_partitions_explains_absence(monkeypatch):
-    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "nkarki_daq1"])
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "mytest_daq1"])
     r = call("list_partitions")
     assert "not in this list is not up in IS, so it is not running" in r["note"]
+
+
+def test_hhmmss_negative_duration():
+    assert server.hhmmss(-1) == "-00:00:01"
+    assert server.hhmmss(-3661) == "-01:01:01"
+
+
+def test_list_partitions_include_states_checks_all_in_one_call(monkeypatch):
+    parts = ["initial", "L1CTtoCrestTestPartition", "test-onl-02", "test-broken"]
+    monkeypatch.setattr(webis, "list_partitions", lambda: parts)
+
+    def fake_obj(partition, srv_name, obj_name):
+        if partition == "initial":
+            assert obj_name == "DefaultRootController"
+            return {"name": "RunCtrl.DefaultRootController", "type": "RCStateInfo",
+                    "updated": "20/11/26 10:00:00", "attributes": {"state": "RUNNING", "fault": False},
+                    "descriptions": {}, "source": URL}
+        if partition == "L1CTtoCrestTestPartition":
+            return {"name": "RunCtrl.RootController", "type": "RCStateInfo",
+                    "updated": "20/11/26 10:00:00", "attributes": {"state": "RUNNING", "fault": False},
+                    "descriptions": {}, "source": URL}
+        if partition == "test-onl-02":
+            return {"name": "RunCtrl.RootController", "type": "RCStateInfo",
+                    "updated": "20/11/26 10:00:00", "attributes": {"state": "CONNECTED", "fault": False},
+                    "descriptions": {}, "source": URL}
+        raise webis.WebisError("invalid_object", "No such object", URL)
+
+    monkeypatch.setattr(webis, "get_object", fake_obj)
+    r = call("list_partitions", include_states=True)
+    assert r["available"] is True and r["checked"] == 4 and r["truncated"] is False
+    assert [x["partition"] for x in r["running"]] == ["L1CTtoCrestTestPartition"]
+    assert [x["partition"] for x in r["service_running"]] == ["initial"]
+    assert [x["partition"] for x in r["not_running"]] == ["test-onl-02"]
+    assert [x["partition"] for x in r["unknown"]] == ["test-broken"]
+    assert "L1CTtoCrestTestPartition" in r["conclusion"] and "initial" in r["conclusion"]

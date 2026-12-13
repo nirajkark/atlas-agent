@@ -1,6 +1,6 @@
 # Research plan: from DAQ-1 and DAQ-2 to answers that span services
 
-Status: draft for approval, 2026-12-10. Nothing in this plan has been built yet.
+Status: historical design draft (2026-12-10; partially implemented since — see `README.md`, `common/`, `daq1/`, `daq2/` for current code status).
 Built only on `daq1/`, `daq2/`, `ref/instructions.pdf`, primary sources (public TDAQ code on
 gitlab, published papers) and real P-BEAST data. Earlier documents (`docs/`) were not used.
 
@@ -301,5 +301,4 @@ ers, mts, pbeast, webis_server); Anders et al. 2014 (CHIP, ATL-DAQ-PROC-2014-028
 (J. Phys. Conf. Ser. 1525 012036); Kim et al. arXiv:2512.08296; Fu et al. arXiv:2606.05670;
 Cemri et al. (MAST) arXiv:2503.13657; OGDA arXiv:2611.12114; EvoOntology arXiv:2609.15779;
 RAG-MCP arXiv:2505.03275; AbstentionBench arXiv:2506.09038; Osprey arXiv:2508.15066; chATLAS
-arXiv:2610.37697; Miller arXiv:2411.00640. Real-data scripts and outputs:
-`/private/tmp/claude-501/s/525829384611/scratchpad/agents/data/` (temporary).
+arXiv:2610.37697; Miller arXiv:2411.00640. Real-data scripts and outputs were stored locally during drafting and are not committed.

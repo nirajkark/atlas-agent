@@ -37,3 +37,11 @@ def test_zero_seconds_may_be_said_in_words():
     ok = lambda r, s: c.has_number(r, s, 0.001) or (s == 0 and c.check_state(r, "NONE"))
     assert ok("ATLAS was not running during that hour.", 0.0)
     assert not ok("ATLAS was running for the whole hour.", 0.0)
+
+
+def test_check_state_unknown_fails_for_concrete_state_and_url_from_env(monkeypatch):
+    """ISS-037: 'No data was archived' must NOT pass for state='NONE'; URL respects PBEAST_URL."""
+    assert not c.check_state("No data was archived.", "NONE")
+    assert c.check_state("Yes, ATLAS was running with no faults.", "RUNNING")
+    monkeypatch.setenv("PBEAST_URL", "http://127.0.0.1:8090/")
+    assert c._read_series_url() == "http://127.0.0.1:8090/tdaq/pbeast/readSeries"
