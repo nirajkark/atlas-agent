@@ -102,3 +102,10 @@ def test_replay_does_not_depend_on_the_webis_address(fake, tmp_path, monkeypatch
     monkeypatch.setattr(webis, "WEBIS_URL", "http://127.0.0.1:9")   # another tunnel port
     cassette.start(tape)
     assert webis.list_partitions() == live[0]
+
+
+def test_the_same_request_can_be_replayed_many_times(fake, tmp_path):
+    tape = tmp_path / "scene.json"
+    live = record(tape, [webis.list_partitions])
+    cassette.start(tape)
+    assert [webis.list_partitions() for _ in range(3)] == live * 3
