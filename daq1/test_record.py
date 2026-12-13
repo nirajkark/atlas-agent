@@ -114,7 +114,7 @@ def test_explore_caps_objects_per_server_and_says_how_many_were_left_out(fake):
 
 def test_a_recorded_scene_replays_every_call_offline(fake, tmp_path):
     tape = tmp_path / "running.json"
-    live = asyncio.run(record.record_scene(tape, PART))
+    live = asyncio.run(record.record_scene(tape, PART, gap=None))
     assert tape.is_file()
     fake.close()
     cassette.start(tape)
@@ -124,7 +124,7 @@ def test_a_recorded_scene_replays_every_call_offline(fake, tmp_path):
 
 def test_a_filtered_object_list_replays_from_the_full_listing(fake, tmp_path):
     tape = tmp_path / "running.json"
-    asyncio.run(record.record_scene(tape, PART))
+    asyncio.run(record.record_scene(tape, PART, gap=None))
     fake.close()
     cassette.start(tape)
     out = run(lambda c: record.run_calls(c, [("list_is_objects", {
@@ -149,3 +149,25 @@ def test_a_state_change_between_takes_is_found(fake):
     b = run(lambda c: record.take(c, PART))
     diff = record.changed(a, b, PART)
     assert "state: 'RUNNING' -> 'CONNECTED'" in diff and "running: True -> False" in diff
+
+
+def test_a_steady_scene_passes_the_check_and_is_kept(fake, tmp_path):
+    tape = tmp_path / "running.json"
+    out = asyncio.run(record.record_scene(tape, PART, gap=0))
+    assert tape.is_file() and out["checked_after"] == 0
+
+
+def test_a_scene_that_changed_while_recording_is_deleted(fake, tmp_path, monkeypatch):
+    tape = tmp_path / "running.json"
+    real_sleep = asyncio.sleep
+
+    async def stop_the_run(_):              # the run stops during the gap
+        rc = is_object("RunCtrl.RootController", "RCStateInfo", "13/12/26 11:01:00.000000",
+                       state="CONNECTED", busy=False, fault=False, transitioning=False,
+                       errorReasons=[], badChildren=[], lastTransitionName="STOP")
+        fake.routes[f"/info/current/{PART}/is/RunCtrl/RunCtrl.RootController"] = (200, rc)
+        await real_sleep(0)
+    monkeypatch.setattr(asyncio, "sleep", stop_the_run)
+    with pytest.raises(record.SceneChanged, match="RUNNING' -> 'CONNECTED"):
+        asyncio.run(record.record_scene(tape, PART, gap=1))
+    assert not tape.exists()

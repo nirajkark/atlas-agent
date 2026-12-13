@@ -95,9 +95,19 @@ async def take(client, partition: str, max_objects: int = MAX_OBJECTS) -> dict:
             "seconds": round(time.monotonic() - t0, 2)}
 
 
+class SceneChanged(Exception):
+    """The partition changed while the scene was recorded; the recording was deleted."""
+
+
+CHECK_GAP = 60.0          # seconds between the recorded take and the check take
+
+
 async def record_scene(path: pathlib.Path, partition: str, force: bool = False,
-                       max_objects: int = MAX_OBJECTS) -> dict:
-    """Record one take of a scene into `path` (a new file)."""
+                       max_objects: int = MAX_OBJECTS, gap: float | None = CHECK_GAP) -> dict:
+    """Record one take of a scene into `path` (a new file). Then, unless gap is None, wait
+    `gap` seconds and read the scene again without recording: if a stable value changed, the
+    scene was not steady, so the file is deleted and SceneChanged raised."""
+    import asyncio
     import cassette
     from fastmcp import Client
     import server
@@ -109,6 +119,17 @@ async def record_scene(path: pathlib.Path, partition: str, force: bool = False,
             result = await take(client, partition, max_objects)
     finally:
         cassette.stop()                  # writes the file
+    if gap is None:
+        return result
+    await asyncio.sleep(gap)
+    async with Client(server.mcp) as client:
+        check = await take(client, partition, max_objects)
+    diff = changed(result, check, partition)
+    if diff:
+        path.unlink(missing_ok=True)
+        raise SceneChanged(f"{path.name} deleted, the partition changed while recording: "
+                           + "; ".join(diff))
+    result["checked_after"] = gap
     return result
 
 
