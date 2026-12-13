@@ -94,3 +94,19 @@ def test_run_calls_keeps_every_answer(fake):
     assert by[("get_run_info", PART)]["run_number"] == 1234
     assert by[("get_event_counters", PART)]["available"] is False     # not published: kept too
     assert len(out) == len(record.tool_plan(PART)) and fake.hits
+
+
+def test_explore_reads_every_server_and_its_objects(fake):
+    calls, skipped = run(lambda c: record.explore(c, PART))
+    tools = [(c["tool"], c["args"].get("server"), c["args"].get("object_name")) for c in calls]
+    assert ("list_is_objects", "RunCtrl", None) in tools
+    assert ("read_is_object", "RunCtrl", "RunCtrl.RootController") in tools
+    assert skipped == {}
+
+
+def test_explore_caps_objects_per_server_and_says_how_many_were_left_out(fake):
+    many = [{"name": f"RunCtrl.App{i}", "type": "RCStateInfo", "time": "t"} for i in range(5)]
+    fake.routes[f"/info/current/{PART}/is/RunCtrl"] = (200, many)
+    calls, skipped = run(lambda c: record.explore(c, PART, max_objects=2))
+    assert sum(c["tool"] == "read_is_object" for c in calls) == 2
+    assert skipped == {"RunCtrl": 3}

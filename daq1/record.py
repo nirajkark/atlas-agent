@@ -62,6 +62,30 @@ async def run_calls(client, calls: list[tuple[str, dict]]) -> list[dict]:
     return out
 
 
+MAX_OBJECTS = 60          # objects read per IS server: keeps a scene a short burst
+
+
+async def explore(client, partition: str, max_objects: int = MAX_OBJECTS) -> tuple[list, dict]:
+    """Walk IS like the exploring tools do: every server, its object list, and the first
+    `max_objects` objects of each. Returns the calls and, per server, how many objects were
+    left out (questions about those answer not_recorded)."""
+    calls = await run_calls(client, [("list_is_servers", {"partition": partition})])
+    servers = [s["name"] for s in (calls[0]["result"] or {}).get("servers", []) if s.get("name")]
+    skipped = {}
+    for server in servers:
+        listing = await run_calls(client, [("list_is_objects", {
+            "partition": partition, "server": server, "limit": 1_000_000})])
+        calls += listing
+        names = [o["name"] for o in (listing[0]["result"] or {}).get("objects", [])
+                 if o.get("name")]
+        calls += await run_calls(client, [("read_is_object", {
+            "partition": partition, "server": server, "object_name": n})
+            for n in names[:max_objects]])
+        if len(names) > max_objects:
+            skipped[server] = len(names) - max_objects
+    return calls, skipped
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene", required=True, help="name, e.g. running, stopped, down, fault")
