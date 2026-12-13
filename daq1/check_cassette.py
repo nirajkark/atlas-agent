@@ -26,3 +26,55 @@ def interactions(path: pathlib.Path) -> list[dict]:
         out.append({"path": parts.path, "query": parts.query,
                     "status": i["response"]["status"]["code"], "body": data})
     return out
+
+
+# IS attributes that define a scene: if one of these differs, the recording is not faithful.
+STABLE_ATTRS = {"state", "fault", "run_number", "run_type", "badChildren", "errorReasons"}
+SAME, MOVED, DIFFERS = "same", "moved", "differs"
+
+
+def _is_object(body) -> bool:
+    return (isinstance(body, list) and len(body) >= 3 and isinstance(body[0], str)
+            and all(isinstance(a, dict) for a in body[3:]))
+
+
+def _attrs(body) -> dict:
+    return {a.get("name"): a.get("value") for a in body[3:]}
+
+
+def _names(body) -> list:
+    return sorted(x if isinstance(x, str) else str(x.get("name")) for x in body)
+
+
+def compare(recorded: dict, live: dict) -> dict:
+    """{'kind': same | moved | differs, 'why': ..., 'moved': [names]} for one request."""
+    if recorded["status"] != live["status"]:
+        return {"kind": DIFFERS, "why": f"HTTP {recorded['status']} -> {live['status']}",
+                "moved": []}
+    a, b = recorded["body"], live["body"]
+    if a == b:
+        return {"kind": SAME, "why": "", "moved": []}
+    if recorded["status"] != 200:
+        ea, eb = (x.get("error") if isinstance(x, dict) else x for x in (a, b))
+        return ({"kind": SAME, "why": "", "moved": []} if ea == eb else
+                {"kind": DIFFERS, "why": f"error {ea!r} -> {eb!r}", "moved": []})
+    if _is_object(a) and _is_object(b):
+        if a[:2] != b[:2]:
+            return {"kind": DIFFERS, "why": f"object {a[:2]} -> {b[:2]}", "moved": []}
+        va, vb = _attrs(a), _attrs(b)
+        if va.keys() != vb.keys():
+            return {"kind": DIFFERS, "why": "attributes added or removed: "
+                    + ", ".join(sorted(va.keys() ^ vb.keys())), "moved": []}
+        moved = sorted(k for k in va if va[k] != vb[k])
+        stable = [k for k in moved if k in STABLE_ATTRS]
+        if stable:
+            return {"kind": DIFFERS, "why": "; ".join(f"{k}: {va[k]!r} -> {vb[k]!r}"
+                                                      for k in stable), "moved": moved}
+        return {"kind": MOVED, "why": "", "moved": moved + (["updated"] if a[2] != b[2] else [])}
+    if isinstance(a, list) and isinstance(b, list):
+        if _names(a) != _names(b):
+            gone, new = sorted(set(_names(a)) - set(_names(b))), sorted(set(_names(b)) - set(_names(a)))
+            return {"kind": DIFFERS, "why": f"listing changed: gone {gone[:5]}, new {new[:5]}",
+                    "moved": []}
+        return {"kind": MOVED, "why": "", "moved": ["listing details"]}
+    return {"kind": DIFFERS, "why": "reply of another shape", "moved": []}

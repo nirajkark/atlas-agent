@@ -32,3 +32,46 @@ def test_interactions_reads_path_status_and_body(fake, tmp_path):
     assert got[0] == {"path": "/info/current", "query": "format=json", "status": 200,
                       "body": ["ATLAS", "initial"]}
     assert got[1]["status"] == 404 and got[1]["body"]["error"] == "invalid_object"
+
+
+from test_cassette import is_object
+
+
+def rec(body, status=200):
+    return {"path": "/p", "query": "format=json", "status": status, "body": body}
+
+
+RC = dict(state="RUNNING", fault=False, rate=100.0)
+
+
+def test_identical_replies_are_the_same():
+    o = is_object("RunCtrl.RootController", "RCStateInfo", "t1", **RC)
+    assert check_cassette.compare(rec(o), rec(o))["kind"] == "same"
+
+
+def test_counters_and_update_times_moving_is_normal():
+    a = is_object("RunCtrl.RootController", "RCStateInfo", "t1", **RC)
+    b = is_object("RunCtrl.RootController", "RCStateInfo", "t2", **{**RC, "rate": 101.5})
+    assert check_cassette.compare(rec(a), rec(b)) == {"kind": "moved", "why": "",
+                                                      "moved": ["rate", "updated"]}
+
+
+def test_a_changed_run_state_is_a_real_difference():
+    a = is_object("RunCtrl.RootController", "RCStateInfo", "t1", **RC)
+    b = is_object("RunCtrl.RootController", "RCStateInfo", "t2", **{**RC, "state": "CONNECTED"})
+    out = check_cassette.compare(rec(a), rec(b))
+    assert out["kind"] == "differs" and "state: 'RUNNING' -> 'CONNECTED'" in out["why"]
+
+
+def test_status_structure_and_listing_changes_are_real_differences():
+    o = is_object("X.Y", "T", "t", a=1)
+    assert check_cassette.compare(rec(o), rec({"error": "invalid_object"}, 404))["kind"] == "differs"
+    assert check_cassette.compare(rec(o), rec(is_object("X.Y", "T", "t", b=1)))["kind"] == "differs"
+    assert check_cassette.compare(rec(["ATLAS"]), rec(["ATLAS", "new"]))["kind"] == "differs"
+    srv = [{"name": "RunCtrl", "time": "t1"}]
+    assert check_cassette.compare(rec(srv), rec([{"name": "RunCtrl", "time": "t2"}]))["kind"] == "moved"
+
+
+def test_the_same_error_is_the_same():
+    e = {"error": "invalid_partition", "error_description": "no X"}
+    assert check_cassette.compare(rec(e, 404), rec({**e, "error_description": "no X!"}, 404))["kind"] == "same"
