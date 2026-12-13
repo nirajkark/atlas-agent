@@ -145,3 +145,17 @@ def test_command_line_needs_a_recording_and_live_webis(monkeypatch, tmp_path):
     assert check_cassette.main(["--scene", "nothing"], tmp_path) == 2
     monkeypatch.setenv("WEBIS_REPLAY", "x.json")
     assert check_cassette.main(["--scene", "nothing"], tmp_path) == 2
+
+
+def test_offline_check_replays_every_recorded_reply_unchanged(fake, tmp_path):
+    tape = scene(fake, tmp_path)
+    fake.close()                                              # no Webis needed
+    out = check_cassette.offline_check(tape)
+    assert out == {"checked": 2, "faithful": True, "differs": []}
+
+
+def test_offline_command_line(fake, tmp_path):
+    tape = scene(fake, tmp_path)
+    tape.rename(tmp_path / "running.json")
+    assert check_cassette.main(["--scene", "running", "--offline"], tmp_path) == 0
+    assert check_cassette.main(["--scene", "nothing", "--offline"], tmp_path) == 2

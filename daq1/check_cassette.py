@@ -124,6 +124,20 @@ def check(path: pathlib.Path, base_url: str, n: int | None = None, seed: int = 1
             "differs": differs, "moved_most": moved.most_common(10)}
 
 
+def offline_check(path: pathlib.Path) -> dict:
+    """Without Webis: does the replay (cassette.py) serve every recorded request exactly as
+    recorded? The other half of faithfulness (recording vs live is check())."""
+    import cassette
+    entries = interactions(path)
+    cassette.start(path)
+    try:
+        bad = [e["path"] for e in entries
+               if compare(e, fetch("http://webis", e))["kind"] != SAME]
+    finally:
+        cassette.stop()
+    return {"checked": len(entries), "faithful": not bad and bool(entries), "differs": bad}
+
+
 def report_path(path: pathlib.Path) -> pathlib.Path:
     return path.with_name(path.stem + ".check.json")
 
@@ -137,7 +151,18 @@ def main(argv=None, folder: pathlib.Path | None = None) -> int:
     ap.add_argument("--scene", required=True)
     ap.add_argument("-n", type=int, help="check a random sample of n requests (default: all)")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--offline", action="store_true",
+                    help="only check that the replay serves every recorded reply (no Webis)")
     args = ap.parse_args(argv)
+    if args.offline:
+        path = record.scene_path(args.scene, folder or record.CASSETTES)
+        if not path.is_file():
+            print(f"{path.name} not found")
+            return 2
+        out = offline_check(path)
+        print(f"{path.name}: replay {'serves' if out['faithful'] else 'does NOT serve'} "
+              f"{out['checked']} recorded replies unchanged")
+        return 0 if out["faithful"] else 1
     if os.environ.get("WEBIS_REPLAY"):
         print("WEBIS_REPLAY is set: the check needs live Webis; unset it first.")
         return 2
