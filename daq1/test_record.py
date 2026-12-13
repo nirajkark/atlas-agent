@@ -37,3 +37,60 @@ def test_the_plan_also_reads_the_beam_from_initial():
     assert ("list_partitions", {"include_states": True}) in plan
     assert plan.count(("get_beam_status", {"partition": "initial"})) == 1
     assert record.tool_plan("initial").count(("get_beam_status", {"partition": "initial"})) == 1
+
+
+# --- against a fake Webis --------------------------------------------------------------------------
+
+import asyncio
+
+import cassette
+import webis
+from fake_webis import FakeWebis
+from test_cassette import is_object
+
+PART = "mytest"
+
+
+def routes():
+    rc = is_object("RunCtrl.RootController", "RCStateInfo", "13/12/26 11:00:00.000000",
+                   state="RUNNING", busy=False, fault=False, transitioning=False,
+                   errorReasons=[], badChildren=[], lastTransitionName="START")
+    rp = is_object("RunParams.RunParams", "RunParams", "13/12/26 10:00:00.000000",
+                   run_number=1234, run_type="Physics")
+    return {
+        "/info/current": (200, [PART, "initial"]),
+        f"/info/current/{PART}/is": (200, [{"name": "RunCtrl", "owner": "o", "host": "h",
+                                            "pid": 1, "time": "t", "ctime": "c"}]),
+        f"/info/current/{PART}/is/RunCtrl": (200, [{"name": "RunCtrl.RootController",
+                                                    "type": "RCStateInfo", "time": "t"}]),
+        f"/info/current/{PART}/is/RunCtrl/RunCtrl.RootController": (200, rc),
+        f"/info/current/{PART}/is/RunParams/RunParams.RunParams": (200, rp),
+    }
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    f = FakeWebis(routes())
+    monkeypatch.setattr(webis, "WEBIS_URL", f.url)
+    yield f
+    cassette.stop()
+    f.close()
+
+
+def run(coro_fn):
+    from fastmcp import Client
+    import server
+
+    async def go():
+        async with Client(server.mcp) as c:
+            return await coro_fn(c)
+    return asyncio.run(go())
+
+
+def test_run_calls_keeps_every_answer(fake):
+    out = run(lambda c: record.run_calls(c, record.tool_plan(PART)))
+    by = {(o["tool"], o["args"].get("partition")): o["result"] for o in out}
+    assert by[("get_run_state", PART)]["running"] is True
+    assert by[("get_run_info", PART)]["run_number"] == 1234
+    assert by[("get_event_counters", PART)]["available"] is False     # not published: kept too
+    assert len(out) == len(record.tool_plan(PART)) and fake.hits

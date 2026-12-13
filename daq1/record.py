@@ -8,6 +8,7 @@ Needs the Webis tunnel (WEBIS_URL). Recordings are gitignored: they hold names f
 import argparse
 import pathlib
 import re
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 CASSETTES = HERE / "bench" / "cassettes"
@@ -46,6 +47,19 @@ def tool_plan(partition: str) -> list[tuple[str, dict]]:
     if partition != BEAM_PARTITION:
         plan.append(("get_beam_status", {"partition": BEAM_PARTITION}))
     return plan
+
+
+async def run_calls(client, calls: list[tuple[str, dict]]) -> list[dict]:
+    """Call each tool through the DAQ-1 MCP server; keep what it answered (also when it says
+    the data is unavailable: that is part of the scene)."""
+    out = []
+    for tool, args in calls:
+        t0 = time.monotonic()
+        r = await client.call_tool(tool, args, raise_on_error=False)
+        out.append({"tool": tool, "args": args, "result": r.structured_content,
+                    "error": bool(getattr(r, "is_error", False)),
+                    "seconds": round(time.monotonic() - t0, 3)})
+    return out
 
 
 def main(argv=None):
