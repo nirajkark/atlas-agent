@@ -64,3 +64,12 @@ def test_a_question_about_the_past_answered_from_is_gets_a_note():
     q = "Was ATLAS running at 08:00 CERN time on 20 October 2025?"
     assert routing.notes(q, "ATLAS is RUNNING.", {"now"}) == [routing.NOT_HISTORY]
     assert routing.notes(q, "ATLAS was in NONE.", {"past"}) == []
+
+
+def test_a_comparison_that_read_only_one_half_gets_a_note():
+    q = "Is the L1 rate now higher than this morning?"
+    assert routing.notes(q, "The L1 rate is 95 kHz.", {"now"}) == [
+        routing.HALF.format(read="current")]
+    assert routing.notes(q, "The L1 rate was 90 kHz at 08:00 CET.", {"past"}) == [
+        routing.HALF.format(read="archived")]
+    assert routing.notes(q, "Now 95 kHz; at 08:00 CET it was 90 kHz.", {"now", "past"}) == []

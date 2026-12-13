@@ -87,6 +87,9 @@ NOT_HISTORY = (f"{CHECK} this answer comes only from IS, which holds current val
                "history; it is not the state at the time asked about. Past values are read with "
                "the past_ tools (P-BEAST).]")
 
+HALF = (f"{CHECK} this question needs current and archived values, but only the {{read}} "
+        "values were read, so the comparison is incomplete.]")
+
 
 def notes(question: str, reply: str, sides: set[str]) -> list[str]:
     """Warnings to put under a reply whose tool calls reached `sides`; [] if none."""
@@ -96,4 +99,6 @@ def notes(question: str, reply: str, sides: set[str]) -> list[str]:
         out.append(STALE)
     if sides == {NOW} and expected(question) == PAST:
         out.append(NOT_HISTORY)
+    if expected(question) == BOTH and len(sides) == 1:
+        out.append(HALF.format(read="current" if sides == {NOW} else "archived"))
     return out
