@@ -209,13 +209,18 @@ def main(argv=None, folder: pathlib.Path = CASSETTES) -> int:
     except (FileExistsError, SceneChanged) as e:
         print(e)
         return 2
+    import check_cassette
     meta = summary(args.scene, args.partition, result)
     meta["host_like_names"] = host_like_count(path)
+    meta["replay_serves_all"] = check_cassette.offline_check(path)["faithful"]
     meta_path(path).write_text(json.dumps(meta, indent=1) + "\n")
     print(f"{path.name}: {meta['tool_calls']} tool calls in {meta['burst_seconds']} s, "
           f"{meta['unavailable_calls']} unavailable; stable {meta['stable']}")
     if meta["host_like_names"]:
         print(f"holds {meta['host_like_names']} hostname-like names: keep it local (gitignored)")
+    if not meta["replay_serves_all"]:
+        print("WARNING: the replay does not serve every recorded reply unchanged")
+    print(f"next: uv run python check_cassette.py --scene {args.scene}   (compare with live now)")
     if meta["objects_left_out"]:
         print(f"objects left out per server: {meta['objects_left_out']}")
     return 0
