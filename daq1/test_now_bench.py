@@ -98,3 +98,12 @@ K = {P, "initial"}
 ])
 def test_judge(kind, key, answer, ok):
     assert now_bench.judge(kind, key, answer, P, K)[0] is ok
+
+
+def test_build_writes_the_set_of_the_recorded_scenes(tmp_path):
+    scene(tmp_path, "running", rc=rc("RUNNING"), rp=RP)
+    scene(tmp_path, "down", partitions=("initial",))
+    out = now_bench.build(P, tmp_path)
+    assert [f["scene"] for f in out["facts"]] == ["down", "running"]
+    assert len(out["questions"]) == 12
+    assert json.loads((tmp_path / "now_questions.json").read_text()) == out

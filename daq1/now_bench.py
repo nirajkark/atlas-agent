@@ -132,3 +132,37 @@ def judge(kind: str, key, answer: str, partition: str, known: set[str]) -> tuple
         extra = [p for p in known - set(key) if p in answer and not NEG.search(answer)]
         return not missing and not extra, f"must list exactly {key}"
     raise ValueError(kind)
+
+
+SET_FILE = "now_questions.json"
+
+
+def build(partition: str, folder: pathlib.Path = record.CASSETTES) -> dict:
+    """All scenes' facts and questions; written to <folder>/now_questions.json."""
+    facts_ = [facts(s, partition, folder) for s in SCENES if record.scene_path(s, folder).is_file()]
+    qs = [q for f in facts_ for q in questions(f, partition)]
+    out = {"partition": partition, "stale_after_s": STALE_AFTER_S, "facts": facts_, "questions": qs}
+    (folder / SET_FILE).write_text(json.dumps(out, indent=1) + "\n")
+    return out
+
+
+def main(argv=None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--partition", required=True)
+    ap.add_argument("--run", action="store_true", help="ask the DAQ-1 agent (needs the gateway)")
+    ap.add_argument("-m", "--model", default="gpt-oss-20b")
+    args = ap.parse_args(argv)
+    built = build(args.partition)
+    print(f"{len(built['questions'])} questions from {len(built['facts'])} scenes")
+    for f in built["facts"]:
+        print(f"  {f['scene']:14} present={f['present']} state={f['state']} stale={f['stale']} "
+              f"run={f['run_number']} fault={f['fault']} rc_age_s={f['rc_age_s']}")
+    if args.run:
+        import asyncio
+        return asyncio.run(run(built, args.model))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
