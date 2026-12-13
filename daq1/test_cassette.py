@@ -206,3 +206,17 @@ def test_the_agent_passes_the_replay_setting_to_its_server(monkeypatch):
     monkeypatch.setenv("AIGW_API_KEY", "secret")
     env = agent.server_transport().env
     assert env["WEBIS_REPLAY"] == "/somewhere/scene.json" and "AIGW_API_KEY" not in env
+
+
+def test_a_replay_knows_when_its_scene_was_recorded(fake, tmp_path):
+    import json
+    from datetime import datetime, timezone
+    tape = tmp_path / "scene.json"
+    record(tape, [webis.list_partitions])
+    cassette.start(tape)
+    assert cassette.recorded_at() is None                     # no summary yet
+    (tmp_path / "scene.meta.json").write_text(json.dumps({"recorded_utc": "2026-12-13T10:30:45Z"}))
+    cassette.start(tape)
+    assert cassette.recorded_at() == datetime(2026, 12, 13, 10, 30, 45, tzinfo=timezone.utc)
+    cassette.stop()
+    assert cassette.recorded_at() is None

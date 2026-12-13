@@ -59,15 +59,29 @@ def recorder(mode: str = "none") -> vcr.VCR:
 
 _session = None          # the open VCR.py cassette context, if any
 _missing = ""            # set when a replay was asked for but its cassette does not exist
+_recorded = None         # when the replayed scene was recorded (from <scene>.meta.json)
+
+
+def _recorded_time(path):
+    """recorded_utc of the summary record.py wrote next to a recording, or None."""
+    import json
+    from datetime import datetime, timezone
+    meta = path.with_name(path.stem + ".meta.json")
+    try:
+        stamp = json.loads(meta.read_text())["recorded_utc"]
+        return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def start(path, mode: str = "none") -> bool:
     """Open `path` for replay (mode 'none') or recording. A replay of a missing file does not
     fall back to the network: every request then fails as not_recorded (see problem())."""
     import pathlib
-    global _session, _missing
+    global _session, _missing, _recorded
     stop()
     path = pathlib.Path(path)
+    _recorded = _recorded_time(path) if mode == "none" else None
     if mode == "none" and not path.is_file():
         _missing = f"recording not found: {path.name}"
         return False
@@ -78,10 +92,10 @@ def start(path, mode: str = "none") -> bool:
 
 def stop() -> None:
     """Close the session; a recording is written to its file here."""
-    global _session, _missing
+    global _session, _missing, _recorded
     if _session is not None:
         _session.__exit__(None, None, None)
-    _session, _missing = None, ""
+    _session, _missing, _recorded = None, "", None
 
 
 def active() -> bool:
@@ -92,3 +106,8 @@ def active() -> bool:
 def problem() -> str:
     """Why replay cannot answer at all ('' if it can)."""
     return _missing
+
+
+def recorded_at():
+    """When the scene being replayed was recorded (UTC), or None (live, or no summary)."""
+    return _recorded
