@@ -15,7 +15,7 @@ question -> agent.py -MCP/stdio-> server.py (40 tools)
 |---|---|
 | `backends.py` | Loads `daq1/server.py` and `daq2/server.py` side by side under their own module names (both files are called `server.py`) |
 | `server.py` | One FastMCP server: DAQ-1 mounted as `now_*`, DAQ-2 as `past_*`; the tools are unchanged |
-| `transport.py` | Starts the combined server as a child process and forwards only the settings both halves need (`WEBIS_URL`, `WEBIS_TZ`, `PBEAST_URL`, `PBEAST_CA_BUNDLE`, `PBEAST_REPLAY`, `TDAQ_MEANING`), never the LLM key |
+| `transport.py` | Starts the combined server as a child process and forwards only the settings both halves need (`WEBIS_URL`, `WEBIS_TZ`, `WEBIS_REPLAY`, `PBEAST_URL`, `PBEAST_CA_BUNDLE`, `PBEAST_REPLAY`, `TDAQ_MEANING`), never the LLM key |
 
 Checked by the tests:
 - 40 tools: 12 `now_` and 28 `past_`; tools with the same name (`list_partitions`) are kept

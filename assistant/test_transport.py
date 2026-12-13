@@ -42,3 +42,10 @@ def test_reference_question_end_to_end_on_the_replay(monkeypatch):
     r = asyncio.run(ask())
     assert r["state"] == "NONE" and r["running"] is False
     assert r["next_running"]["cern_local"] == "2025-10-20 08:16:28 CEST"
+
+
+def test_both_replays_are_forwarded(monkeypatch):
+    monkeypatch.setenv("WEBIS_REPLAY", "/recordings/running.json")
+    monkeypatch.setenv("PBEAST_REPLAY", "/fixtures")
+    env = transport.server_transport().env
+    assert env["WEBIS_REPLAY"] == "/recordings/running.json" and env["PBEAST_REPLAY"] == "/fixtures"
