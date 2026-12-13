@@ -87,6 +87,7 @@ STALE = (f"{CHECK} this answer comes only from the P-BEAST archive, which lags b
 def notes(question: str, reply: str, sides: set[str]) -> list[str]:
     """Warnings to put under a reply whose tool calls reached `sides`; [] if none."""
     out = []
-    if sides == {PAST} and NOW_CLAIM.search(reply) and not NOT_LIVE.search(reply):
+    old_only = PAST in sides and NOW not in sides and not NOT_LIVE.search(reply)
+    if old_only and (NOW_CLAIM.search(reply) or expected(question) == NOW):
         out.append(STALE)
     return out

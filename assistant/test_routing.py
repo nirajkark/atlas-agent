@@ -51,3 +51,10 @@ def test_no_note_when_the_live_half_was_read_or_the_reply_says_it_is_old():
     old = ("The newest archived data is from 10 Dec 09:45 CET; at that time ATLAS is running. "
            "This is not the current state.")
     assert routing.notes("Is ATLAS running?", old, {"past"}) == []
+
+
+def test_a_question_about_now_answered_from_the_archive_gets_a_note():
+    reply = "ATLAS was RUNNING at 09:45 CET on 10 December."
+    assert routing.notes("Is ATLAS running?", reply, {"past"}) == [routing.STALE]
+    # the same reply to a question about that time is fine
+    assert routing.notes("Was ATLAS running at 09:45 CET on 10 December?", reply, {"past"}) == []
