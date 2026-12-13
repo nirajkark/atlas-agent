@@ -71,9 +71,11 @@ Each scene is recorded twice, a minute apart; values that should not change betw
 
 ## 5. Steps
 
-1. `WEBIS_REPLAY` in `webis.py` with VCR.py; misses as `not_recorded`; tests with a fake server
-   (no tunnel needed).
-2. Recorder script: one scene, one burst of requests, written to a cassette, header scrubbing.
+1. **Done 2026-12-13.** `WEBIS_REPLAY` in `webis.py` with VCR.py (`daq1/cassette.py`); misses
+   and a missing file as `not_recorded`; tests with a fake Webis (`daq1/fake_webis.py`,
+   17 tests in `daq1/test_cassette.py`, 1 through the combined server). Header scrubbing is
+   done at record time here already.
+2. Recorder script: one scene, one burst of requests, written to a cassette.
 3. Fidelity check script.
 4. With the tunnel: record S1–S4, check fidelity, write the "now" questions and their keys.
 5. Rerun the routing bench with live recordings (the 9 "extra" calls should disappear).
