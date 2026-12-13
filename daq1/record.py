@@ -30,6 +30,24 @@ def fresh(path: pathlib.Path, force: bool = False) -> None:
         path.unlink()
 
 
+# Tools that take only a partition: each is called once for the scene's partition.
+PARTITION_TOOLS = ("get_run_state", "get_run_info", "get_partition_overview", "get_run_timing",
+                   "get_event_counters", "get_trigger_config", "get_data_quality",
+                   "get_beam_status", "list_is_servers")
+# Tools whose arguments come from what IS holds; walked by explore() below.
+EXPLORE_TOOLS = ("list_is_objects", "read_is_object")
+BEAM_PARTITION = "initial"            # get_beam_status's default: the beam lives in initial
+
+
+def tool_plan(partition: str) -> list[tuple[str, dict]]:
+    """The fixed tool calls of a scene, in order."""
+    plan = [("list_partitions", {}), ("list_partitions", {"include_states": True})]
+    plan += [(t, {"partition": partition}) for t in PARTITION_TOOLS]
+    if partition != BEAM_PARTITION:
+        plan.append(("get_beam_status", {"partition": BEAM_PARTITION}))
+    return plan
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene", required=True, help="name, e.g. running, stopped, down, fault")
