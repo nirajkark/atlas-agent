@@ -172,3 +172,19 @@ def test_a_tool_answers_the_same_from_the_recording(fake, tmp_path):
     fake.close()
     cassette.start(tape)
     assert state() == live
+
+
+def test_a_tool_reports_not_recorded_never_not_running(fake, tmp_path):
+    import asyncio
+    from fastmcp import Client
+    import server
+    tape = tmp_path / "empty.json"
+    record(tape, [webis.list_partitions])           # a scene without the partition's objects
+    cassette.start(tape)
+
+    async def go():
+        async with Client(server.mcp) as c:
+            return (await c.call_tool("get_run_state", {"partition": "mytest"})).data
+    out = asyncio.run(go())
+    assert out["available"] is False and out["reason"] == "not_recorded"
+    assert out["running"] is None                    # unknown, never "not running"
