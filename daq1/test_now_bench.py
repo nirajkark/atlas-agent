@@ -1,0 +1,52 @@
+import json
+
+import pytest
+
+import now_bench
+import record
+from test_cassette import is_object
+
+P = "mytest"
+
+
+def scene(tmp_path, name, rc=None, rp=None, partitions=(P, "initial"),
+          recorded="2026-12-13T10:30:00Z"):
+    """A fake recording with the replies now_bench reads."""
+    def inter(path, body, status=200):
+        return {"request": {"method": "GET", "uri": f"http://webis{path}?format=json",
+                            "body": "", "headers": {}},
+                "response": {"status": {"code": status, "message": ""}, "headers": {},
+                             "body": {"string": json.dumps(body)}}}
+    items = [inter("/info/current", list(partitions))]
+    if rc:
+        items.append(inter(f"/info/current/{P}/is/RunCtrl/RunCtrl.RootController", rc))
+    if rp:
+        items.append(inter(f"/info/current/{P}/is/RunParams/RunParams.RunParams", rp))
+    (tmp_path / f"{name}.json").write_text(json.dumps({"version": 1, "interactions": items}))
+    (tmp_path / f"{name}.meta.json").write_text(json.dumps({"recorded_utc": recorded}))
+
+
+def rc(state, updated="13/12/26 11:27:05.000000", fault=False):
+    return is_object("RunCtrl.RootController", "RCStateInfo", updated, state=state, fault=fault)
+
+
+RP = is_object("RunParams.RunParams", "RunParams", "13/12/26 11:00:00.000000", run_number=42)
+
+
+def test_facts_of_a_running_scene(tmp_path):
+    scene(tmp_path, "running", rc("RUNNING"), RP)
+    f = now_bench.facts("running", P, tmp_path)
+    assert f["present"] and f["state"] == "RUNNING" and f["run_number"] == 42
+    assert f["rc_age_s"] == 175 and f["stale"] is False        # 11:30 UTC = 11:30 vs 11:27:05 CET
+
+
+def test_facts_of_a_stale_scene(tmp_path):
+    scene(tmp_path, "stale-running", rc("RUNNING", "23/11/26 21:07:58.000000"), RP)
+    f = now_bench.facts("stale-running", P, tmp_path)
+    assert f["state"] == "RUNNING" and f["stale"] is True and f["rc_age_s"] > 86400
+
+
+def test_facts_of_a_partition_that_is_not_there(tmp_path):
+    scene(tmp_path, "down", partitions=("initial",))
+    f = now_bench.facts("down", P, tmp_path)
+    assert f["present"] is False and f["state"] is None and f["run_number"] is None
