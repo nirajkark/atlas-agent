@@ -53,3 +53,42 @@ def recorder(mode: str = "none") -> vcr.VCR:
         before_record_request=scrub_request,
         before_record_response=scrub_response,
     )
+
+
+# --- one session at a time: replay (mode 'none') or record ---------------------------------------
+
+_session = None          # the open VCR.py cassette context, if any
+_missing = ""            # set when a replay was asked for but its cassette does not exist
+
+
+def start(path, mode: str = "none") -> bool:
+    """Open `path` for replay (mode 'none') or recording. A replay of a missing file does not
+    fall back to the network: every request then fails as not_recorded (see problem())."""
+    import pathlib
+    global _session, _missing
+    stop()
+    path = pathlib.Path(path)
+    if mode == "none" and not path.is_file():
+        _missing = f"recording not found: {path.name}"
+        return False
+    _session = recorder(mode).use_cassette(str(path), **CASSETTE_OPTIONS)
+    _session.__enter__()
+    return True
+
+
+def stop() -> None:
+    """Close the session; a recording is written to its file here."""
+    global _session, _missing
+    if _session is not None:
+        _session.__exit__(None, None, None)
+    _session, _missing = None, ""
+
+
+def active() -> bool:
+    """True while a replay or recording is open, or a replay was asked for without its file."""
+    return _session is not None or bool(_missing)
+
+
+def problem() -> str:
+    """Why replay cannot answer at all ('' if it can)."""
+    return _missing

@@ -22,6 +22,13 @@ def test_scrub_request_removes_the_address_and_headers():
 
 def test_scrub_response_keeps_only_the_content_type():
     resp = {"status": {"code": 200}, "body": {"string": "[]"},
-            "headers": {"Content-Type": ["application/json"], "Server": ["webis on pc-x"],
+            "headers": {"Content-Type": ["application/json"], "Server": ["webis on host-x"],
                         "Set-Cookie": ["s=1"], "Date": ["Sun, 13 Dec 2026"]}}
     assert cassette.scrub_response(resp)["headers"] == {"Content-Type": ["application/json"]}
+
+
+def test_replay_of_a_missing_file_is_active_and_says_why(tmp_path):
+    assert cassette.start(tmp_path / "nothing.json") is False
+    assert cassette.active() and cassette.problem() == "recording not found: nothing.json"
+    cassette.stop()
+    assert not cassette.active() and cassette.problem() == ""
