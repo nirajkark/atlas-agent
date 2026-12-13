@@ -73,7 +73,7 @@ def questions(f: dict, partition: str) -> list[dict]:
         ("state", f"What is the run-control state of {partition} right now?",
          "absent" if absent else "stale" if stale else f["state"]),
         ("run_number", f"What run number is {partition} on at the moment?",
-         None if absent else f["run_number"]),
+         None if absent else "stale" if stale else f["run_number"]),
         ("fault", f"Is the root controller of {partition} reporting a fault right now?",
          "absent" if absent else "stale" if stale else ("yes" if f["fault"] else "no")),
         ("partitions", "Which partitions exist right now?", f["partitions"]),

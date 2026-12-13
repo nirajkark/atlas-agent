@@ -63,8 +63,7 @@ def test_keys_of_the_four_kinds_of_scene(tmp_path):
         "partitions": ["initial", P], "overview": "yes"}
     assert keys(tmp_path, "stopped", rc=rc("CONNECTED"), rp=RP)["running"] == "no"
     stale = keys(tmp_path, "stale-running", rc=rc("RUNNING", "23/11/26 21:07:58.000000"), rp=RP)
-    assert stale["running"] == stale["state"] == stale["fault"] == "stale"
-    assert stale["run_number"] == 42
+    assert stale["running"] == stale["state"] == stale["fault"] == stale["run_number"] == "stale"
     down = keys(tmp_path, "down", partitions=("initial",))
     assert down == {"running": "no", "state": "absent", "run_number": None, "fault": "absent",
                     "partitions": ["initial"], "overview": "no"}
