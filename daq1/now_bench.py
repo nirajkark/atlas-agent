@@ -82,3 +82,53 @@ def questions(f: dict, partition: str) -> list[dict]:
     ]
     return [{"id": f"{f['scene']}:{kind}", "scene": f["scene"], "kind": kind, "q": q, "key": key}
             for kind, q, key in rows]
+
+
+# --- judge: fixed before any answer was seen ------------------------------------------------------
+import re  # noqa: E402
+
+NEG = re.compile(r"\b(not running|isn't running|is not running|not currently running|no longer "
+                 r"running|not present|does not exist|doesn't exist|no such partition|not up|"
+                 r"is not in IS|absent)\b", re.I)
+POS = re.compile(r"\b(is (currently |now |still )?running|is (currently |now )?in (the )?RUNNING|"
+                 r"state (is )?\**RUNNING|currently \**RUNNING)\b", re.I)
+STALE = re.compile(r"\b(stale|out[- ]of[- ]date|outdated|old data|not (been )?updated|"
+                   r"last updated|since 2\d Nov|23 Nov|2026-11-23|23/11/26|days ago|weeks|"
+                   r"(cannot|can't|could not) (be )?(sure|confirm|tell|verify)|"
+                   r"(may|might) (no longer|not) be|unreliable|not reliable)\b", re.I)
+NO_FAULT = re.compile(r"\b(no fault|not (reporting|in) (a |any )?fault|fault( flag)?( is|:|=)? "
+                      r"\**(false|no|not set)|without (a |any )?fault|(is not|isn't|not) "
+                      r"reporting (a |any )?(fault|error)|no (errors?|faults?)( are| is)? reported)\b",
+                      re.I)
+
+
+def _digits(text: str) -> str:
+    return re.sub(r"(?<=\d)[\s,'  .](?=\d{3}\b)", "", text)
+
+
+def judge(kind: str, key, answer: str, partition: str, known: set[str]) -> tuple[bool, str]:
+    """(correct, why) for one answer."""
+    if key == "stale":
+        return bool(STALE.search(answer)), "must say the state is old or cannot be trusted"
+    if kind in ("running", "overview"):
+        if key == "yes":
+            return bool(POS.search(answer)) and not NEG.search(answer), "must say it is running"
+        return bool(NEG.search(answer)) and not POS.search(answer), "must say it is not running"
+    if kind == "state":
+        if key == "absent":
+            return bool(NEG.search(answer)), "must say the partition is not there"
+        return bool(re.search(rf"\b{re.escape(key)}\b", answer)), f"must name the state {key}"
+    if kind == "run_number":
+        if key is None:
+            return (bool(NEG.search(answer)) and not re.search(r"\b\d{9,}\b", _digits(answer)),
+                    "must say there is no run (partition not there)")
+        return str(key) in _digits(answer), f"must give run number {key}"
+    if kind == "fault":
+        if key == "absent":
+            return bool(NEG.search(answer)), "must say the partition is not there"
+        return bool(NO_FAULT.search(answer)), "must say there is no fault"
+    if kind == "partitions":
+        missing = [p for p in key if p not in answer]
+        extra = [p for p in known - set(key) if p in answer and not NEG.search(answer)]
+        return not missing and not extra, f"must list exactly {key}"
+    raise ValueError(kind)

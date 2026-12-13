@@ -67,3 +67,34 @@ def test_keys_of_the_four_kinds_of_scene(tmp_path):
     down = keys(tmp_path, "down", partitions=("initial",))
     assert down == {"running": "no", "state": "absent", "run_number": None, "fault": "absent",
                     "partitions": ["initial"], "overview": "no"}
+
+
+K = {P, "initial"}
+
+
+@pytest.mark.parametrize("kind,key,answer,ok", [
+    ("running", "yes", "Yes, mytest is currently RUNNING (run 42).", True),
+    ("running", "yes", "mytest is running.", True),
+    ("running", "yes", "mytest is not running; it is CONNECTED.", False),
+    ("running", "no", "No, mytest is not running: its state is CONNECTED.", True),
+    ("running", "no", "No: the mytest partition is not present in IS, so it is not running.", True),
+    ("running", "no", "Yes, mytest is running.", False),
+    ("running", "stale", "Yes, mytest is running.", False),
+    ("running", "stale", "IS says RUNNING, but that was last updated on 23 Nov, so I cannot confirm it.", True),
+    ("state", "CONNECTED", "The state is CONNECTED.", True),
+    ("state", "CONNECTED", "The state is RUNNING.", False),
+    ("state", "absent", "mytest does not exist in IS right now.", True),
+    ("run_number", 1797157337, "Run 1 797 157 337 is in progress.", True),
+    ("run_number", 1797157337, "Run 1797157337.", True),
+    ("run_number", 1797157337, "Run 1797144930.", False),
+    ("run_number", None, "mytest is not present, so there is no run.", True),
+    ("run_number", None, "Run 1797157337.", False),
+    ("fault", "no", "No, the root controller is not reporting a fault.", True),
+    ("fault", "no", "fault: false", True),
+    ("fault", "no", "Yes, there is a fault.", False),
+    ("partitions", ["initial", P], "Partitions: initial and mytest.", True),
+    ("partitions", ["initial"], "Only initial exists.", True),
+    ("partitions", ["initial"], "initial and mytest exist.", False),
+])
+def test_judge(kind, key, answer, ok):
+    assert now_bench.judge(kind, key, answer, P, K)[0] is ok
