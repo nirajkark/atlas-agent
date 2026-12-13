@@ -79,7 +79,10 @@ Each scene is recorded twice, a minute apart; values that should not change betw
    every IS server and up to 60 objects each), a check take after 60 s that deletes the scene
    if the state, fault, run number or partition list changed, and a summary file (17 tests in
    `daq1/test_record.py`, on the fake Webis).
-3. Fidelity check script.
+3. **Done 2026-12-13.** Fidelity check `daq1/check_cassette.py`: every recorded request vs live
+   Webis (same / moved / differs; faithful only with no real difference and no gap), and
+   `--offline`, replay vs recording, which `record.py` runs itself (16 tests in
+   `daq1/test_check_cassette.py`).
 4. With the tunnel: record S1–S4, check fidelity, write the "now" questions and their keys.
 5. Rerun the routing bench with live recordings (the 9 "extra" calls should disappear).
 

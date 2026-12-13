@@ -152,6 +152,7 @@ uv run fastmcp dev inspector server.py          # MCP Inspector in the browser
 | `webis.py` | Webis HTTP client: object/partition/server/object-list reads, `WebisError` codes |
 | `cassette.py` | Recorded Webis replies (VCR.py) served in place of Webis under `WEBIS_REPLAY` |
 | `record.py` | Records one scene (our partition in one known state) into `bench/cassettes/<scene>.json`, with a check take and a summary |
+| `check_cassette.py` | Compares a recorded scene with live Webis request by request (`--offline`: replay vs recording, no Webis) |
 | `fake_webis.py` | A small local HTTP server that answers like Webis, for the replay tests |
 | `server.py` | The MCP server and its 12 tools |
 | `agent.py` | LangGraph agent; bridge and guarded `answer()` from `common/tdaq_common` |
@@ -198,6 +199,22 @@ WEBIS_REPLAY=bench/cassettes/running.json uv run python agent.py -q "Is <our par
   recording holds (counted, never listed).
 - A scene is never recorded over by accident (`--force`), and recording refuses to run while
   `WEBIS_REPLAY` is set.
+
+Checking a scene is faithful (right after recording, partition unchanged, tunnel open):
+
+```bash
+uv run python check_cassette.py --scene running            # every request vs live Webis
+uv run python check_cassette.py --scene running --offline  # replay vs recording, no Webis
+```
+
+- Per request: **same**; **moved** (counters, rates, update times: normal for live data); or
+  **differs**: another HTTP status or error, attributes added or removed, a listing that gained
+  or lost names, or a changed scene value (`state`, `fault`, `run_number`, `run_type`,
+  `badChildren`, `errorReasons`).
+- Faithful only if nothing differs and Webis answered every request; exit code 1 otherwise.
+  The report is written to `bench/cassettes/<scene>.check.json` (gitignored).
+- `record.py` runs the offline check itself and notes it in the summary
+  (`replay_serves_all`).
 
 ## Findings (2026-11-20, tdaq-14-00-00, testbed partition `mytest`)
 
