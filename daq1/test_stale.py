@@ -79,3 +79,12 @@ def test_the_partition_listing_never_calls_a_stale_state_running(at, monkeypatch
     assert r["running"] == [] and r["unknown"][0]["stale"] is True
     assert "STALE state" in r["conclusion"] and "mytest (IS still shows RUNNING)" in r["conclusion"]
     assert "Currently running partitions" not in r["conclusion"]
+
+
+def test_the_overview_puts_the_stale_warning_first(at, monkeypatch):
+    at("2026-12-13T06:27:08Z")
+    run_state(monkeypatch, "23/11/26 21:07:58.967951")
+    f = getattr(server.get_partition_overview, "fn", server.get_partition_overview)
+    r = f("mytest")
+    assert list(r)[0] == "conclusion" and r["conclusion"].startswith("Unknown whether mytest")
+    assert r["running"] is None

@@ -338,7 +338,8 @@ def get_partition_overview(partition: str) -> dict:
                 "existing_partitions": state.get("existing_partitions")}
     run_info = get_run_info(partition)
     timing = _run_timing(partition, run_info=run_info)
-    return {"partition": partition,
+    return {**({"conclusion": state["conclusion"]} if state.get("stale") else {}),
+            "partition": partition,
             "available": any(x.get("available", False) for x in (state, run_info, timing)),
             "running": state.get("running"),     # None = unknown
             "state": state,
