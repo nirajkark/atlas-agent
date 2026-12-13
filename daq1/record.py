@@ -112,6 +112,28 @@ async def record_scene(path: pathlib.Path, partition: str, force: bool = False,
     return result
 
 
+def stable(t: dict, partition: str) -> dict:
+    """What must not change while a scene is recorded: the partition's run state, fault flag
+    and run number, and which partitions exist. Rates and counters may change; these may not."""
+    out = {}
+    for c in t["calls"]:
+        r, part = c["result"] or {}, c["args"].get("partition")
+        if c["tool"] == "get_run_state" and part == partition:
+            out.update(state=r.get("state"), running=r.get("running"), fault=r.get("fault"))
+        elif c["tool"] == "get_run_info" and part == partition:
+            out["run_number"] = r.get("run_number")
+        elif c["tool"] == "list_partitions" and not c["args"]:
+            out["partitions"] = sorted(r.get("partitions") or [])
+    return out
+
+
+def changed(a: dict, b: dict, partition: str) -> list[str]:
+    """The stable values that differ between two takes, as 'name: first -> second'."""
+    sa, sb = stable(a, partition), stable(b, partition)
+    return [f"{k}: {sa.get(k)!r} -> {sb.get(k)!r}" for k in sorted(sa.keys() | sb.keys())
+            if sa.get(k) != sb.get(k)]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene", required=True, help="name, e.g. running, stopped, down, fault")

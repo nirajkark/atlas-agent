@@ -130,3 +130,22 @@ def test_a_filtered_object_list_replays_from_the_full_listing(fake, tmp_path):
     out = run(lambda c: record.run_calls(c, [("list_is_objects", {
         "partition": PART, "server": "RunCtrl", "name_contains": "Root", "limit": 5})]))
     assert out[0]["result"]["total"] == 1
+
+
+def test_two_takes_of_a_steady_scene_agree(fake):
+    a = run(lambda c: record.take(c, PART))
+    b = run(lambda c: record.take(c, PART))
+    assert record.stable(a, PART)["state"] == "RUNNING"
+    assert record.stable(a, PART)["run_number"] == 1234
+    assert record.changed(a, b, PART) == []
+
+
+def test_a_state_change_between_takes_is_found(fake):
+    a = run(lambda c: record.take(c, PART))
+    rc = is_object("RunCtrl.RootController", "RCStateInfo", "13/12/26 11:01:00.000000",
+                   state="CONNECTED", busy=False, fault=False, transitioning=False,
+                   errorReasons=[], badChildren=[], lastTransitionName="STOP")
+    fake.routes[f"/info/current/{PART}/is/RunCtrl/RunCtrl.RootController"] = (200, rc)
+    b = run(lambda c: record.take(c, PART))
+    diff = record.changed(a, b, PART)
+    assert "state: 'RUNNING' -> 'CONNECTED'" in diff and "running: True -> False" in diff
