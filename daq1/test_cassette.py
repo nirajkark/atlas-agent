@@ -94,3 +94,11 @@ def test_a_request_not_in_the_recording_is_not_recorded(fake, tmp_path):
         webis.list_servers("ATLAS")                  # never recorded
     assert e.value.code == "not_recorded"
     assert len(fake.hits) == 1                       # and Webis was not asked
+
+
+def test_replay_does_not_depend_on_the_webis_address(fake, tmp_path, monkeypatch):
+    tape = tmp_path / "scene.json"
+    live = record(tape, [webis.list_partitions])
+    monkeypatch.setattr(webis, "WEBIS_URL", "http://127.0.0.1:9")   # another tunnel port
+    cassette.start(tape)
+    assert webis.list_partitions() == live[0]
