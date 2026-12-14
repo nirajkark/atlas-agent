@@ -10,12 +10,13 @@ reported as available=false with the reason from Webis, never filled in.
 """
 
 import os
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from fastmcp import FastMCP
-from tdaq_common import servers, tdaq
+from tdaq_common import glossary, servers, tdaq
 
 import clock
 import webis
@@ -692,6 +693,178 @@ def read_is_object(partition: str, server: str, object_name: str) -> dict:
             "attributes": {k: {"value": _trim(v), "description": o["descriptions"].get(k, "")}
                            for k, v in o["attributes"].items()},
             "is_updated": o["updated"], "is_updated_tz": TZ_NOTE, "source": o["source"]}
+
+
+MAX_TRACE_DEPTH = 10
+MAX_TRACE_NODES = 50
+
+
+def _reason_children(reasons) -> list[str]:
+    """Extract child controller/app names from '<child>: <message>' errorReasons strings."""
+    if not isinstance(reasons, list):
+        return []
+    out = []
+    for item in reasons:
+        if isinstance(item, str) and ":" in item:
+            head = item.split(":", 1)[0].strip()
+            if head and " " not in head and "/" not in head and head not in out:
+                out.append(head)
+    return out
+
+
+def _read_pmg_hint(partition: str, app_name: str) -> dict | None:
+    """Best-effort read of PMG.<app_name> for a failing leaf application (None if absent)."""
+    try:
+        o = webis.get_object(partition, "PMG", app_name)
+    except webis.WebisError:
+        return None
+    a = o.get("attributes") or {}
+    age = staleness(o.get("updated"))
+    return {
+        "name": o.get("name"),
+        "state": a.get("state") or a.get("status"),
+        "host": a.get("host") or a.get("hostName"),
+        "exit_code": a.get("exitCode") if "exitCode" in a else a.get("exit_code"),
+        "is_updated": o.get("updated"),
+        **_stale_fields(age),
+        "source": o.get("source"),
+    }
+
+
+@tool
+def trace_error_chain(partition: str, max_depth: int = 5, max_nodes: int = 25) -> dict:
+    """Follow Run Control faults from the root controller down bad_children to failing leaf
+    applications in live IS (upgrade-plan.md A2).
+
+    Bounded by `max_depth` (1-10) and `max_nodes` (1-50) so wide faults (e.g. 200+ errors)
+    cannot fan out unboundedly. Checks root-controller staleness and, for each failing leaf,
+    inspects PMG.<app> if published (flagging stale process records).
+    """
+    if not 1 <= max_depth <= MAX_TRACE_DEPTH:
+        return {"partition": partition, "available": False, "reason": "bad_limit",
+                "detail": f"max_depth must be between 1 and {MAX_TRACE_DEPTH}"}
+    if not 1 <= max_nodes <= MAX_TRACE_NODES:
+        return {"partition": partition, "available": False, "reason": "bad_limit",
+                "detail": f"max_nodes must be between 1 and {MAX_TRACE_NODES}"}
+
+    root = tdaq.root_controller(partition)
+    try:
+        root_obj = webis.get_object(partition, "RunCtrl", root)
+    except webis.WebisError as e:
+        return unavailable(partition, e)
+
+    root_age = staleness(root_obj.get("updated"))
+    queue: deque[tuple[str, str | None, int, dict | None]] = deque([(root, None, 0, root_obj)])
+    visited: set[str] = {root}
+    chain: list[dict] = []
+    leaves: list[dict] = []
+    truncated = False
+
+    while queue:
+        name, parent, depth, preloaded = queue.popleft()
+        if preloaded is not None:
+            obj = preloaded
+        else:
+            try:
+                obj = webis.get_object(partition, "RunCtrl", name)
+            except webis.WebisError as e:
+                leaf = {
+                    "controller": name, "parent": parent, "depth": depth,
+                    "available": False, "reason": e.code, "detail": e.description,
+                    "pmg": _read_pmg_hint(partition, name),
+                }
+                leaves.append(leaf)
+                continue
+
+        a = obj.get("attributes") or {}
+        reasons = _trim(a.get("errorReasons") or [])
+        bad_raw = a.get("badChildren") or []
+        bad_children = [str(c) for c in bad_raw if isinstance(c, str) and c]
+        next_children = list(bad_children)
+        for rc_name in _reason_children(a.get("errorReasons")):
+            if rc_name not in next_children:
+                next_children.append(rc_name)
+
+        age = root_age if depth == 0 else staleness(obj.get("updated"))
+        node = {
+            "controller": name,
+            "parent": parent,
+            "depth": depth,
+            "state": a.get("state"),
+            "fault": bool(a.get("fault")),
+            "error_reasons": reasons,
+            "bad_children": bad_children[:MAX_LIST],
+            "is_updated": obj.get("updated"),
+            **_stale_fields(age),
+            "source": obj.get("source"),
+        }
+        chain.append(node)
+
+        enqueued = 0
+        if depth < max_depth:
+            for child in next_children:
+                if child in visited:
+                    continue
+                if len(visited) >= max_nodes:
+                    truncated = True
+                    break
+                visited.add(child)
+                queue.append((child, name, depth + 1, None))
+                enqueued += 1
+        elif next_children:
+            truncated = True
+
+        if depth > 0 and enqueued == 0 and (node["fault"] or reasons):
+            leaves.append({
+                "controller": name,
+                "parent": parent,
+                "depth": depth,
+                "state": node["state"],
+                "error_reasons": reasons,
+                "stale": node["stale"],
+                "pmg": _read_pmg_hint(partition, name),
+                "source": node["source"],
+            })
+
+    root_fault = bool(chain and chain[0]["fault"])
+    if root_age.get("stale"):
+        conclusion = (f"Unknown current fault chain for {partition}: {root_age['stale_note']} "
+                      f"IS still shows fault={root_fault} on {root}.")
+    elif not root_fault and not leaves:
+        conclusion = f"No fault is currently reported by {root} in {partition} (state={chain[0]['state']})."
+    elif leaves:
+        leaf_names = ", ".join(l["controller"] for l in leaves[:5])
+        more = f" (+{len(leaves) - 5} more)" if len(leaves) > 5 else ""
+        conclusion = (f"Fault in {partition} traced from {root} to {len(leaves)} leaf "
+                      f"error(s): {leaf_names}{more}.")
+    else:
+        conclusion = (f"{root} in {partition} reports a fault with no child controllers "
+                      f"expandable in RunCtrl.")
+
+    return {
+        "conclusion": conclusion,
+        "partition": partition,
+        "available": True,
+        "root": root,
+        "fault": root_fault,
+        **_stale_fields(root_age),
+        "nodes_visited": len(chain),
+        "truncated": truncated,
+        "chain": chain,
+        "leaves": leaves,
+        "is_updated_tz": TZ_NOTE,
+        "source": root_obj["source"],
+    }
+
+
+@tool
+def explain_tdaq_term(term: str = "") -> dict:
+    """Disambiguate overloaded ATLAS TDAQ operational terms (running, fault, busy, enabled,
+    stopped, absent, live_fraction, beam_dump, ready4physics, stale, l1id_unset).
+
+    Leave `term` empty to list all glossary terms.
+    """
+    return glossary.lookup(term)
 
 
 if __name__ == "__main__":

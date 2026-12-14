@@ -24,7 +24,7 @@ def test_every_tool_of_both_servers_with_its_prefix():
     now = {f"now_{n}" for n in tool_names(backends.daq1())}
     past = {f"past_{n}" for n in tool_names(backends.daq2())}
     assert set(names()) == now | past
-    assert len(now) == 12 and len(past) == 28 and len(names()) == 40
+    assert len(now) == 14 and len(past) == 28 and len(names()) == 42
     assert "now_list_partitions" in now and "past_list_partitions" in past   # same name, kept apart
 
 
