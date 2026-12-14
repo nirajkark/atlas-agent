@@ -174,10 +174,11 @@ uv sync
 uv run pytest -q                                                   # offline unit tests
 uv run python server.py                                            # combined 40-tool MCP server (stdio)
 uv run python agent.py -v                                          # interactive chat (now_* + past_*)
-uv run python agent.py -v -q "Is ATLAS running now, and was it at 08:00 CERN time on 20 October 2025?"
+uv run python agent.py --setup router -v -q "Is ATLAS running now, and was it at 08:00 CERN time on 20 October 2025?"
+uv run python ui.py                                                # unified local Web UI (http://127.0.0.1:8765)
 ```
 
-See [assistant/README.md](assistant/README.md) for routing benchmarks and replay options (`WEBIS_REPLAY`, `PBEAST_REPLAY`, `TDAQ_MEANING`).
+See [assistant/README.md](assistant/README.md) for Stage 4 setups (`single`, `router`, `multi`), paired comparison benchmarks (`bench.compare`), and replay options (`WEBIS_REPLAY`, `PBEAST_REPLAY`, `TDAQ_MEANING`).
 
 ---
 

@@ -119,6 +119,19 @@ PBEAST_REPLAY=../daq2/bench/fixtures uv run python -m bench.compare --setups sin
 uv run python -m bench.compare --rescore bench/results/raw/compare-*.jsonl
 ```
 
+## Unified Local Web UI (`ui.py`)
+
+A localhost-only (`127.0.0.1`) browser UI covering both **Live IS** (`now_*`) and **Archived P-BEAST** (`past_*`) in one page:
+- Dual live health indicators (`Live IS` partition count + `P-BEAST` archive/replay/simulator mode).
+- Live switcher between **Setup A (`single`)**, **Setup B (`router`)**, and **Setup C (`multi`)**.
+- Color-coded **`LIVE · IS`** and **`ARCHIVED · P-BEAST`** badges on every tool call disclosure, plus structured guardrail banners (`[Check: ...]`).
+- Strict CSP (no inline scripts/styles), CSRF `Sec-Fetch-Site`/`Origin` checks, 32 KB body cap, `ContextVar` request isolation, and bounded 6-turn sessions.
+
+```bash
+uv run python ui.py                          # http://127.0.0.1:8765 (default setup=single)
+uv run python ui.py --setup router --port 8765
+```
+
 ## Next steps
 - Cross-service ("both") questions with programmatic answer keys from paired live + archive replays.
 - Stage 5 statistical evaluation across setups (A/B/C), meaning layer (on/off), and models (`gpt-oss-20b`, Qwen).
