@@ -99,8 +99,26 @@ uv sync --extra router && uv run python -m bench.semantic      # comparison (no 
 uv run python -m bench.score bench/results/raw/routing-*.jsonl   # rescore a saved run
 ```
 
+## Step 4: Setups A, B, and C + Paired Comparison Runner (done)
+
+All three Stage 4 architectures (`research-plan.md` RQ2) share the exact same combined MCP server,
+read-only tools, model, safety/grounding checks, and global 12-tool-call step budget (`setups.py`):
+
+| Setup | Flag | How it works |
+|---|---|---|
+| **A (`single`)** | `--setup single` (or `A`) | One LangGraph agent with all 40 tools (`12 now_*` + `28 past_*`) |
+| **B (`router`)** | `--setup router` (or `B`) | Deterministic pre-router (`routing.expected`) binds only the relevant half (`12 now_*`, `28 past_*`, or `40` for comparisons) with a scoped prompt |
+| **C (`multi`)** | `--setup multi` (or `C`) | Coordinator agent delegating via `ask_live_is` and `ask_archived_pbeast` to isolated single-half specialists sharing one global step budget and grounding payload |
+
+```bash
+uv run python agent.py --setup router -v -q "Is ATLAS running right now?"
+uv run python agent.py --setup multi  -v -q "Is ATLAS running now, and was it at 08:00 CERN time on 20 October 2025?"
+
+# Paired comparison across A, B, and C on the same questions and replay fixtures:
+PBEAST_REPLAY=../daq2/bench/fixtures uv run python -m bench.compare --setups single,router,multi --repeats 1
+uv run python -m bench.compare --rescore bench/results/raw/compare-*.jsonl
+```
+
 ## Next steps
-3. Recordings of IS replies from our own partition, so DAQ-1 can be replayed too.
-4. Questions that need both halves, with answer keys.
-5–8. Setups A (one agent, all tools), B (pick tools first), C (coordinator and two
-   specialists), compared on the same questions.
+- Cross-service ("both") questions with programmatic answer keys from paired live + archive replays.
+- Stage 5 statistical evaluation across setups (A/B/C), meaning layer (on/off), and models (`gpt-oss-20b`, Qwen).
