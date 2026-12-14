@@ -11,7 +11,7 @@ import os
 from datetime import timedelta
 
 from fastmcp import FastMCP
-from tdaq_common import servers, tdaq
+from tdaq_common import glossary, servers, tdaq
 
 import analytics
 import catalog
@@ -34,6 +34,7 @@ MEANING_TOOLS = (
     "get_problem_at", "get_problem_periods",
     "get_stable_beams_at", "get_stable_beams_periods",
     "get_rate_anomalies", "get_incident_timeline",
+    "summarize_period",
 )
 
 # Re-export freshness/analytics constants & cache for callers and tests.
@@ -404,12 +405,110 @@ def get_incident_timeline(start: str, end: str, timezone: str = "",
             else f"Unknown: no run state of {partition} was archived {when}.")
     if left:
         text += f" Only the first {len(kept)} events are listed; ask for a shorter window."
+    g_url = analytics.grafana_url(a, b, partition)
     return {"conclusion": text, "partition": partition, "available": bool(ssegs),
             "rule": TIMELINE_RULE,
             "from": timeutil.describe(a), "to": timeutil.describe(b),
             "counts": timeline.counts(events), "events": [timeline.as_dict(e) for e in kept],
-            "left_out": left, "unavailable": unavailable, "source": src["source"],
-            "cause": "not recorded in the archive"}
+            "left_out": left, "unavailable": unavailable,
+            **({"grafana_url": g_url} if g_url else {}),
+            "source": src["source"], "cause": "not recorded in the archive"}
+
+
+@meaning_tool
+def summarize_period(start: str, end: str, timezone: str = "",
+                     partition: str = "ATLAS") -> dict:
+    """Shift handover summary over a bounded window (max 2h, upgrade-plan.md A4): runs seen,
+    seconds per Run Control state, fault/error counts, L1 rate anomalies, LHC beam modes,
+    recorded stop reasons, and optional Grafana deep-link (when GRAFANA_URL is set).
+    Observational only: never states unrecorded causes."""
+    a, b = _window(start, end, timezone)
+    tl_fn = getattr(get_incident_timeline, "fn", get_incident_timeline)
+    dur_fn = getattr(get_state_durations, "fn", get_state_durations)
+    tl = tl_fn(start=start, end=end, timezone=timezone, partition=partition)
+    if not tl.get("available") and tl.get("reason"):
+        return tl
+    dur = dur_fn(partition=partition, start=start, end=end, timezone=timezone)
+    if not dur.get("available") and dur.get("reason") and not tl.get("available"):
+        return dur
+
+    events = tl.get("events") or []
+    runs = sorted({
+        v for e in events if e.get("kind") == "run"
+        for v in (e.get("from"), e.get("to")) if v is not None
+    })
+    if not runs:
+        try:
+            rsegs, _ = _load(partition, *catalog.SERIES["run_number"], a - LOOK_BACK, b, prev=RUN_PREV)
+            in_win = {s.value for s in rsegs if s.value is not None and s.end >= a and s.start <= b}
+            at_a = series.value_at(rsegs, a, RUN_STALENESS)
+            if at_a.known and at_a.value is not None:
+                in_win.add(at_a.value)
+            runs = sorted(in_win)
+        except PBeastError:
+            pass
+    beam_modes = list(dict.fromkeys(
+        v for e in events if e.get("kind") == "beam"
+        for v in (e.get("from"), e.get("to")) if isinstance(v, str) and v
+    ))
+    if not beam_modes:
+        try:
+            msegs, _ = _lhc("beam_mode", a - LOOK_BACK, b)
+            at_a = series.value_at(msegs, a, RUN_STALENESS)
+            if at_a.known and isinstance(at_a.value, str) and at_a.value:
+                beam_modes = [at_a.value]
+        except PBeastError:
+            pass
+    stop_reasons = [
+        {"time": e.get("time"), "reason": e.get("reason"), "caused_by": e.get("caused_by"),
+         "text": e.get("text")}
+        for e in events if e.get("kind") == "stop_reason"
+    ]
+    anomalies = [e for e in events if e.get("kind") == "rate"]
+    fault_events = [e for e in events if e.get("kind") in ("fault", "error")]
+    secs = dur.get("seconds_per_state") or {}
+    running_s = round(float(secs.get("RUNNING", 0.0)), 1)
+    window_s = round((b - a).total_seconds(), 1)
+
+    when = f"{timeutil.describe(a)['cern_local']} to {timeutil.describe(b)['cern_local']}"
+    if not tl.get("available"):
+        conclusion = f"Unknown summary for {partition} ({when}): no run state archived in this window."
+    else:
+        parts = [f"{partition} ({when}): RUNNING for {running_s:.0f}s of {window_s:.0f}s"]
+        if runs:
+            parts.append("runs " + ", ".join(str(r) for r in runs))
+        parts.append(f"{len(fault_events)} fault/error event(s)")
+        parts.append(f"{len(anomalies)} rate anomaly event(s)")
+        if stop_reasons:
+            parts.append("recorded stop reason(s): " + "; ".join(
+                str(sr.get("reason") or sr.get("text") or "?") for sr in stop_reasons))
+        conclusion = "; ".join(parts) + "."
+
+    g_url = tl.get("grafana_url") or analytics.grafana_url(a, b, partition)
+    return {
+        "conclusion": conclusion,
+        "partition": partition,
+        "available": bool(tl.get("available")),
+        **({} if tl.get("available") else {"reason": "no_data"}),
+        "from": timeutil.describe(a),
+        "to": timeutil.describe(b),
+        "window_seconds": window_s,
+        "running_seconds": running_s,
+        "seconds_per_state": secs,
+        "runs": runs,
+        "beam_modes": beam_modes,
+        "stop_reasons": stop_reasons,
+        "counts": tl.get("counts") or {},
+        "anomaly_count": len(anomalies),
+        "anomalies": anomalies,
+        "fault_event_count": len(fault_events),
+        "fault_events": fault_events[:20],
+        "timeline_summary": tl.get("conclusion"),
+        **({"grafana_url": g_url} if g_url else {}),
+        "unavailable": tl.get("unavailable") or [],
+        "source": tl.get("source") or dur.get("source"),
+        "cause": "not recorded in the archive",
+    }
 
 
 def _rate_timeline_events(ssegs, rsegs, a, b):
@@ -981,6 +1080,16 @@ def get_ros_at(partition: str, time: str, metric: str = "all", timezone: str = "
         **({"ros_filter": ros_filter} if ros_filter else {}),
         **results,
     }
+
+
+@tool
+def explain_tdaq_term(term: str = "") -> dict:
+    """Disambiguate overloaded ATLAS TDAQ operational terms (running, taking_data, fault, busy,
+    enabled, stopped, absent, live_fraction, beam_dump, ready4physics, stale, l1id_unset).
+
+    Leave `term` empty to list all glossary terms.
+    """
+    return glossary.lookup(term)
 
 
 if __name__ == "__main__":

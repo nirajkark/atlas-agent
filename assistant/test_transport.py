@@ -20,7 +20,7 @@ def test_meaning_switch_reaches_the_archive_half(monkeypatch):
         async with Client(transport.server_transport()) as c:
             return {t.name for t in await c.list_tools()}
     off = asyncio.run(names())
-    assert len(off) == 34 and "past_get_incident_timeline" not in off
+    assert len(off) == 35 and "past_get_incident_timeline" not in off
     assert "past_get_state_at" in off and "now_get_run_state" in off
 
 

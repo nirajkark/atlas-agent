@@ -11,7 +11,7 @@ from fastmcp.client.transports import PythonStdioTransport
 
 HERE = pathlib.Path(__file__).resolve().parent
 FORWARD = ("WEBIS_URL", "WEBIS_TZ", "WEBIS_REPLAY",                   # DAQ-1
-           "PBEAST_URL", "PBEAST_CA_BUNDLE", "PBEAST_REPLAY", "TDAQ_MEANING",  # DAQ-2
+           "PBEAST_URL", "PBEAST_CA_BUNDLE", "PBEAST_REPLAY", "TDAQ_MEANING", "GRAFANA_URL",  # DAQ-2
            "TDAQ_SERVER_LOG")                                          # shared server call log
 
 
