@@ -49,9 +49,10 @@ class Trace:
 
     def start(self) -> None:
         now = time.monotonic()
-        self._ctx_calls.set([])
+        calls: list[dict] = []
+        self._ctx_calls.set(calls)
         self._ctx_start.set(now)
-        self._fallback_calls = []
+        self._fallback_calls = calls
         self._fallback_t = now
 
     def write(self, question: str, result) -> None:
