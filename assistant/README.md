@@ -4,9 +4,9 @@ DAQ-1 answers about **now** (IS through Webis); DAQ-2 about **the past** (P-BEAS
 puts both behind one assistant, so a shifter does not have to know which one to ask.
 
 ```
-question -> agent.py -MCP/stdio-> server.py (40 tools)
-                                              ├─ now_*  = DAQ-1 server (12 tools) -> Webis -> IS
-                                              └─ past_* = DAQ-2 server (28 tools) -> P-BEAST
+question -> agent.py -MCP/stdio-> server.py (44 tools)
+                                              ├─ now_*  = DAQ-1 server (14 tools) -> Webis -> IS
+                                              └─ past_* = DAQ-2 server (30 tools) -> P-BEAST
 ```
 
 ## Step 1: one combined server (done)
@@ -18,11 +18,11 @@ question -> agent.py -MCP/stdio-> server.py (40 tools)
 | `transport.py` | Starts the combined server as a child process and forwards only the settings both halves need (`WEBIS_URL`, `WEBIS_TZ`, `WEBIS_REPLAY`, `PBEAST_URL`, `PBEAST_CA_BUNDLE`, `PBEAST_REPLAY`, `TDAQ_MEANING`), never the LLM key |
 
 Checked by the tests:
-- 40 tools: 12 `now_` and 28 `past_`; tools with the same name (`list_partitions`) are kept
+- 44 tools: 14 `now_` and 30 `past_`; tools with the same name (`list_partitions`, `explain_tdaq_term`) are kept
   apart by the prefix.
 - Every tool stays read-only after mounting.
 - `now_` calls reach IS, `past_` calls the archive; an unreachable Webis is `available: false`.
-- `TDAQ_MEANING=off` still removes DAQ-2's 8 rule tools (32 tools left).
+- `TDAQ_MEANING=off` removes DAQ-2's 9 rule tools (35 tools left).
 - The reference question (ATLAS at 08:00 CERN time on 20 Oct 2025: NONE, RUNNING from
   08:16:28 CEST) end to end through the child process, on the replay (skipped without the
   untracked fixtures).
@@ -99,8 +99,44 @@ uv sync --extra router && uv run python -m bench.semantic      # comparison (no 
 uv run python -m bench.score bench/results/raw/routing-*.jsonl   # rescore a saved run
 ```
 
-## Next steps
-3. Recordings of IS replies from our own partition, so DAQ-1 can be replayed too.
-4. Questions that need both halves, with answer keys.
-5–8. Setups A (one agent, all tools), B (pick tools first), C (coordinator and two
-   specialists), compared on the same questions.
+## Step 4: Setups A, B, and C + Paired Comparison Runner (done)
+
+All three Stage 4 architectures (`research-plan.md` RQ2) share the exact same combined MCP server,
+read-only tools, model, safety/grounding checks, and global 12-tool-call step budget (`setups.py`):
+
+| Setup | Flag | How it works |
+|---|---|---|
+| **A (`single`)** | `--setup single` (or `A`) | One LangGraph agent with all 40 tools (`12 now_*` + `28 past_*`) |
+| **B (`router`)** | `--setup router` (or `B`) | Deterministic pre-router (`routing.expected`) binds only the relevant half (`12 now_*`, `28 past_*`, or `40` for comparisons) with a scoped prompt |
+| **C (`multi`)** | `--setup multi` (or `C`) | Coordinator agent delegating via `ask_live_is` and `ask_archived_pbeast` to isolated single-half specialists sharing one global step budget and grounding payload |
+
+```bash
+uv run python agent.py --setup router -v -q "Is ATLAS running right now?"
+uv run python agent.py --setup multi  -v -q "Is ATLAS running now, and was it at 08:00 CERN time on 20 October 2025?"
+
+# Paired comparison across A, B, and C on the same questions and replay fixtures:
+PBEAST_REPLAY=../daq2/bench/fixtures uv run python -m bench.compare --setups single,router,multi --repeats 1
+uv run python -m bench.compare --rescore bench/results/raw/compare-*.jsonl
+```
+
+## Unified Local Web UI (`ui.py`)
+
+A localhost-only (`127.0.0.1`) browser UI covering both **Live IS** (`now_*`) and **Archived P-BEAST** (`past_*`) in one page:
+- Dual live health indicators (`Live IS` partition count + `P-BEAST` archive/replay/simulator mode).
+- Live switcher between **Setup A (`single`)**, **Setup B (`router`)**, and **Setup C (`multi`)**.
+- Color-coded **`LIVE · IS`** and **`ARCHIVED · P-BEAST`** badges on every tool call disclosure, plus structured guardrail banners (`[Check: ...]`).
+- Strict CSP (no inline scripts/styles), CSRF `Sec-Fetch-Site`/`Origin` checks, 32 KB body cap, `ContextVar` request isolation, and bounded 6-turn sessions.
+
+```bash
+uv run python ui.py                          # http://127.0.0.1:8765 (default setup=single)
+uv run python ui.py --setup router --port 8765
+```
+
+## Stage 5 Evaluation & Cross-Service Benchmark (`bench/stats.py`, `bench/both_questions.json`)
+
+- `bench/both_questions.json` + `bench/both_questions.py`: 12 paired live-vs-past comparison questions with programmatic answer checks.
+- `bench/stats.py`: Pure-Python exact two-sided McNemar test, Holm–Bonferroni correction, 10,000-resample 95% bootstrap confidence intervals, and RQ3 abstention precision/recall/F1 + overclaim rate.
+
+```bash
+uv run python -m bench.stats bench/results/raw/compare-*.jsonl --baseline single
+```

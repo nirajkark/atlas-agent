@@ -74,3 +74,25 @@ def test_meaning_off_names_none_of_the_rule_tools():
     assert any(t in on for t in rule_tools)
     assert not [t for t in rule_tools if t in off]
     assert "Choosing tools" in off           # the routing rules do not depend on the switch
+
+
+def test_single_half_scoped_prompts_omit_the_other_half():
+    names = combined_names()
+    now_only = [n for n in names if n.startswith("now_")]
+    past_only = [n for n in names if n.startswith("past_")]
+
+    now_text = prompt.system_prompt(now_only, meaning=True)
+    assert "now_get_run_state" in now_text
+    assert "past_" not in now_text
+    assert "Archived values" not in now_text
+
+    past_text = prompt.system_prompt(past_only, meaning=True)
+    assert "past_get_state_at" in past_text
+    assert "now_" not in past_text
+    assert "Current values" not in past_text
+
+
+def test_coordinator_prompt_names_both_specialists():
+    text = prompt.coordinator_prompt()
+    assert "ask_live_is" in text and "ask_archived_pbeast" in text
+    assert "Never call an archived value current" in text

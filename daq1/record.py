@@ -34,7 +34,7 @@ def fresh(path: pathlib.Path, force: bool = False) -> None:
 # Tools that take only a partition: each is called once for the scene's partition.
 PARTITION_TOOLS = ("get_run_state", "get_run_info", "get_partition_overview", "get_run_timing",
                    "get_event_counters", "get_trigger_config", "get_data_quality",
-                   "get_beam_status", "list_is_servers")
+                   "get_beam_status", "list_is_servers", "trace_error_chain")
 # Tools whose arguments come from what IS holds; walked by explore() below.
 EXPLORE_TOOLS = ("list_is_objects", "read_is_object")
 BEAM_PARTITION = "initial"            # get_beam_status's default: the beam lives in initial
@@ -42,7 +42,8 @@ BEAM_PARTITION = "initial"            # get_beam_status's default: the beam live
 
 def tool_plan(partition: str) -> list[tuple[str, dict]]:
     """The fixed tool calls of a scene, in order."""
-    plan = [("list_partitions", {}), ("list_partitions", {"include_states": True})]
+    plan = [("list_partitions", {}), ("list_partitions", {"include_states": True}),
+            ("explain_tdaq_term", {})]
     plan += [(t, {"partition": partition}) for t in PARTITION_TOOLS]
     if partition != BEAM_PARTITION:
         plan.append(("get_beam_status", {"partition": BEAM_PARTITION}))

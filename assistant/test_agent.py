@@ -56,3 +56,13 @@ def test_comparison_with_one_half_is_marked():
 def test_control_requests_get_no_note():
     out = ask("Stop the run", "", [])
     assert out == agent.CONTROL_REPLY
+
+
+def test_load_key_checks_assistant_env_first(monkeypatch, tmp_path):
+    monkeypatch.delenv("AIGW_API_KEY", raising=False)
+    (tmp_path / "assistant").mkdir()
+    (tmp_path / "daq2").mkdir()
+    (tmp_path / "assistant" / ".env").write_text("AIGW_API_KEY=sk-assistant-key\n")
+    (tmp_path / "daq2" / ".env").write_text("AIGW_API_KEY=sk-daq2-key\n")
+    monkeypatch.setattr(agent.backends, "ROOT", tmp_path)
+    assert agent.load_key() == "sk-assistant-key"

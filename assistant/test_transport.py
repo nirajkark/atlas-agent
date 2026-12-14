@@ -20,7 +20,7 @@ def test_meaning_switch_reaches_the_archive_half(monkeypatch):
         async with Client(transport.server_transport()) as c:
             return {t.name for t in await c.list_tools()}
     off = asyncio.run(names())
-    assert len(off) == 32 and "past_get_incident_timeline" not in off
+    assert len(off) == 35 and "past_get_incident_timeline" not in off
     assert "past_get_state_at" in off and "now_get_run_state" in off
 
 
@@ -47,5 +47,7 @@ def test_reference_question_end_to_end_on_the_replay(monkeypatch):
 def test_both_replays_are_forwarded(monkeypatch):
     monkeypatch.setenv("WEBIS_REPLAY", "/recordings/running.json")
     monkeypatch.setenv("PBEAST_REPLAY", "/fixtures")
+    monkeypatch.setenv("TDAQ_SERVER_LOG", "/tmp/server.jsonl")
     env = transport.server_transport().env
     assert env["WEBIS_REPLAY"] == "/recordings/running.json" and env["PBEAST_REPLAY"] == "/fixtures"
+    assert env["TDAQ_SERVER_LOG"] == "/tmp/server.jsonl"

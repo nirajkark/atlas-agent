@@ -57,7 +57,7 @@ def test_every_tool_reply_has_the_shared_provenance_fields(monkeypatch, kind):
     monkeypatch.setattr(pbeast, "_client",
                         lambda: httpx.Client(transport=httpx.MockTransport(_reply(kind))))
     replies = _call_every_tool()
-    assert len(replies) == 28
+    assert len(replies) == 30
     for name, (is_error, r) in replies.items():
         assert not is_error, f"{name} raised instead of replying: {r}"
         assert isinstance(r, dict) and "available" in r, f"{name}: {r!r:.200}"

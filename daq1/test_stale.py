@@ -93,3 +93,74 @@ def test_the_overview_puts_the_stale_warning_first(at, monkeypatch):
 def test_the_agent_is_told_never_to_call_a_stale_state_current():
     import agent
     assert "stale=true" in agent.SYSTEM_PROMPT and "stale_note" in agent.SYSTEM_PROMPT
+
+
+def test_run_info_flags_stale_when_root_controller_is_old(at, monkeypatch):
+    at("2026-12-13T06:27:08Z")
+    rc = {"name": "RunCtrl.RootController", "type": "RCStateInfo",
+          "updated": "23/11/26 21:07:58.967951", "source": "u",
+          "attributes": {"state": "RUNNING"}, "descriptions": {}}
+    rp = {"name": "RunParams.RunParams", "type": "RunParams",
+          "updated": "23/11/26 21:05:00.000000", "source": "u",
+          "attributes": {"run_number": 160902, "run_type": "Physics", "recording_enabled": 0},
+          "descriptions": {}}
+
+    def get_object(p, srv, name, timeout=5.0):
+        if (srv, name) == ("RunCtrl", "RootController"):
+            return rc
+        if (srv, name) == ("RunParams", "RunParams"):
+            return rp
+        raise server.webis.WebisError("invalid_object", "no", "u")
+
+    monkeypatch.setattr(server.webis, "get_object", get_object)
+    f = getattr(server.get_run_info, "fn", server.get_run_info)
+    r = f("mytest")
+    assert r["stale"] is True and r["run_number"] == 160902
+    assert list(r)[0] == "conclusion" and "STALE" in r["conclusion"] and "160902" in r["conclusion"]
+    assert "stale_note" in r and r["root_controller_age_s"] > 19 * 86400
+
+
+def test_run_info_is_not_stale_when_root_controller_is_fresh_even_if_run_params_is_old(at, monkeypatch):
+    at("2026-12-13T10:30:45Z")                                  # 11:30:45 CET
+    rc = {"name": "RunCtrl.RootController", "type": "RCStateInfo",
+          "updated": "13/12/26 11:27:05.032500", "source": "u",
+          "attributes": {"state": "RUNNING"}, "descriptions": {}}
+    # Run started 8 hours ago: RunParams.updated is 8h old, but RootController is fresh -> NOT stale
+    rp = {"name": "RunParams.RunParams", "type": "RunParams",
+          "updated": "13/12/26 03:27:05.000000", "source": "u",
+          "attributes": {"run_number": 160999, "run_type": "Physics", "recording_enabled": 1},
+          "descriptions": {}}
+
+    def get_object(p, srv, name, timeout=5.0):
+        if (srv, name) == ("RunCtrl", "RootController"):
+            return rc
+        if (srv, name) == ("RunParams", "RunParams"):
+            return rp
+        raise server.webis.WebisError("invalid_object", "no", "u")
+
+    monkeypatch.setattr(server.webis, "get_object", get_object)
+    f = getattr(server.get_run_info, "fn", server.get_run_info)
+    r = f("mytest")
+    assert r["stale"] is False and "conclusion" not in r and r["root_controller_age_s"] == 220
+
+
+def test_run_timing_and_event_counters_flag_stale_root_controller(at, monkeypatch):
+    at("2026-12-13T06:27:08Z")
+    objects = {
+        ("RunCtrl", "RootController"): ("23/11/26 21:07:58.967951", {"state": "RUNNING"}),
+        ("RunParams", "RunInfo"): ("13/12/26 07:00:00.000000", {"activeTime": 120}),
+        ("DF", "HLTSV.Events"): ("13/12/26 07:00:00.000000", {"LVL1Events": 42}),
+    }
+
+    def get_object(p, srv, name, timeout=5.0):
+        if (srv, name) not in objects:
+            raise server.webis.WebisError("invalid_object", "no", "u")
+        upd, attrs = objects[(srv, name)]
+        return {"name": f"{srv}.{name}", "type": "T", "updated": upd, "source": "u",
+                "attributes": attrs, "descriptions": {}}
+
+    monkeypatch.setattr(server.webis, "get_object", get_object)
+    timing = getattr(server.get_run_timing, "fn", server.get_run_timing)("mytest")
+    counters = getattr(server.get_event_counters, "fn", server.get_event_counters)("mytest")
+    assert timing["stale"] is True and list(timing)[0] == "conclusion" and "STALE" in timing["conclusion"]
+    assert counters["stale"] is True and list(counters)[0] == "conclusion" and "STALE" in counters["conclusion"]

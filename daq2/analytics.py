@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import math
 import os
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import series
 import timeutil
@@ -25,6 +26,27 @@ STABLE_RULE = (
     "when the beam mode is unknown"
 )
 FLAG_OLD = timedelta(days=1)
+
+
+def grafana_url(start_utc: datetime, end_utc: datetime, partition: str = "ATLAS",
+                base_url: str | None = None) -> str | None:
+    """Build a Grafana dashboard deep-link for [start_utc, end_utc] when GRAFANA_URL is set.
+
+    No internal hostnames are hardcoded: returns None unless `base_url` or env `GRAFANA_URL`
+    is explicitly configured with an http/https URL.
+    """
+    raw = (base_url if base_url is not None else os.environ.get("GRAFANA_URL", "")).strip()
+    if not raw:
+        return None
+    parts = urlsplit(raw)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return None
+    params = dict(parse_qsl(parts.query, keep_blank_values=True))
+    params["from"] = str(int(start_utc.timestamp() * 1000))
+    params["to"] = str(int(end_utc.timestamp() * 1000))
+    if partition:
+        params["var-partition"] = partition
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
 
 
 def parse_past_instant(time: str, timezone: str = "") -> datetime:

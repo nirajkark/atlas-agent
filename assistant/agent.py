@@ -74,14 +74,19 @@ async def answer(agent, question: str, trace: Trace | None = None,
 
 def load_key() -> str:
     root = backends.ROOT
-    return keys.load_key(root / "daq2" / ".env", root / "daq1" / ".env")
+    return keys.load_key(root / "assistant" / ".env", root / "daq2" / ".env", root / "daq1" / ".env")
 
 
-def build(model: str, tools):
+def build(model: str, tools, setup: str = "single", meaning: bool | None = None):
+    """Build the Stage 4 agent runner (setup='single' keeps returning a graph when called directly
+    by legacy callers; use setups.build_runner for explicit Setup A/B/C runners)."""
+    if setup != "single":
+        import setups
+        return setups.build_runner(setup, model, tools, meaning=meaning)
     TRACE.model = model
     llm = ChatOpenAI(model=model, base_url=AIGW_URL, api_key=load_key(), temperature=0,
                      timeout=120, max_retries=1)
-    text = prompt.system_prompt([t.name for t in tools])
+    text = prompt.system_prompt([t.name for t in tools], meaning=meaning)
     return create_agent(llm, tools, system_prompt=text).with_config(
         recursion_limit=checks.recursion_limit())
 
@@ -90,18 +95,23 @@ MAX_HISTORY_TURNS = 6
 
 
 async def main():
+    import setups
     ap = argparse.ArgumentParser()
     ap.add_argument("-q", "--question", help="ask one question and exit")
     ap.add_argument("-m", "--model", default="gpt-oss-20b")
+    ap.add_argument("-s", "--setup", default="single",
+                    choices=("single", "router", "multi", "A", "B", "C"),
+                    help="Stage 4 architecture: single (A), router (B), or multi (C)")
     ap.add_argument("-v", "--verbose", action="store_true", help="show tool calls")
     args = ap.parse_args()
     async with Client(server_transport()) as client:
-        graph = build(args.model, await bridge.mcp_tools(client, args.verbose, TRACE.record))
+        tools = await bridge.mcp_tools(client, args.verbose, TRACE.record)
+        runner = setups.build_runner(args.setup, args.model, tools)
         if args.question:
-            print(await answer(graph, args.question))
+            print(await runner.answer(args.question))
             return
-        print(f"ATLAS TDAQ assistant, now and past ({args.model}). /reset clears history, "
-              "/exit or Ctrl-D quits.")
+        print(f"ATLAS TDAQ assistant, now and past ({args.model}, setup={runner.setup}). "
+              "/reset clears history, /exit or Ctrl-D quits.")
         history: list[dict] = []
         while True:
             try:
@@ -115,7 +125,7 @@ async def main():
                 print("(Conversation history cleared.)")
                 continue
             if q:
-                reply = await answer(graph, q, history=history)
+                reply = await runner.answer(q, history=history)
                 print(reply)
                 if not reply.startswith("[No answer"):
                     history.extend([{"role": "user", "content": q},
