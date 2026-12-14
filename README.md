@@ -6,10 +6,10 @@ Research, shared reliability tooling, and read-only [Model Context Protocol (MCP
 Shifter (CLI / Web UI)
   │
   ▼
-LangGraph Agent + tdaq-common (grounding, retry & safety checks) <──HTTPS──> CERN AI Gateway (aigw.cern.ch)
+Combined Assistant (`assistant/`) or Single-Half Agent + `tdaq-common` <──HTTPS──> CERN AI Gateway (aigw.cern.ch)
   │  MCP over stdio (read-only)
-  ├──► DAQ-1 MCP Server (12 tools) ──HTTP/SSH tunnel──► webis_server ──► IS (current live state)
-  └──► DAQ-2 MCP Server (28 tools) ──HTTPS + CERN CA──► P-BEAST REST API (historical time-series archive)
+  ├──► DAQ-1 MCP Server (`now_*`, 12 tools) ──HTTP/SSH tunnel──► webis_server ──► IS (current live state)
+  └──► DAQ-2 MCP Server (`past_*`, 28 tools) ──HTTPS + CERN CA──► P-BEAST REST API (historical time-series archive)
 ```
 
 ---
@@ -18,12 +18,12 @@ LangGraph Agent + tdaq-common (grounding, retry & safety checks) <──HTTPS─
 
 | Path | Contents |
 |---|---|
-| `daq1/` | **DAQ-1:** Read-only FastMCP server (12 tools) + agent for **current** IS data via Webis — see [daq1/README.md](daq1/README.md) |
+| `assistant/` | **Combined Assistant (Stage 4):** One FastMCP server (40 tools: `now_*` + `past_*`), routing guardrails, and evaluation benchmark — see [assistant/README.md](assistant/README.md) |
+| `daq1/` | **DAQ-1:** Read-only FastMCP server (12 tools) + agent + VCR.py replay recorder for **current** IS data via Webis — see [daq1/README.md](daq1/README.md) |
 | `daq2/` | **DAQ-2:** Read-only FastMCP server (28 tools) + agent + local Web UI + replay benchmark for **archived** P-BEAST data — see [daq2/README.md](daq2/README.md) |
 | `common/` | **`tdaq-common`:** Shared Python package (MCP→LangChain bridge, API key loader, grounding/retry checks, provenance schema, tracing) — see [common/README.md](common/README.md) |
-| `docs/wp1/` | WP1 service studies: Information Service (`webis_server`), Run Control, Process Management, ERS |
-| `docs/wp2/` | WP2 literature review (21 sources) and multi-service DAQ agent architecture |
-| `plan/` | Project analysis, research plan, and upgrade roadmap |
+| `docs/` | WP1/WP2 studies, architecture guide, audit reports, and problem resolution log |
+| `plan/` | Project analysis, research plan, Stage 4 design, references, and upgrade roadmap |
 | `ref/` | *Not in the public repo (gitignored).* Local copy of CERN-internal reference material (`ATLAS.html`, `ATLAS.js`, project instructions) |
 
 ---
@@ -163,6 +163,21 @@ uv run python check_llm.py -n 6 -s 1     # random 2025 times checked against pla
 uv run python eval_agent.py              # fixed evaluation suite -> daq2/evals/
 uv run python bench/run.py --split dev   # replay benchmark (see daq2/bench/README.md)
 ```
+
+---
+
+## Running the Combined Assistant (Live IS + Archived P-BEAST)
+
+```bash
+cd assistant
+uv sync
+uv run pytest -q                                                   # offline unit tests
+uv run python server.py                                            # combined 40-tool MCP server (stdio)
+uv run python agent.py -v                                          # interactive chat (now_* + past_*)
+uv run python agent.py -v -q "Is ATLAS running now, and was it at 08:00 CERN time on 20 October 2025?"
+```
+
+See [assistant/README.md](assistant/README.md) for routing benchmarks and replay options (`WEBIS_REPLAY`, `PBEAST_REPLAY`, `TDAQ_MEANING`).
 
 ---
 

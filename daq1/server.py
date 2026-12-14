@@ -137,6 +137,23 @@ def staleness(updated) -> dict:
                            f"probably stopped; this state cannot be trusted as current.")}
 
 
+def _root_staleness(partition: str) -> dict:
+    """Staleness of a partition's root controller, or non-stale if it cannot be read."""
+    try:
+        rc = webis.get_object(partition, "RunCtrl", tdaq.root_controller(partition))
+    except webis.WebisError:
+        return {"is_updated_age_s": None, "stale": False}
+    return staleness(rc.get("updated"))
+
+
+def _stale_fields(age: dict) -> dict:
+    """Uniform staleness keys attached to tools reading current run data."""
+    out = {"stale": bool(age.get("stale")), "root_controller_age_s": age.get("is_updated_age_s")}
+    if age.get("stale") and age.get("stale_note"):
+        out["stale_note"] = age["stale_note"]
+    return out
+
+
 def hhmmss(seconds: int) -> str:
     """Same formatting as ATLAS.js setDurationValue(), safe for negative durations."""
     sign = "-" if seconds < 0 else ""
@@ -272,18 +289,7 @@ def get_run_state(partition: str) -> dict:
     }
 
 
-@tool
-def get_run_info(partition: str) -> dict:
-    """Run parameters of the current or most recent run of a partition:
-    run number, run type, recording, start/end time, max events, beam, detector mask.
-
-    Reads RunParams.RunParams from IS. These values persist after a run stops,
-    so they may describe the LAST run: use get_run_state to know whether a run
-    is active. `end_of_run` is null while the run has not ended. Times are as
-    reported by IS (local time of the Webis server). `is_updated` is when IS last
-    published this object, not an event time. `max_events`, `beam_type`,
-    `trigger_type` and `detector_mask` are raw IS values, not interpreted.
-    """
+def _run_info(partition: str, rc_stale: dict | None = None) -> dict:
     try:
         obj = webis.get_object(partition, "RunParams", "RunParams")
     except webis.WebisError as e:
@@ -293,11 +299,15 @@ def get_run_info(partition: str) -> dict:
     if "run_number" not in a:
         return missing_attribute(partition, obj, "run_number")
 
+    age = rc_stale if rc_stale is not None else _root_staleness(partition)
     rec = a.get("recording_enabled")
     return {
+        **({"conclusion": f"Unknown current run for {partition}: {age['stale_note']} "
+                          f"IS still shows run {a['run_number']}."} if age.get("stale") else {}),
         "partition": partition,
         "available": True,
         "run_number": a["run_number"],
+        **_stale_fields(age),
         "run_type": a.get("run_type"),
         "recording_enabled": None if rec is None else rec == 1,  # ATLAS.js: 1 -> Enabled
         "start_of_run": is_time(a.get("timeSOR")),
@@ -319,6 +329,23 @@ def get_run_info(partition: str) -> dict:
 
 
 @tool
+def get_run_info(partition: str) -> dict:
+    """Run parameters of the current or most recent run of a partition:
+    run number, run type, recording, start/end time, max events, beam, detector mask.
+
+    Reads RunParams.RunParams from IS. These values persist after a run stops,
+    so they may describe the LAST run: use get_run_state to know whether a run
+    is active. Also checks whether the partition's root controller is stale
+    (`stale`=true, `stale_note`, `conclusion`): if stale, the run number cannot
+    be trusted as current. `end_of_run` is null while the run has not ended. Times are as
+    reported by IS (local time of the Webis server). `is_updated` is when IS last
+    published this object, not an event time. `max_events`, `beam_type`,
+    `trigger_type` and `detector_mask` are raw IS values, not interpreted.
+    """
+    return _run_info(partition)
+
+
+@tool
 def get_partition_overview(partition: str) -> dict:
     """One-call status overview of a partition: run state (incl. faults), run
     parameters and run timing. CURRENT values only (IS has no history; past
@@ -336,8 +363,9 @@ def get_partition_overview(partition: str) -> dict:
                 "running": state.get("running"), "running_basis": state.get("running_basis"),
                 "reason": state["reason"], "detail": state["detail"],
                 "existing_partitions": state.get("existing_partitions")}
-    run_info = get_run_info(partition)
-    timing = _run_timing(partition, run_info=run_info)
+    rc_stale = {k: state[k] for k in ("is_updated_age_s", "stale", "stale_note") if k in state}
+    run_info = _run_info(partition, rc_stale=rc_stale)
+    timing = _run_timing(partition, run_info=run_info, rc_stale=rc_stale)
     return {**({"conclusion": state["conclusion"]} if state.get("stale") else {}),
             "partition": partition,
             "available": any(x.get("available", False) for x in (state, run_info, timing)),
@@ -349,7 +377,8 @@ def get_partition_overview(partition: str) -> dict:
 
 # ---------------------------------------------------------------- run status page: panels
 
-def _run_timing(partition: str, run_info: dict | None = None) -> dict:
+def _run_timing(partition: str, run_info: dict | None = None,
+                rc_stale: dict | None = None) -> dict:
     try:
         o = webis.get_object(partition, "RunParams", "LumiBlock")
         if "LumiBlockNumber" not in o["attributes"]:
@@ -394,7 +423,12 @@ def _run_timing(partition: str, run_info: dict | None = None) -> dict:
                    "instant": is_instant(sor["value"]),
                    "is_updated": sor["is_updated"], "source": sor["source"]}
 
-    return combine(partition, {"lumiblock": lb, "active_time": act, "start_of_run": sor})
+    out = combine(partition, {"lumiblock": lb, "active_time": act, "start_of_run": sor})
+    age = rc_stale if rc_stale is not None else (_root_staleness(partition) if out["available"] else {"is_updated_age_s": None, "stale": False})
+    if age.get("stale"):
+        return {"conclusion": f"Unknown current timing for {partition}: {age['stale_note']}",
+                **out, **_stale_fields(age)}
+    return {**out, **_stale_fields(age)}
 
 
 @tool
@@ -409,7 +443,8 @@ def get_run_timing(partition: str) -> dict:
     - start_of_run: RunParams.RunParams.timeSOR as reported by IS (time zone
       local time of the Webis server).
     Each part has its own `available` flag; these objects exist only once a run
-    has been started in the partition.
+    has been started in the partition. Checks root-controller staleness (`stale`,
+    `stale_note`, `conclusion`) when any timing item is available.
     """
     return _run_timing(partition)
 
@@ -421,14 +456,21 @@ def get_event_counters(partition: str) -> dict:
     - l1_triggers:     DF.HLTSV.Events.LVL1Events
     - accepted_events: DF.TopMIG-IS:HLT.info.OutputDeliveredEvents
     - recorded_events: DF.TopMIG-IS:HLT.Counters.Global.WritingTotalEvents
-    Raw integers from IS; each has its own `available` flag.
+    Raw integers from IS; each has its own `available` flag. Checks
+    root-controller staleness (`stale`, `stale_note`, `conclusion`) when any
+    counter is available.
     """
-    return combine(partition, {
+    out = combine(partition, {
         "l1_triggers": read_value(partition, "DF", "HLTSV.Events", "LVL1Events"),
         "accepted_events": read_value(partition, "DF", "TopMIG-IS:HLT.info", "OutputDeliveredEvents"),
         "recorded_events": read_value(partition, "DF", "TopMIG-IS:HLT.Counters.Global",
                                       "WritingTotalEvents"),
     })
+    age = _root_staleness(partition) if out["available"] else {"is_updated_age_s": None, "stale": False}
+    if age.get("stale"):
+        return {"conclusion": f"Unknown current counters for {partition}: {age['stale_note']}",
+                **out, **_stale_fields(age)}
+    return {**out, **_stale_fields(age)}
 
 
 @tool

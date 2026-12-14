@@ -23,6 +23,18 @@ from transport import server_transport
 RAW = pathlib.Path(__file__).parent / "results" / "raw"
 
 
+def has_route_note(text: str) -> bool:
+    """True if `text` carries any of routing.notes' [Check: ...] warnings (STALE, NOT_HISTORY, HALF)."""
+    if routing.CHECK not in text:
+        return False
+    markers = (
+        routing.STALE.split(";")[0],
+        routing.NOT_HISTORY.split(";")[0],
+        routing.HALF.split("{read}")[0],
+    )
+    return any(m in text for m in markers)
+
+
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-m", "--model", default="gpt-oss-20b")
@@ -42,8 +54,7 @@ async def main():
             calls = [c["tool"] for c in agent.TRACE.calls]
             sides = routing.sides_used(calls)
             row = {**q, "sides": sorted(sides), "score": score.score(q["route"], sides),
-                   "noted": routing.CHECK in text and any(
-                       n.split(";")[0] in text for n in (routing.STALE, routing.NOT_HISTORY)),
+                   "noted": has_route_note(text),
                    "calls": calls, "answer": text}
             rows.append(row)
             with out.open("a") as f:

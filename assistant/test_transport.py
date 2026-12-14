@@ -47,5 +47,7 @@ def test_reference_question_end_to_end_on_the_replay(monkeypatch):
 def test_both_replays_are_forwarded(monkeypatch):
     monkeypatch.setenv("WEBIS_REPLAY", "/recordings/running.json")
     monkeypatch.setenv("PBEAST_REPLAY", "/fixtures")
+    monkeypatch.setenv("TDAQ_SERVER_LOG", "/tmp/server.jsonl")
     env = transport.server_transport().env
     assert env["WEBIS_REPLAY"] == "/recordings/running.json" and env["PBEAST_REPLAY"] == "/fixtures"
+    assert env["TDAQ_SERVER_LOG"] == "/tmp/server.jsonl"

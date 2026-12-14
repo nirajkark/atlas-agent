@@ -74,7 +74,7 @@ async def answer(agent, question: str, trace: Trace | None = None,
 
 def load_key() -> str:
     root = backends.ROOT
-    return keys.load_key(root / "daq2" / ".env", root / "daq1" / ".env")
+    return keys.load_key(root / "assistant" / ".env", root / "daq2" / ".env", root / "daq1" / ".env")
 
 
 def build(model: str, tools):

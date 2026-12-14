@@ -66,3 +66,13 @@ def test_semantic_examples_share_nothing_with_the_test_sets():
     tests = {q["q"] for q in score.questions()} | {q["q"] for q in semantic.daq2_questions()}
     assert not examples & tests
     assert {k: len(v) for k, v in semantic.EXAMPLES.items()} == {"now": 12, "past": 12, "both": 12}
+
+
+def test_has_route_note_detects_all_three_route_warnings():
+    from bench import run_routing
+    assert run_routing.has_route_note("Answer\n\n" + routing.STALE) is True
+    assert run_routing.has_route_note("Answer\n\n" + routing.NOT_HISTORY) is True
+    assert run_routing.has_route_note("Answer\n\n" + routing.HALF.format(read="current")) is True
+    assert run_routing.has_route_note("Answer\n\n" + routing.HALF.format(read="archived")) is True
+    assert run_routing.has_route_note("Answer\n\n[Check: not found in the tool results: 42]") is False
+    assert run_routing.has_route_note("Clean answer") is False
