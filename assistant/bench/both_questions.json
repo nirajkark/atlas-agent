@@ -1,0 +1,101 @@
+{
+  "description": "Cross-service ('both') benchmark questions pairing live IS (now_*) with archived P-BEAST incidents (past_*).",
+  "questions": [
+    {
+      "id": "C01",
+      "route": "both",
+      "past_case": "REF",
+      "q": "Is ATLAS running right now, and was it running at 08:00 CERN time on 20 October 2025?",
+      "live_check": "running",
+      "past_check": "not_running_then_0816"
+    },
+    {
+      "id": "C02",
+      "route": "both",
+      "past_case": "REF",
+      "q": "What is the current run-control state of ATLAS, and what state was it in at 08:00 CERN time on 20 October 2025?",
+      "live_check": "state",
+      "past_check": "state_NONE"
+    },
+    {
+      "id": "C03",
+      "route": "both",
+      "past_case": "REF",
+      "q": "Compare the current ATLAS run number with the run active at 08:30 CERN time on 20 October 2025.",
+      "live_check": "run_number",
+      "past_check": "has_run"
+    },
+    {
+      "id": "C04",
+      "route": "both",
+      "past_case": "E4",
+      "q": "Is ATLAS currently taking data or running, and was it taking data at 00:20 CEST on 2 June 2025?",
+      "live_check": "running",
+      "past_check": "not_taking_data_zero_rate"
+    },
+    {
+      "id": "C05",
+      "route": "both",
+      "past_case": "E4",
+      "q": "Does ATLAS have any fault right now, compared to 00:20 CEST on 2 June 2025?",
+      "live_check": "fault",
+      "past_check": "fault_or_bad_hosts"
+    },
+    {
+      "id": "C06",
+      "route": "both",
+      "past_case": "E1",
+      "q": "What is ATLAS's current status compared to what happened between 06:00 and 06:30 CEST on 15 May 2025?",
+      "live_check": "state",
+      "past_check": "stop_stuck_gthstopped"
+    },
+    {
+      "id": "C07",
+      "route": "both",
+      "past_case": "E1",
+      "q": "Is the root controller of ATLAS reporting a fault at the moment, and did it report a fault at 06:10 CEST on 15 May 2025?",
+      "live_check": "fault",
+      "past_check": "fault_calorimeters"
+    },
+    {
+      "id": "C08",
+      "route": "both",
+      "past_case": "E5",
+      "q": "Are stable beams declared right now, and were there stable beams at 18:55 CEST on 17 September 2025?",
+      "live_check": "beam",
+      "past_check": "stable_beams_yes"
+    },
+    {
+      "id": "C09",
+      "route": "both",
+      "past_case": "E5",
+      "q": "Compare the current live status of ATLAS with the L1 rate dip between 18:54 and 18:56 CEST on 17 September 2025.",
+      "live_check": "state",
+      "past_check": "rate_dip"
+    },
+    {
+      "id": "C10",
+      "route": "both",
+      "past_case": "REF",
+      "q": "Which partitions exist right now in IS, and was the initial partition running at 08:00 CERN time on 20 October 2025?",
+      "live_check": "partitions",
+      "past_check": "service_partition_running"
+    },
+    {
+      "id": "C11",
+      "route": "both",
+      "past_case": "E9",
+      "q": "Is ATLAS still running the same way right now as it was at 12:50 CEST on 20 August 2025?",
+      "live_check": "running",
+      "past_check": "not_taking_data_zero_rate"
+    },
+    {
+      "id": "C12",
+      "route": "both",
+      "past_case": "REF",
+      "q": "What is the current LHC beam energy, and what was the archived beam energy at 08:30 CERN time on 20 October 2025?",
+      "live_check": "beam",
+      "past_check": "beam_energy_6800"
+    }
+  ]
+}

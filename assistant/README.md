@@ -4,9 +4,9 @@ DAQ-1 answers about **now** (IS through Webis); DAQ-2 about **the past** (P-BEAS
 puts both behind one assistant, so a shifter does not have to know which one to ask.
 
 ```
-question -> agent.py -MCP/stdio-> server.py (40 tools)
-                                              ├─ now_*  = DAQ-1 server (12 tools) -> Webis -> IS
-                                              └─ past_* = DAQ-2 server (28 tools) -> P-BEAST
+question -> agent.py -MCP/stdio-> server.py (44 tools)
+                                              ├─ now_*  = DAQ-1 server (14 tools) -> Webis -> IS
+                                              └─ past_* = DAQ-2 server (30 tools) -> P-BEAST
 ```
 
 ## Step 1: one combined server (done)
@@ -18,11 +18,11 @@ question -> agent.py -MCP/stdio-> server.py (40 tools)
 | `transport.py` | Starts the combined server as a child process and forwards only the settings both halves need (`WEBIS_URL`, `WEBIS_TZ`, `WEBIS_REPLAY`, `PBEAST_URL`, `PBEAST_CA_BUNDLE`, `PBEAST_REPLAY`, `TDAQ_MEANING`), never the LLM key |
 
 Checked by the tests:
-- 40 tools: 12 `now_` and 28 `past_`; tools with the same name (`list_partitions`) are kept
+- 44 tools: 14 `now_` and 30 `past_`; tools with the same name (`list_partitions`, `explain_tdaq_term`) are kept
   apart by the prefix.
 - Every tool stays read-only after mounting.
 - `now_` calls reach IS, `past_` calls the archive; an unreachable Webis is `available: false`.
-- `TDAQ_MEANING=off` still removes DAQ-2's 8 rule tools (32 tools left).
+- `TDAQ_MEANING=off` removes DAQ-2's 9 rule tools (35 tools left).
 - The reference question (ATLAS at 08:00 CERN time on 20 Oct 2025: NONE, RUNNING from
   08:16:28 CEST) end to end through the child process, on the replay (skipped without the
   untracked fixtures).
@@ -132,6 +132,11 @@ uv run python ui.py                          # http://127.0.0.1:8765 (default se
 uv run python ui.py --setup router --port 8765
 ```
 
-## Next steps
-- Cross-service ("both") questions with programmatic answer keys from paired live + archive replays.
-- Stage 5 statistical evaluation across setups (A/B/C), meaning layer (on/off), and models (`gpt-oss-20b`, Qwen).
+## Stage 5 Evaluation & Cross-Service Benchmark (`bench/stats.py`, `bench/both_questions.json`)
+
+- `bench/both_questions.json` + `bench/both_questions.py`: 12 paired live-vs-past comparison questions with programmatic answer checks.
+- `bench/stats.py`: Pure-Python exact two-sided McNemar test, Holm–Bonferroni correction, 10,000-resample 95% bootstrap confidence intervals, and RQ3 abstention precision/recall/F1 + overclaim rate.
+
+```bash
+uv run python -m bench.stats bench/results/raw/compare-*.jsonl --baseline single
+```
