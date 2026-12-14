@@ -6,10 +6,10 @@ Research, shared reliability tooling, and read-only [Model Context Protocol (MCP
 Shifter (CLI / Web UI)
   │
   ▼
-LangGraph Agent + tdaq-common (grounding, retry & safety checks) <──HTTPS──> CERN AI Gateway (aigw.cern.ch)
+Combined Assistant (`assistant/`) or Single-Half Agent + `tdaq-common` <──HTTPS──> CERN AI Gateway (aigw.cern.ch)
   │  MCP over stdio (read-only)
-  ├──► DAQ-1 MCP Server (12 tools) ──HTTP/SSH tunnel──► webis_server ──► IS (current live state)
-  └──► DAQ-2 MCP Server (28 tools) ──HTTPS + CERN CA──► P-BEAST REST API (historical time-series archive)
+  ├──► DAQ-1 MCP Server (`now_*`, 12 tools) ──HTTP/SSH tunnel──► webis_server ──► IS (current live state)
+  └──► DAQ-2 MCP Server (`past_*`, 28 tools) ──HTTPS + CERN CA──► P-BEAST REST API (historical time-series archive)
 ```
 
 ---
@@ -18,7 +18,8 @@ LangGraph Agent + tdaq-common (grounding, retry & safety checks) <──HTTPS─
 
 | Path | Contents |
 |---|---|
-| `daq1/` | **DAQ-1:** Read-only FastMCP server (12 tools) + agent for **current** IS data via Webis — see [daq1/README.md](daq1/README.md) |
+| `assistant/` | **Combined Assistant (Stage 4):** One read-only FastMCP server (40 tools: `now_*` + `past_*`) + routing guardrails — see [assistant/README.md](assistant/README.md) |
+| `daq1/` | **DAQ-1:** Read-only FastMCP server (12 tools) + agent + VCR.py replay recorder for **current** IS data via Webis — see [daq1/README.md](daq1/README.md) |
 | `daq2/` | **DAQ-2:** Read-only FastMCP server (28 tools) + agent + local Web UI + replay benchmark for **archived** P-BEAST data — see [daq2/README.md](daq2/README.md) |
 | `common/` | **`tdaq-common`:** Shared Python package (MCP→LangChain bridge, API key loader, grounding/retry checks, provenance schema, tracing) — see [common/README.md](common/README.md) |
 | `docs/wp1/` | WP1 service studies: Information Service (`webis_server`), Run Control, Process Management, ERS |
@@ -166,13 +167,33 @@ uv run python bench/run.py --split dev   # replay benchmark (see daq2/bench/READ
 
 ---
 
+## Running the Combined Assistant (Live IS + Archived P-BEAST)
+
+```bash
+cd assistant
+uv sync
+uv run pytest -q                                                   # offline unit tests
+uv run python server.py                                            # combined 40-tool MCP server (stdio)
+uv run python agent.py -v                                          # interactive chat (now_* + past_*)
+uv run python agent.py -v -q "Is ATLAS running now, and was it at 08:00 CERN time on 20 October 2025?"
+```
+
+See [assistant/README.md](assistant/README.md) for routing benchmarks and replay options (`WEBIS_REPLAY`, `PBEAST_REPLAY`, `TDAQ_MEANING`).
+
+---
+
 ## Using the MCP Servers from External MCP Clients
 
-Both servers speak standard MCP over `stdio` and can be registered in any MCP client (Claude Desktop, Cursor, etc.):
+The standalone servers (`daq1/`, `daq2/`) and the combined server (`assistant/`) all speak standard MCP over `stdio` and can be registered in any MCP client (Claude Desktop, Cursor, etc.):
 
 ```json
 {
   "mcpServers": {
+    "atlas-tdaq": {
+      "command": "uv",
+      "args": ["run", "--directory", "/ABSOLUTE/PATH/TO/atlas-agent/assistant", "python", "server.py"],
+      "env": { "WEBIS_URL": "http://127.0.0.1:8080" }
+    },
     "atlas-is": {
       "command": "uv",
       "args": ["run", "--directory", "/ABSOLUTE/PATH/TO/atlas-agent/daq1", "python", "server.py"],
