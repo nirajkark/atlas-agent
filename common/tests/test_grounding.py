@@ -107,3 +107,4 @@ def test_spaced_dmy_date_before_clock_time_is_grounded_and_fabricated_caught():
     }])
     assert ungrounded("Current as of **15\u202f12\u202f26\u202f07:58:05\u202fCET**.", src) == []
     assert ungrounded("Current as of 15 12 29 07:58:05 CET.", src) == ["15 12 29"]
+    assert ungrounded("Ready\u20114\u2011Physics is not published.", src) == []

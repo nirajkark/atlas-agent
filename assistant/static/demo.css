@@ -315,6 +315,8 @@ button:disabled { opacity: 0.55; cursor: default; }
   background: var(--acc-soft);
   color: var(--acc);
 }
+.tag-live { background: var(--okbg); color: var(--ok); }
+.tag-past { background: var(--acc-soft); color: var(--acc); }
 
 /* Side-by-Side ON vs OFF (used in both Live Compare and Recorded Examples) */
 .ab-grid {

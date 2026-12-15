@@ -71,6 +71,8 @@ DURATION_PROSE = re.compile(
     re.I,
 )
 LIST_MARK = re.compile(r"^\s*\d+[.)]\s", re.M)
+# Hyphenated identifiers like "Ready-4-Physics" (distinct from numeric ranges/negatives).
+HYPHEN_IDENT = re.compile(r"\b[A-Za-z]+-\d+-[A-Za-z]+\b")
 # Unit factors a model may apply to a tool value (k, M, G, %, s -> min/h, h -> min ...).
 SCALES = (1, 1e-3, 1e-6, 1e-9, 1e3, 1e6, 100, 0.01, 1 / 60, 1 / 3600, 60, 3600, 1 / 1024,
           1 / 1024 ** 2, 1 / 1024 ** 3)
@@ -250,6 +252,9 @@ def ungrounded(answer: str, sources: str) -> list[str]:
                 bad.append(m[0])
 
     for m in LIST_MARK.finditer(text):
+        used.append(m.span())
+
+    for m in HYPHEN_IDENT.finditer(text):
         used.append(m.span())
 
     # Compound prose durations ("71 h 40 m 40 s", "15 min 42 sec"): verify total seconds.

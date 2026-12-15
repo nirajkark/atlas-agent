@@ -261,6 +261,10 @@ function fillPane(container, d, heading) {
   (d.warnings || []).forEach((w) => container.append(el("div", "warn", w)));
 
   const meta = el("div", "meta-line");
+  (d.sides || []).forEach((s) => {
+    if (s === "now") meta.append(el("span", "tag tag-live", "Source: Live IS"));
+    else if (s === "past") meta.append(el("span", "tag tag-past", "Source: Archived P-BEAST"));
+  });
   if (!heading) {
     meta.append(el("span", "", (d.meaning === "on" ? "Meaning ON" : "Meaning OFF") + " · " + d.seconds + " s · " + (d.calls || []).length + " call(s)"));
   }
