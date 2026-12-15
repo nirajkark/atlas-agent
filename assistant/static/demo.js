@@ -6,17 +6,18 @@ const el = (tag, cls, text) => {
   return node;
 };
 
-const SHORT_LABELS = {
-  reference: "Working",
-  meaning: "ON vs OFF",
-  guardrails: "Guardrails",
-  live_is: "Live IS",
-  unified: "Now + Past",
-  domain: "ROS & Tools",
-};
+// Live demo groups (Live IS first since P-BEAST testbed is currently 503)
+const LIVE_GROUPS = [
+  { id: "live_is", label: "Live IS (now_*)" },
+  { id: "guardrails", label: "Guardrails & Safety" },
+  { id: "domain", label: "Glossary & ROS" },
+  { id: "unified", label: "Now + Past" },
+  { id: "reference", label: "P-BEAST (when up)" },
+];
 
 let catalog = null;
-let activeChapter = "meaning";  // default to ON vs OFF — most impactful for supervisor demo
+let activeGroup = "live_is";
+let activeRecId = "rec-e4-taking";
 let activeMode = "on";          // "on" | "off" | "compare"
 let sessionId = null;
 let inflight = null;
@@ -36,6 +37,16 @@ function setMode(mode) {
   $("go").textContent = activeMode === "compare" ? "Compare" : "Ask";
 }
 
+function switchTab(target) {
+  document.querySelectorAll(".tab").forEach((t) => {
+    const on = t.dataset.view === target;
+    t.classList.toggle("active", on);
+    t.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  $("view-live").classList.toggle("hidden", target !== "live");
+  $("view-recorded").classList.toggle("hidden", target !== "recorded");
+}
+
 function renderStatus() {
   $("pill-is").textContent = "Live IS: checking…";
   $("pill-pbeast").textContent = "P-BEAST: checking…";
@@ -47,8 +58,8 @@ function renderStatus() {
         $("pill-is"),
         isOk,
         isOk
-          ? "Live IS: up (" + s.live_is.partitions + ")"
-          : "Live IS: down (" + ((s.live_is && s.live_is.detail) || "offline") + ")"
+          ? "Live IS: connected (" + s.live_is.partitions + " partitions)"
+          : "Live IS: disconnected (" + ((s.live_is && s.live_is.detail) || "check SSH tunnel") + ")"
       );
 
       const pbOk = Boolean(s.pbeast && s.pbeast.healthy);
@@ -56,8 +67,8 @@ function renderStatus() {
         $("pill-pbeast"),
         pbOk,
         pbOk
-          ? "P-BEAST: up" + (s.pbeast.replay ? " (replay)" : s.pbeast.simulated ? " (sim)" : "")
-          : "P-BEAST: down (" + ((s.pbeast && s.pbeast.detail) || "offline") + ")"
+          ? "P-BEAST: connected" + (s.pbeast.replay ? " (replay)" : s.pbeast.simulated ? " (sim)" : "")
+          : "P-BEAST: down on CERN (use ON vs OFF tab)"
       );
 
       $("pill-model").textContent = s.model || "";
@@ -75,31 +86,109 @@ function renderPresets() {
   catRow.textContent = "";
   chipRow.textContent = "";
 
-  (catalog.chapters || []).forEach((ch) => {
-    const label = SHORT_LABELS[ch.id] || ch.label;
-    const b = el("button", "cat-btn" + (activeChapter === ch.id ? " active" : ""), label);
+  LIVE_GROUPS.forEach((g) => {
+    const b = el("button", "cat-btn" + (activeGroup === g.id ? " active" : ""), g.label);
     b.type = "button";
-    b.title = ch.title;
     b.addEventListener("click", () => {
-      activeChapter = ch.id;
+      activeGroup = g.id;
       renderPresets();
     });
     catRow.append(b);
   });
 
-  const list = (catalog.cases || []).filter((c) => c.chapter === activeChapter);
+  const list = (catalog.cases || []).filter((c) => c.chapter === activeGroup);
   list.forEach((c) => {
     const chip = el("button", "chip", c.title);
     chip.type = "button";
     chip.title = c.question;
     chip.addEventListener("click", () => {
       pendingCue = c;
-      setMode(c.recommended_mode || "on");
+      setMode(c.recommended_mode === "compare" && activeGroup === "reference" ? "compare" : "on");
       $("q").value = c.question;
       $("f").requestSubmit();
     });
     chipRow.append(chip);
   });
+}
+
+function renderRecordedCard(rec) {
+  const card = el("article", "rec-card");
+  const top = el("div", "rec-top");
+  top.append(
+    el("span", "tag", rec.case + " · " + rec.category),
+    el("span", "mut", rec.title)
+  );
+  card.append(top, el("div", "q-line", rec.question));
+
+  const grid = el("div", "ab-grid");
+
+  // Left: Meaning Layer OFF
+  const colOff = el("div", "ab-col ab-off");
+  const headOff = el("div", "ab-head");
+  headOff.append(el("span", "", "Meaning Layer OFF (35 tools)"), el("span", "pill-fail", "FAILED"));
+  colOff.append(
+    headOff,
+    el("div", "meta-line", "Tools called: " + (rec.off_tools || []).join(", ")),
+    el("div", "rec-quote", rec.off_answer),
+    el("div", "verdict-fail", rec.off_verdict)
+  );
+
+  // Right: Meaning Layer ON
+  const colOn = el("div", "ab-col ab-on");
+  const headOn = el("div", "ab-head");
+  headOn.append(el("span", "", "Meaning Layer ON (44 tools)"), el("span", "pill-pass", "PASSED"));
+  colOn.append(
+    headOn,
+    el("div", "meta-line", "Tools called: " + (rec.on_tools || []).join(", ")),
+    el("div", "rec-quote", rec.on_answer),
+    el("div", "verdict-pass", rec.on_verdict)
+  );
+
+  grid.append(colOff, colOn);
+  card.append(grid);
+
+  const foot = el("div", "rec-foot");
+  foot.append(el("span", "", "Source: " + rec.source_log));
+  const tryBtn = el("button", "link-btn", "Try live (if P-BEAST is up) →");
+  tryBtn.type = "button";
+  tryBtn.addEventListener("click", () => {
+    switchTab("live");
+    setMode("compare");
+    $("q").value = rec.question;
+    $("f").requestSubmit();
+  });
+  foot.append(tryBtn);
+  card.append(foot);
+  return card;
+}
+
+function renderRecordedView() {
+  const recs = catalog.recorded_comparisons || [];
+  const tabs = $("rec-tabs");
+  const stage = $("rec-stage");
+  tabs.textContent = "";
+  stage.textContent = "";
+
+  recs.forEach((r) => {
+    const b = el("button", "cat-btn" + (activeRecId === r.id ? " active" : ""), r.case + " · " + r.title);
+    b.type = "button";
+    b.addEventListener("click", () => {
+      activeRecId = r.id;
+      renderRecordedView();
+    });
+    tabs.append(b);
+  });
+
+  const allBtn = el("button", "cat-btn" + (activeRecId === "all" ? " active" : ""), "Show all (" + recs.length + ")");
+  allBtn.type = "button";
+  allBtn.addEventListener("click", () => {
+    activeRecId = "all";
+    renderRecordedView();
+  });
+  tabs.append(allBtn);
+
+  const shown = activeRecId === "all" ? recs : recs.filter((r) => r.id === activeRecId);
+  shown.forEach((r) => stage.append(renderRecordedCard(r)));
 }
 
 function renderScoreboard() {
@@ -134,19 +223,6 @@ function renderScoreboard() {
       el("div", "bar-num", row.on + " / " + row.off)
     );
     bars.append(line);
-  });
-
-  const fails = $("failures");
-  fails.textContent = "";
-  (catalog.failures || []).forEach((f) => {
-    const row = el("div", "fail-row");
-    const cols = el("div", "fail-cols");
-    cols.append(
-      el("div", "fail-off", "Before / OFF: " + f.before),
-      el("div", "fail-on", "After / ON: " + f.after)
-    );
-    row.append(el("div", "fail-title", f.tag + " — " + f.question), cols);
-    fails.append(row);
   });
 }
 
@@ -189,16 +265,7 @@ function fillPane(container, d, heading) {
 
 // --- Events ---
 document.querySelectorAll(".tab").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const target = btn.dataset.view;
-    document.querySelectorAll(".tab").forEach((t) => {
-      const on = t.dataset.view === target;
-      t.classList.toggle("active", on);
-      t.setAttribute("aria-selected", on ? "true" : "false");
-    });
-    $("view-demo").classList.toggle("hidden", target !== "demo");
-    $("view-score").classList.toggle("hidden", target !== "score");
-  });
+  btn.addEventListener("click", () => switchTab(btn.dataset.view));
 });
 
 document.querySelectorAll(".seg-btn").forEach((btn) => {
@@ -213,7 +280,7 @@ $("reset").addEventListener("click", () => {
   sessionId = null;
   pendingCue = null;
   $("log").textContent = "";
-  $("log").append(el("p", "empty", "Cleared. Pick an example above or ask a new question."));
+  $("log").append(el("p", "empty", "Cleared. Pick a Live IS or Guardrail example above, or ask a custom question."));
   if (prev) {
     fetch("api/reset", {
       method: "POST",
@@ -244,10 +311,7 @@ $("f").addEventListener("submit", async (e) => {
   const item = el("article", "item");
   item.append(el("div", "q-line", q));
   if (cue && cue.expected_on) {
-    const note = cue.expected_off && mode === "compare"
-      ? "Expected — ON: " + cue.expected_on + " | OFF: " + cue.expected_off
-      : "Expected: " + cue.expected_on;
-    item.append(el("div", "cue", note));
+    item.append(el("div", "cue", "Expected: " + cue.expected_on));
   }
 
   const loading = el("div", "answer mut", mode === "compare"
@@ -322,6 +386,7 @@ fetch("api/demo-catalog")
   .then((data) => {
     catalog = data;
     renderPresets();
+    renderRecordedView();
     renderScoreboard();
   })
   .catch(() => {});

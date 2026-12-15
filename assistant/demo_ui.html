@@ -19,17 +19,17 @@
         </div>
       </div>
 
-      <nav class="tabs" role="tablist" aria-label="Views">
-        <button type="button" class="tab active" id="tab-demo" role="tab" aria-selected="true" data-view="demo">Demo</button>
-        <button type="button" class="tab" id="tab-score" role="tab" aria-selected="false" data-view="score">Benchmark Results</button>
+      <nav class="tabs" role="tablist" aria-label="Demo views">
+        <button type="button" class="tab active" id="tab-live" role="tab" aria-selected="true" data-view="live">Live IS Demo</button>
+        <button type="button" class="tab" id="tab-recorded" role="tab" aria-selected="false" data-view="recorded">Meaning Layer: ON vs OFF</button>
       </nav>
     </header>
 
-    <!-- View 1: Simple Interactive Demo -->
-    <main id="view-demo" class="demo-main">
+    <!-- View 1: Live IS Demo (+ Live Guardrails & Optional P-BEAST when up) -->
+    <main id="view-live" class="demo-main">
       <section class="composer">
         <div class="controls-row">
-          <div class="seg" role="group" aria-label="Meaning layer">
+          <div class="seg" role="group" aria-label="Meaning layer mode">
             <button type="button" class="seg-btn active" data-mode="on">Meaning ON</button>
             <button type="button" class="seg-btn" data-mode="off">Meaning OFF</button>
             <button type="button" class="seg-btn" data-mode="compare">Compare ON vs OFF</button>
@@ -50,42 +50,46 @@
 
         <form id="f" class="ask-form">
           <input id="q" maxlength="500" autocomplete="off" aria-label="Question"
-                 placeholder="Ask about live IS, archived P-BEAST, or pick an example below…">
+                 placeholder="Ask a live IS question (e.g. Which partitions are currently running?) or pick an example…">
           <button class="go" id="go" type="submit">Ask</button>
           <button id="cancel" type="button" class="ghost-btn hidden">Cancel</button>
         </form>
 
         <div class="presets">
-          <div class="cat-row" id="chapters" role="group" aria-label="Demo categories"></div>
+          <div class="cat-row" id="chapters" role="group" aria-label="Live example groups"></div>
           <div class="chip-row" id="cases"></div>
         </div>
       </section>
 
       <section id="log" class="log" aria-live="polite">
-        <p class="empty" id="empty">Pick an example above or type a question. Choosing an <strong>ON vs OFF</strong> example runs both sides together so you can compare them directly.</p>
+        <p class="empty" id="empty">Click any <strong>Live IS</strong> or <strong>Guardrail</strong> example above to run a live query, or open the <strong>Meaning Layer: ON vs OFF</strong> tab to walk through our verified P-BEAST comparisons.</p>
       </section>
     </main>
 
-    <!-- View 2: Clean Benchmark Results & Recorded Failures -->
-    <section id="view-score" class="score-view hidden" aria-label="Benchmark results">
+    <!-- View 2: Recorded P-BEAST Meaning Layer ON vs OFF Examples + Scoreboard -->
+    <section id="view-recorded" class="recorded-view hidden" aria-label="Meaning Layer ON vs OFF recorded examples and benchmark results">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Recorded P-BEAST Examples — Meaning Layer OFF vs ON</h2>
+            <p class="sub">Real outputs captured from our verified <code>gpt-oss-20b</code> runs against archived 2025 ATLAS incidents (works even when CERN testbed P-BEAST is 503).</p>
+          </div>
+        </div>
+        <div class="cat-row" id="rec-tabs" role="group" aria-label="Select recorded example"></div>
+        <div id="rec-stage" class="rec-stage"></div>
+      </div>
+
       <div class="kpi-grid" id="kpis"></div>
 
       <div class="card">
         <div class="card-head">
-          <h2>Meaning Layer ON vs OFF</h2>
+          <h2>Overall Benchmark Scoreboard (Same Model, ON vs OFF)</h2>
           <div class="legend">
-            <span><i class="sw sw-on"></i>ON</span>
-            <span><i class="sw sw-off"></i>OFF</span>
+            <span><i class="sw sw-on"></i>Meaning ON</span>
+            <span><i class="sw sw-off"></i>Meaning OFF</span>
           </div>
         </div>
         <div id="bars" class="bars"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h2>Recorded Failure Cases (Before vs After)</h2>
-        </div>
-        <div id="failures" class="failure-list"></div>
       </div>
     </section>
   </div>

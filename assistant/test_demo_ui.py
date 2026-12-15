@@ -69,6 +69,7 @@ def test_demo_catalog_has_all_chapters_cases_scoreboard_and_no_discussion_questi
     assert len(body["cases"]) >= 20
     assert len(body["scoreboard"]) >= 5
     assert len(body["failures"]) >= 6
+    assert len(body["recorded_comparisons"]) >= 7
     assert "supervisor_questions" not in body
     # Every Chapter 2 case recommends side-by-side compare
     meaning_cases = [c for c in body["cases"] if c["chapter"] == "meaning"]
@@ -131,6 +132,7 @@ def test_security_headers_csp_csrf_body_cap_and_no_inline_or_secret_leak(demo_we
     assert "innerHTML" not in js and "textContent" in js
     css = demo_web.get("/static/demo.css").text
     assert "--acc-fg" in css and ".ab-grid" in css
+    assert "prefers-color-scheme: dark" not in css
 
     # CSRF & content-type & body-size protections on /api/compare and /api/ask
     assert demo_web.post("/api/compare", json={"question": "q"},
