@@ -98,3 +98,12 @@ def test_prose_compound_durations_verified_by_total_seconds():
     assert ungrounded("There were 71 controllers.", src) == ["71"]
     assert bad("It took 15 min 42 sec.") == []
     assert bad("It took 15 min 59 sec.") == ["15 min 59 sec"]
+
+
+def test_spaced_dmy_date_before_clock_time_is_grounded_and_fabricated_caught():
+    src = sources_of("status of initial?", [{
+        "is_updated": "15/12/26 07:58:05.351823",
+        "is_updated_time": {"cern_local": "2026-12-15 07:58:05 CET", "utc": "2026-12-15 06:58:05 UTC"},
+    }])
+    assert ungrounded("Current as of **15\u202f12\u202f26\u202f07:58:05\u202fCET**.", src) == []
+    assert ungrounded("Current as of 15 12 29 07:58:05 CET.", src) == ["15 12 29"]

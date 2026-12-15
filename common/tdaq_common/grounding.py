@@ -12,7 +12,7 @@ import re
 
 # Model typography: non-breaking hyphens and spaces, thin spaces.
 _DASHES = re.compile("[\u2010-\u2015\u2212]")
-_NBSP_BETWEEN_DIGITS = re.compile(r"(?<=\d)[\u00a0\u202f\u2009\u2007](?=\d)")
+_NBSP_BETWEEN_DIGITS = re.compile(r"(?<=\d)[\u00a0\u202f\u2009\u2007](?=\d{3}(?!\d))")
 _SPACES = re.compile("[\u00a0\u202f\u2009\u2007]")
 _URL = re.compile(r"https?://\S+", re.I)
 
@@ -45,6 +45,7 @@ NUMBER = re.compile(
 )
 DATE_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 DATE_SLASH = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b")
+DATE_SPACED_DMY = re.compile(r"\b(\d{1,2})\s+(\d{1,2})\s+(\d{2,4})(?=\s+\d{1,2}:\d{2})")
 _MONTHS = {
     "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
     "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
@@ -108,6 +109,12 @@ def _parse_dates(text: str) -> set[tuple[int, int, int]]:
         if y < 100:
             y += 2000
         out.add((y, mo, d))
+    for m in DATE_SPACED_DMY.finditer(text):
+        d, mo, y = int(m[1]), int(m[2]), int(m[3])
+        if 1 <= d <= 31 and 1 <= mo <= 12:
+            if y < 100:
+                y += 2000
+            out.add((y, mo, d))
     for m in DATE_WORDS_DMY.finditer(text):
         out.add((int(m[3]), _MONTHS[m[2].lower()], int(m[1])))
     for m in DATE_WORDS_MDY.finditer(text):
@@ -235,10 +242,10 @@ def ungrounded(answer: str, sources: str) -> list[str]:
         if ds and not (ds & src_dates):
             bad.append(m[0])
 
-    for rx in (DATE_WORDS_DMY, DATE_WORDS_MDY):
+    for rx in (DATE_WORDS_DMY, DATE_WORDS_MDY, DATE_SPACED_DMY):
         for m in rx.finditer(text):
             used.append(m.span())
-            ds = _parse_dates(m[0])
+            ds = _parse_dates(m[0] + " 00:00") if rx is DATE_SPACED_DMY else _parse_dates(m[0])
             if ds and not (ds & src_dates):
                 bad.append(m[0])
 
