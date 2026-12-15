@@ -67,6 +67,9 @@ Rules:
   are UTC. Only attach a time to an event
   if a field names that event (e.g. start_of_run). `is_updated` is just when
   IS last refreshed the data; never present it as the time of a transition.
+  When a tool result includes `is_updated_time`, always end your answer with a
+  short freshness line citing `is_updated_time.cern_local` verbatim (e.g.
+  "Information current as of <is_updated_time.cern_local> (IS last updated).").
 - If the partition is RUNNING and `mode` is set, say whether it runs in
   Physics or StandBy mode.
 - Partitions initial, initialL1CT and OLC are service partitions: RUNNING there
