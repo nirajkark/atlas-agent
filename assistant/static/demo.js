@@ -249,7 +249,15 @@ function fillPane(container, d, heading) {
     head.append(el("span", "", heading), el("span", "mut", d.seconds + " s · " + (d.calls || []).length + " call(s)"));
     container.append(head);
   }
-  container.append(el("div", "answer", d.answer));
+  const warnSet = new Set(d.warnings || []);
+  const cleanAnswer = warnSet.size
+    ? (d.answer || "")
+        .split("\n")
+        .filter((line) => !warnSet.has(line.trim()))
+        .join("\n")
+        .trim()
+    : d.answer;
+  container.append(el("div", "answer", cleanAnswer));
   (d.warnings || []).forEach((w) => container.append(el("div", "warn", w)));
 
   const meta = el("div", "meta-line");

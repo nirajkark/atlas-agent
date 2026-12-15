@@ -173,7 +173,8 @@ def read_value(partition: str, server: str, obj: str, attr: str) -> dict:
         r.pop("partition")
         return r
     return {"available": True, "value": o["attributes"][attr],
-            "is_updated": o["updated"], "source": o["source"]}
+            "is_updated": o["updated"], "is_updated_time": is_instant(o["updated"]),
+            "source": o["source"]}
 
 
 def combine(partition: str, items: dict, **extra) -> dict:
@@ -325,6 +326,7 @@ def _run_info(partition: str, rc_stale: dict | None = None) -> dict:
         "detector_mask": a.get("det_mask"),
         "is_updated": obj["updated"],
         "is_updated_tz": TZ_NOTE,
+        "is_updated_time": is_instant(obj["updated"]),
         "source": obj["source"],
     }
 
@@ -398,7 +400,8 @@ def _run_timing(partition: str, run_info: dict | None = None,
                   "lumiblock": o["attributes"]["LumiBlockNumber"],
                   "started_utc": (started_dt.isoformat(timespec="seconds") if started_dt else None),
                   "started": (tdaq.describe(started_dt) if started_dt else None),
-                  "is_updated": o["updated"], "source": o["source"]}
+                  "is_updated": o["updated"], "is_updated_time": is_instant(o["updated"]),
+                  "source": o["source"]}
     except webis.WebisError as e:
         lb = {"available": False, "reason": e.code, "detail": e.description, "source": e.url}
 
@@ -411,18 +414,23 @@ def _run_timing(partition: str, run_info: dict | None = None,
                    "detail": f"non-numeric activeTime: {act['value']!r}", "source": act["source"]}
         else:
             act = {"available": True, "seconds": act["value"], "hhmmss": hhmmss(sec_int),
-                   "is_updated": act["is_updated"], "source": act["source"]}
+                   "is_updated": act["is_updated"], "is_updated_time": act.get("is_updated_time"),
+                   "source": act["source"]}
 
     if run_info is not None and run_info.get("available"):
         sor = {"available": True, "time": run_info.get("start_of_run"),
                "instant": run_info.get("start_of_run_time"),
-               "is_updated": run_info.get("is_updated"), "source": run_info.get("source")}
+               "is_updated": run_info.get("is_updated"),
+               "is_updated_time": run_info.get("is_updated_time"),
+               "source": run_info.get("source")}
     else:
         sor = read_value(partition, "RunParams", "RunParams", "timeSOR")
         if sor["available"]:
             sor = {"available": True, "time": is_time(sor["value"]),
                    "instant": is_instant(sor["value"]),
-                   "is_updated": sor["is_updated"], "source": sor["source"]}
+                   "is_updated": sor["is_updated"],
+                   "is_updated_time": sor.get("is_updated_time"),
+                   "source": sor["source"]}
 
     out = combine(partition, {"lumiblock": lb, "active_time": act, "start_of_run": sor})
     age = rc_stale if rc_stale is not None else (_root_staleness(partition) if out["available"] else {"is_updated_age_s": None, "stale": False})
@@ -692,7 +700,8 @@ def read_is_object(partition: str, server: str, object_name: str) -> dict:
     return {"partition": partition, "available": True, "name": o["name"], "type": o["type"],
             "attributes": {k: {"value": _trim(v), "description": o["descriptions"].get(k, "")}
                            for k, v in o["attributes"].items()},
-            "is_updated": o["updated"], "is_updated_tz": TZ_NOTE, "source": o["source"]}
+            "is_updated": o["updated"], "is_updated_tz": TZ_NOTE,
+            "is_updated_time": is_instant(o["updated"]), "source": o["source"]}
 
 
 MAX_TRACE_DEPTH = 10

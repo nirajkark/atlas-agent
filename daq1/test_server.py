@@ -153,6 +153,7 @@ def test_run_timing_live_shape(monkeypatch):
     # IS showed this moment as 11:45:40 -> IS strings are UTC+1 on that date
     assert r["lumiblock"]["started_utc"] == "2026-11-20T10:45:40+00:00"
     assert r["active_time"] == {**r["active_time"], "seconds": 1110, "hhmmss": "00:18:30"}
+    assert r["active_time"]["is_updated_time"]["cern_local"] == "2026-11-20 11:45:40 CET"
     assert r["start_of_run"]["time"] == "20/11/26 11:27:25"
 
 
