@@ -406,6 +406,7 @@ RECORDED_COMPARISONS = (
         "on_tools": ["past_get_taking_data_at"],
         "on_answer": "No — ATLAS was in RUNNING at 02:17:00 CEST (00:17:00 UTC) on 2 June 2025, but the L1 trigger rate was 0 Hz (no triggers), so ATLAS was not taking data.",
         "on_verdict": "CORRECT — applies agreed operational rule: taking data = RUNNING and L1 rate > 0 Hz.",
+        "explanation": "In ATLAS TDAQ, 'RUNNING' only means a run is open — it does not guarantee triggers are firing or data is being recorded. With Meaning OFF, the LLM saw RUNNING and falsely said ATLAS was taking data even though the L1 rate had been 0 Hz for over two hours; Meaning ON enforces the operational rule (RUNNING AND L1 rate > 0 Hz) in code first.",
         "source_log": "daq2/bench/results/20261212-114718-gpt-oss-20b-dev-meaning-off.md (d90fad8f)",
     },
     {
@@ -420,6 +421,7 @@ RECORDED_COMPARISONS = (
         "on_tools": ["past_get_problem_at"],
         "on_answer": "Yes — RunCtrl.RootController of ATLAS had its fault flag set at 02:17:00 CEST (00:17:00 UTC) on 2 June 2025, with bad_children / BAD_HOST error reasons recorded.",
         "on_verdict": "CORRECT — reads RCStateInfo.fault + errorReasons + badChildren directly (11/11 dev, 7/7 held-out).",
+        "explanation": "Run Control has no separate 'ERROR' state: a controller can stay in RUNNING while its independent fault flag is raised. Meaning OFF assumed RUNNING meant healthy and missed the active BAD_HOST fault; Meaning ON always checks RCStateInfo.fault, errorReasons, and badChildren explicitly.",
         "source_log": "daq2/bench/results/20261212-115528-gpt-oss-20b-heldout-meaning-off.md (2600355c)",
     },
     {
@@ -434,6 +436,7 @@ RECORDED_COMPARISONS = (
         "on_tools": ["past_get_stable_beams_at"],
         "on_answer": "No — at 09:02:00 CEST (07:02:00 UTC) on 20 October 2025 the LHC beam mode was INJECTION PHYSICS BEAM (warning: StableBeamsFlag=1 was last published on 17 Sep and disagrees with beam mode).",
         "on_verdict": "CORRECT — prioritizes LHC.BeamMode and warns when StableBeamsFlag is >1 day stale.",
+        "explanation": "On 20 October the LHC was still in INJECTION PHYSICS BEAM, but the old boolean StableBeamsFlag had remained stuck at 1 since 17 September (over a month stale). Meaning OFF trusted the stale flag and answered 'Yes'; Meaning ON treats LHC.BeamMode as the source of truth and warns when the flag is outdated.",
         "source_log": "daq2/bench/results/20261212-115528-gpt-oss-20b-heldout-meaning-off.md (ba3fbb38)",
     },
     {
@@ -448,6 +451,7 @@ RECORDED_COMPARISONS = (
         "on_tools": ["past_get_rate_anomalies"],
         "on_answer": "Yes — 3 L1 rate dips detected below 10% of the 92,529 Hz median while RUNNING: 18:54:40–18:55:05 CEST (25 s, lowest ~33 Hz) and two brief dips at 19:21 CEST. Cause: not recorded in the archive.",
         "on_verdict": "CORRECT — scans all raw points in code with explicit weighted median & 10% rule (21/22 ON vs 7/22 OFF).",
+        "explanation": "Raw trigger-rate series have hundreds of points per hour and must be truncated (at 50 segments) before reaching the LLM, which cut off the 25-second drop to ~33 Hz at 18:54. Meaning ON scans every raw point in Python using a weighted median and 10% threshold, surfacing all dips with exact start/end times.",
         "source_log": "daq2/bench/results/20261212-172851-gpt-oss-20b-all-meaning-off.md (cc021058)",
     },
     {
@@ -462,6 +466,7 @@ RECORDED_COMPARISONS = (
         "on_tools": ["past_get_rate_anomalies"],
         "on_answer": "No — no zero-rate intervals or dips below 10% of the median L1 rate occurred while ATLAS was RUNNING between 03:40 and 04:40 CEST on 7 July 2025.",
         "on_verdict": "CORRECT — 1 tool call, zero false alarms on normal physics hours.",
+        "explanation": "During normal physics data-taking, luminosity gradually decays so the L1 rate naturally drifts downward (33.5 kHz to 23.2 kHz). Meaning OFF spent 8 tool calls and falsely raised an alarm simply because min < max; Meaning ON applies the 10%-of-median rule in 1 call and avoids false alarms.",
         "source_log": "daq2/bench/results/20261212-172851-gpt-oss-20b-all-meaning-off.md (7a4fbeeb)",
     },
     {
@@ -476,6 +481,7 @@ RECORDED_COMPARISONS = (
         "on_tools": ["past_get_incident_timeline"],
         "on_answer": "06:01:15 rate dip -> 06:01:25–06:01:55 L1 rate 0 Hz -> 06:02:15 recorded stop reason BeamDump (caused by LHC) -> 06:02:58 HLTSTOPPED (held 410.6 s) -> 06:03:25 BEAM DUMP -> RAMP DOWN -> 06:10:01 GTHSTOPPED (longest stop step, held 944.7 s) + 06:10:02 fault set (Calorimeters) -> 06:25:46 fault cleared -> 06:28:09 NONE.",
         "on_verdict": "CORRECT — merges 6 streams in time order without inventing unrecorded causes (20/20 ON vs 6/20 OFF).",
+        "explanation": "When a shifter asks 'What happened?', the full picture spans trigger rates, LHC beam modes, stop reasons, Run Control states, and controller faults. Meaning OFF only listed state transitions and missed the LHC BeamDump, rate drop, and Calorimeters fault; Meaning ON merges all 6 streams in chronological order without guessing unrecorded causes.",
         "source_log": "daq2/bench/results/20261212-181436-gpt-oss-20b-all-meaning-off.md (a188ccfe)",
     },
     {
@@ -490,6 +496,7 @@ RECORDED_COMPARISONS = (
         "on_tools": ["past_get_incident_timeline"],
         "on_answer": "ATLAS stayed RUNNING, with L1 trigger rate dropping to 0 Hz at 00:14:45 CEST and RunCtrl.RootController fault set at 00:15 CEST (bad hosts reported). Order of events does not prove cause.",
         "on_verdict": "CORRECT — surfaces non-state-transition incidents invisible to get_state_transitions.",
+        "explanation": "Run Control stayed in RUNNING throughout this entire hour, even as the L1 trigger rate crashed to 0 Hz (00:14:45) and RootController raised a fault (00:15). Because no state transition happened, Meaning OFF reported 'no events'; Meaning ON inspects rates and faults alongside state changes so silent incidents are never missed.",
         "source_log": "daq2/bench/results/20261212-181436-gpt-oss-20b-all-meaning-off.md (4a71131d)",
     },
 )

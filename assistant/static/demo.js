@@ -146,6 +146,12 @@ function renderRecordedCard(rec) {
   grid.append(colOff, colOn);
   card.append(grid);
 
+  if (rec.explanation) {
+    const exp = el("div", "rec-explain");
+    exp.append(el("strong", "", "Why this matters: "), document.createTextNode(rec.explanation));
+    card.append(exp);
+  }
+
   const foot = el("div", "rec-foot");
   foot.append(el("span", "", "Source: " + rec.source_log));
   const tryBtn = el("button", "link-btn", "Try live (if P-BEAST is up) →");

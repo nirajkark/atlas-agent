@@ -440,6 +440,24 @@ pre {
   font-size: 14px;
   line-height: 1.5;
 }
+.explain-intro {
+  background: var(--acc-soft);
+  border: 1px solid var(--on-line);
+  border-radius: 9px;
+  padding: 11px 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fg);
+}
+.rec-explain {
+  background: var(--bg);
+  border-left: 3px solid var(--acc);
+  border-radius: 6px;
+  padding: 10px 13px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fg);
+}
 .rec-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--mut); }
 
 .kpi-grid {

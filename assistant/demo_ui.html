@@ -75,6 +75,9 @@
             <p class="sub">Real outputs captured from our verified <code>gpt-oss-20b</code> runs against archived 2025 ATLAS incidents (works even when CERN testbed P-BEAST is 503).</p>
           </div>
         </div>
+        <div class="explain-intro">
+          <strong>What is the Meaning Layer?</strong> Deterministic Python tools in our MCP server that translate raw ATLAS telemetry into agreed operational answers <em>before</em> the LLM sees the data. With <strong>Meaning OFF (35 tools)</strong>, the LLM only reads raw states, flags, and series and has to guess what they mean; with <strong>Meaning ON (44 tools)</strong>, domain tools apply exact TDAQ rules first so the LLM only reports verified conclusions.
+        </div>
         <div class="cat-row" id="rec-tabs" role="group" aria-label="Select recorded example"></div>
         <div id="rec-stage" class="rec-stage"></div>
       </div>
