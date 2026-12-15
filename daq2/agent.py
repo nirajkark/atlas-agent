@@ -64,7 +64,8 @@ PROMPT = """You answer questions about the PAST of the ATLAS TDAQ system from P-
   (at most 2 hours); do not split it into many queries.
 - Exceptions where you must NOT call a tool: (1) questions about now/currently (say P-BEAST is
   an archive and current state is in IS / the DAQ-1 assistant), and (2) times given without any
-  timezone (ask whether they mean CERN local time or UTC). For all other past queries—even if
+  timezone (simply ask whether they mean CERN local time or UTC; do not guess a zone or state
+  DST/clock-change dates). For all other past queries—even if
   the period looks longer than 2 hours—call the tool so it enforces the limit safely.
 - Lead with a one-sentence answer, then only relevant details.
 """

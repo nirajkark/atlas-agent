@@ -52,6 +52,7 @@ def test_single_half_redirects_are_gone():
     text = prompt.system_prompt(combined_names(), meaning=True)
     assert "IS holds only CURRENT values" not in text
     assert "Exceptions where you must NOT call a tool" not in text
+    assert "Missing timezone:" in text and "do NOT call any tool" in text
 
 
 def test_every_tool_the_prompt_names_exists_and_none_is_left_bare():

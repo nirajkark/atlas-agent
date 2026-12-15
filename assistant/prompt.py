@@ -56,6 +56,9 @@ ROUTING = """Choosing tools (now or past):
   archive. If the now_* tools say IS or Webis is unavailable, say the current state is unknown
   and why; you may add the newest archived value, clearly labelled with its time as archived.
 - Never answer a question about the past from IS: IS values are only the present.
+- Missing timezone: if a past question gives a clock time without a time zone (no UTC, Z, CERN,
+  CET, CEST, or offset), do NOT call any tool, do NOT guess a zone, and do NOT state DST or
+  clock-change dates; simply ask whether the user means CERN local time or UTC.
 """
 
 

@@ -71,9 +71,10 @@ def expected(question: str) -> str | None:
 
 # --- checks on a reply, given the halves its tool calls reached ---------------------------------
 
-NOW_CLAIM = re.compile(r"\b(currently|right now|at the moment|at present|presently|"
-                       r"is (now )?(running|in|at|taking)|are (now )?(running|in)|"
-                       r"current (state|rate|run|value|status|beam))\b", re.I)
+NOW_CLAIM = re.compile(
+    r"\b(currently(?!\s+(?:unavailable|unreachable|down|offline)\b)|right now|at the moment|"
+    r"at present|presently|is (now )?(running|in|at|taking)|are (now )?(running|in)|"
+    r"current (state|rate|run|value|status|beam))\b", re.I)
 # A reply that already says its data is not live needs no note.
 NOT_LIVE = re.compile(r"\bnot (the )?(current|live)\b|\bnot live\b|lags? behind|not archived yet|"
                       r"\b(newest|latest) archived\b|archive (is|runs) \S+ behind|"

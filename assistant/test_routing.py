@@ -64,6 +64,7 @@ def test_a_question_about_the_past_answered_from_is_gets_a_note():
     q = "Was ATLAS running at 08:00 CERN time on 20 October 2025?"
     assert routing.notes(q, "ATLAS is RUNNING.", {"now"}) == [routing.NOT_HISTORY]
     assert routing.notes(q, "ATLAS was in NONE.", {"past"}) == []
+    assert routing.notes(q, "The P-BEAST archive service is currently unavailable.", {"past"}) == []
 
 
 def test_a_comparison_that_read_only_one_half_gets_a_note():
