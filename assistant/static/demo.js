@@ -103,7 +103,6 @@ function renderPresets() {
     chip.title = c.question;
     chip.addEventListener("click", () => {
       pendingCue = c;
-      setMode(c.recommended_mode === "compare" && activeGroup === "reference" ? "compare" : "on");
       $("q").value = c.question;
       $("f").requestSubmit();
     });
@@ -226,6 +225,126 @@ function renderScoreboard() {
   });
 }
 
+function appendInline(parent, text) {
+  // Safe inline markdown: `code`, **bold**, *italic* (pure DOM nodes).
+  const re = /(`[^`]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) parent.append(document.createTextNode(text.slice(last, m.index)));
+    const tok = m[0];
+    if (tok.startsWith("`")) {
+      parent.append(el("code", "", tok.slice(1, -1)));
+    } else if (tok.startsWith("**")) {
+      parent.append(el("strong", "", tok.slice(2, -2)));
+    } else {
+      parent.append(el("em", "", tok.slice(1, -1)));
+    }
+    last = re.lastIndex;
+  }
+  if (last < text.length) parent.append(document.createTextNode(text.slice(last)));
+}
+
+function renderMarkdown(text, cls) {
+  const box = el("div", cls || "answer");
+  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+  let i = 0;
+
+  while (i < lines.length) {
+    const raw = lines[i];
+    const line = raw.trim();
+    if (!line) {
+      i++;
+      continue;
+    }
+
+    // Markdown table: | a | b | followed by | --- | --- |
+    if (line.startsWith("|") && i + 1 < lines.length && /^\|[\s:-]+(\|[\s:-]+)+\|?$/.test(lines[i + 1].trim())) {
+      const parseRow = (s) => s.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+      const table = el("table", "md-table");
+      const thead = el("thead");
+      const htr = el("tr");
+      parseRow(line).forEach((c) => {
+        const th = el("th");
+        appendInline(th, c);
+        htr.append(th);
+      });
+      thead.append(htr);
+      table.append(thead);
+      i += 2;
+      const tbody = el("tbody");
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        const tr = el("tr");
+        parseRow(lines[i]).forEach((c) => {
+          const td = el("td");
+          appendInline(td, c);
+          tr.append(td);
+        });
+        tbody.append(tr);
+        i++;
+      }
+      table.append(tbody);
+      box.append(table);
+      continue;
+    }
+
+    // Headings (#, ##, ###)
+    const hm = line.match(/^#{1,4}\s+(.+)$/);
+    if (hm) {
+      const h = el("div", "md-head");
+      appendInline(h, hm[1]);
+      box.append(h);
+      i++;
+      continue;
+    }
+
+    // Unordered list (-, *, •)
+    if (/^[-*•]\s+/.test(line)) {
+      const ul = el("ul", "md-list");
+      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+        const li = el("li");
+        appendInline(li, lines[i].trim().replace(/^[-*•]\s+/, ""));
+        ul.append(li);
+        i++;
+      }
+      box.append(ul);
+      continue;
+    }
+
+    // Ordered list (1. ...)
+    if (/^\d+\.\s+/.test(line)) {
+      const ol = el("ol", "md-list");
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        const li = el("li");
+        appendInline(li, lines[i].trim().replace(/^\d+\.\s+/, ""));
+        ol.append(li);
+        i++;
+      }
+      box.append(ol);
+      continue;
+    }
+
+    // Paragraph (join consecutive plain lines until blank/list/heading/table)
+    const p = el("p");
+    let first = true;
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^#{1,4}\s+/.test(lines[i].trim()) &&
+      !/^[-*•]\s+/.test(lines[i].trim()) &&
+      !/^\d+\.\s+/.test(lines[i].trim()) &&
+      !lines[i].trim().startsWith("|")
+    ) {
+      if (!first) p.append(el("br"));
+      appendInline(p, lines[i].trim());
+      first = false;
+      i++;
+    }
+    box.append(p);
+  }
+  return box;
+}
+
 function buildToolDrawer(calls) {
   const list = calls || [];
   if (!list.length) return null;
@@ -257,7 +376,7 @@ function fillPane(container, d, heading) {
         .join("\n")
         .trim()
     : d.answer;
-  container.append(el("div", "answer", cleanAnswer));
+  container.append(renderMarkdown(cleanAnswer, "answer"));
   (d.warnings || []).forEach((w) => container.append(el("div", "warn", w)));
 
   const meta = el("div", "meta-line");
