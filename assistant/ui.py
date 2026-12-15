@@ -156,7 +156,7 @@ def make_app(model: str, default_setup: str = "single", transport=None) -> Starl
     async def _check_live_is() -> dict:
         try:
             r = _structured_result(
-                await asyncio.wait_for(state["client"].call_tool("now_list_partitions", {}), 10))
+                await asyncio.wait_for(state["client"].call_tool("now_list_partitions", {}), 20))
             ok = bool(r.get("available"))
             return {
                 "healthy": ok,

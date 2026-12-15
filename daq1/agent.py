@@ -35,7 +35,7 @@ def server_transport(webis_url: str | None = None) -> PythonStdioTransport:
     this the server always used defaults (seen live: port 8081 went to 8080).
     """
     env = {"WEBIS_URL": webis_url or os.environ.get("WEBIS_URL", DEFAULT_WEBIS)}
-    for k in ("WEBIS_TZ", "WEBIS_REPLAY", "TDAQ_SERVER_LOG"):
+    for k in ("WEBIS_TZ", "WEBIS_REPLAY", "WEBIS_TIMEOUT", "TDAQ_SERVER_LOG"):
         if k in os.environ:
             env[k] = os.environ[k]
     return PythonStdioTransport(HERE / "server.py", env=env)

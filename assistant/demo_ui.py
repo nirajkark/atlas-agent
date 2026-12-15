@@ -233,7 +233,7 @@ def make_app(model: str, default_setup: str = "single",
         try:
             r = _structured_result(
                 await asyncio.wait_for(
-                    pools[True]["client"].call_tool("now_list_partitions", {}), 10))
+                    pools[True]["client"].call_tool("now_list_partitions", {}), 20))
             ok = bool(r.get("available"))
             return {
                 "healthy": ok,

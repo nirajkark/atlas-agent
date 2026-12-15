@@ -21,6 +21,8 @@ from vcr.errors import CannotOverwriteExistingCassetteException
 import cassette
 
 WEBIS_URL = os.environ.get("WEBIS_URL", "http://127.0.0.1:8080")
+DEFAULT_TIMEOUT = float(os.environ.get("WEBIS_TIMEOUT", "15.0"))
+LIST_OBJECTS_TIMEOUT = max(20.0, DEFAULT_TIMEOUT)
 # WEBIS_REPLAY=<cassette.json>: answer every request from a recording (cassette.py).
 if os.environ.get("WEBIS_REPLAY"):
     cassette.start(os.environ["WEBIS_REPLAY"])
@@ -120,10 +122,10 @@ def _url(path: str) -> str:
     return WEBIS_URL.rstrip("/") + quote(path, safe="/:.-_")
 
 
-def get_object(partition: str, server: str, obj: str, timeout: float = 5.0) -> dict:
+def get_object(partition: str, server: str, obj: str, timeout: float | None = None) -> dict:
     """Fetch one IS object. Raises WebisError on any failure."""
     url = object_url(partition, server, obj)
-    raw = _get_json(url, timeout)
+    raw = _get_json(url, DEFAULT_TIMEOUT if timeout is None else timeout)
     try:
         result = parse_object(raw)
     except ValueError as e:
@@ -132,24 +134,24 @@ def get_object(partition: str, server: str, obj: str, timeout: float = 5.0) -> d
     return result
 
 
-def list_partitions(timeout: float = 5.0) -> list[str]:
+def list_partitions(timeout: float | None = None) -> list[str]:
     """Names of all partitions known to IPC, e.g. ["initial", "mytest"]."""
     url = f"{WEBIS_URL.rstrip('/')}/info/current"
-    return _list_of(_get_json(url, timeout), str, url)
+    return _list_of(_get_json(url, DEFAULT_TIMEOUT if timeout is None else timeout), str, url)
 
 
-def list_servers(partition: str, timeout: float = 5.0) -> list[dict]:
+def list_servers(partition: str, timeout: float | None = None) -> list[dict]:
     """IS servers of a partition: [{name, owner, host, pid, time, ctime}, ...]."""
     p = _seg(partition, "partition")
     url = f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is"
-    return _list_of(_get_json(url, timeout), dict, url)
+    return _list_of(_get_json(url, DEFAULT_TIMEOUT if timeout is None else timeout), dict, url)
 
 
-def list_objects(partition: str, server: str, timeout: float = 10.0) -> list[dict]:
+def list_objects(partition: str, server: str, timeout: float | None = None) -> list[dict]:
     """Objects in one IS server: [{name, type, time}, ...]."""
     p, s = _seg(partition, "partition"), _seg(server, "server")
     url = f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is/{s}"
-    return _list_of(_get_json(url, timeout), dict, url)
+    return _list_of(_get_json(url, LIST_OBJECTS_TIMEOUT if timeout is None else timeout), dict, url)
 
 
 def _list_of(raw, kind: type, url: str) -> list:
