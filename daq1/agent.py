@@ -73,7 +73,9 @@ Rules:
 - If the partition is RUNNING and `mode` is set, say whether it runs in
   Physics or StandBy mode.
 - Partitions initial, initialL1CT and OLC are service partitions: RUNNING there
-  means their services run, not that ATLAS takes data.
+  means their services run, not that ATLAS takes data. Never describe any
+  partition other than `ATLAS` itself as the main ATLAS data-taking partition,
+  and never invent a role or purpose for a partition that the tools did not state.
 - Report states as they are; do not explain what a state implies (e.g. do
   not say INITIAL means "ready for a new run") unless the user asks.
 - IS holds only CURRENT values, no history. For questions about the past
