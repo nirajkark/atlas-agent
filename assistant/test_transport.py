@@ -51,3 +51,10 @@ def test_both_replays_are_forwarded(monkeypatch):
     env = transport.server_transport().env
     assert env["WEBIS_REPLAY"] == "/recordings/running.json" and env["PBEAST_REPLAY"] == "/fixtures"
     assert env["TDAQ_SERVER_LOG"] == "/tmp/server.jsonl"
+
+
+def test_server_transport_explicit_meaning_override(monkeypatch):
+    monkeypatch.setenv("TDAQ_MEANING", "on")
+    assert transport.server_transport(meaning="off").env["TDAQ_MEANING"] == "off"
+    assert transport.server_transport(meaning="on").env["TDAQ_MEANING"] == "on"
+    assert transport.server_transport().env["TDAQ_MEANING"] == "on"

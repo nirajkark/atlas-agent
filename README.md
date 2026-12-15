@@ -176,6 +176,7 @@ uv run python server.py                                            # combined 44
 uv run python agent.py -v                                          # interactive chat (now_* + past_*)
 uv run python agent.py --setup router -v -q "Is ATLAS running now, and was it at 08:00 CERN time on 20 October 2025?"
 uv run python ui.py                                                # unified local Web UI (http://127.0.0.1:8765)
+uv run python demo_ui.py                                           # supervisor demo console with live ON vs OFF compare
 ```
 
 See [assistant/README.md](assistant/README.md) for Stage 4 setups (`single`, `router`, `multi`), paired comparison benchmarks (`bench.compare`), and replay options (`WEBIS_REPLAY`, `PBEAST_REPLAY`, `TDAQ_MEANING`).

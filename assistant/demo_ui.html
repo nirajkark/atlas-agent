@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ATLAS TDAQ Assistant — Supervisor Demo Console</title>
+  <link rel="stylesheet" href="static/demo.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-row">
+          <h1>ATLAS TDAQ Assistant — Supervisor Demo</h1>
+          <span class="tag-ro">READ-ONLY</span>
+        </div>
+        <div class="pills" aria-live="polite">
+          <span class="pill" id="pill-is">Live IS (Webis): checking…</span>
+          <span class="pill" id="pill-pbeast">P-BEAST (Archive): checking…</span>
+          <span class="pill pill-meta" id="pill-model">Model: …</span>
+          <button type="button" class="btn-mini" id="refresh-status" title="Re-check Live IS and P-BEAST connections">Refresh</button>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Demo views">
+        <button type="button" class="tab active" id="tab-demo" role="tab" aria-selected="true" data-view="demo">Interactive Demo</button>
+        <button type="button" class="tab" id="tab-score" role="tab" aria-selected="false" data-view="score">Scoreboard &amp; Failure Gallery</button>
+      </nav>
+    </header>
+
+    <!-- View 1: Interactive Demo (Sidebar + Live/Compare Console) -->
+    <section id="view-demo" class="workspace">
+      <aside class="sidebar" id="sidebar" aria-label="Curated demo script">
+        <div class="side-head">
+          <h2>Demo Script &amp; Cases</h2>
+          <span class="mut" id="case-count"></span>
+        </div>
+        <div class="chapter-bar" id="chapters" role="group" aria-label="Filter by demo chapter"></div>
+        <div class="case-list" id="cases"></div>
+      </aside>
+
+      <main class="stage">
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="Meaning layer mode">
+            <button type="button" class="seg-btn active" data-mode="on">Meaning ON (44)</button>
+            <button type="button" class="seg-btn" data-mode="off">Meaning OFF (35)</button>
+            <button type="button" class="seg-btn seg-ab" data-mode="compare">Compare ON vs OFF</button>
+          </div>
+
+          <div class="toolbar-right">
+            <label class="setup-wrap" for="setup">
+              <span>Setup</span>
+              <select id="setup" aria-label="Stage 4 architecture setup">
+                <option value="single">A · Single (44 / 35)</option>
+                <option value="router">B · Router (half-scoped)</option>
+                <option value="multi">C · Multi-agent (2 specialists)</option>
+              </select>
+            </label>
+            <button type="button" id="toggle-side" title="Show or hide demo script sidebar">Hide script</button>
+            <button type="button" id="reset" title="Clear log and reset chat history">Clear</button>
+          </div>
+        </div>
+
+        <form id="f" class="ask-form">
+          <input id="q" maxlength="500" autocomplete="off" aria-label="Question"
+                 placeholder="Pick a curated case from the left, or type any live IS / P-BEAST / failure question…">
+          <button class="go" id="go" type="submit">Ask (Meaning ON)</button>
+          <button id="cancel" type="button" class="hidden">Cancel</button>
+        </form>
+
+        <div id="log" class="log" aria-live="polite">
+          <div class="empty-state" id="empty">
+            <strong>Ready for live demo.</strong>
+            Select any case in the left <em>Demo Script</em> panel — Chapter 2 cases automatically run a live side-by-side <strong>Meaning Layer OFF vs ON</strong> comparison, and Chapter 3 cases demonstrate safety, time-zone, window, and abstention guardrails.
+          </div>
+        </div>
+      </main>
+    </section>
+
+    <!-- View 2: Verified Scoreboard & Failure Gallery -->
+    <section id="view-score" class="score-view hidden" aria-label="Benchmark scoreboard and failure gallery">
+      <div class="kpi-grid" id="kpis"></div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Meaning Layer Proof: Same Model, ON vs OFF</h2>
+          <div class="legend">
+            <span><i class="swatch sw-on"></i>Meaning Layer ON</span>
+            <span><i class="swatch sw-off"></i>Meaning Layer OFF</span>
+          </div>
+        </div>
+        <div id="bars" class="bars"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Recorded Failure Gallery (Before vs After)</h2>
+          <span class="mut">Real incidents from P-BEAST archive &amp; live IS testbed</span>
+        </div>
+        <div id="failures" class="failure-grid"></div>
+      </div>
+    </section>
+  </div>
+
+  <script src="static/demo.js" defer></script>
+</body>
+</html>

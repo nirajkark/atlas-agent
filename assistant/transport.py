@@ -15,6 +15,8 @@ FORWARD = ("WEBIS_URL", "WEBIS_TZ", "WEBIS_REPLAY",                   # DAQ-1
            "TDAQ_SERVER_LOG")                                          # shared server call log
 
 
-def server_transport() -> PythonStdioTransport:
+def server_transport(meaning: str | None = None) -> PythonStdioTransport:
     env = {k: os.environ[k] for k in FORWARD if k in os.environ}
+    if meaning is not None:
+        env["TDAQ_MEANING"] = meaning
     return PythonStdioTransport(HERE / "server.py", env=env)

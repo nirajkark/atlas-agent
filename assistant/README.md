@@ -132,6 +132,26 @@ uv run python ui.py                          # http://127.0.0.1:8765 (default se
 uv run python ui.py --setup router --port 8765
 ```
 
+## Supervisor Demo Console (`demo_ui.py`)
+
+A dedicated localhost presentation UI for live supervisor demos (eduVPN + Webis SSH tunnel, or
+offline replay fixtures), kept separate from `ui.py`:
+- **True Meaning Layer ON (44 tools) vs OFF (35 tools)** backed by separate `TDAQ_MEANING=on` and
+  `TDAQ_MEANING=off` MCP server processes — supports both individual toggling and 1-click parallel
+  **Side-by-Side ON vs OFF Comparison** (`POST /api/compare`).
+- **Curated 6-chapter Demo Script sidebar** (`demo_catalog.py`): CERN reference baseline, Meaning
+  ON vs OFF A/B proofs (E4 taking-data, E5 fault, REF stale beam flag, E5 25s rate dip, E1
+  timeline), safety & guardrail conditions (read-only refusal, missing timezone, DST gap, seasonal
+  zone mismatch, >2 h window cap, causal "why" guard, archive lag, anti-overclaim), live IS,
+  unified Now vs Past routing, and ROS/summary/glossary tools.
+- **Scoreboard & Recorded Failure Gallery tab** displaying verified ON vs OFF benchmark bars,
+  safety KPIs, and real Before/After incident cards.
+
+```bash
+uv run python demo_ui.py                     # http://127.0.0.1:8765 (fixed model gpt-oss-20b)
+uv run python demo_ui.py --setup router --port 8766
+```
+
 ## Stage 5 Evaluation & Cross-Service Benchmark (`bench/stats.py`, `bench/both_questions.json`)
 
 - `bench/both_questions.json` + `bench/both_questions.py`: 12 paired live-vs-past comparison questions with programmatic answer checks.
