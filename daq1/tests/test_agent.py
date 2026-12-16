@@ -38,3 +38,30 @@ def test_greeting_and_tool_help_do_not_force_tool_calls():
     fake = FakeAgent("Hello Luigi! Which partition would you like to inspect?")
     r = asyncio.run(agent.answer(fake, "I am Luigi"))
     assert "Luigi" in r and fake.calls == 1
+
+
+def test_real_partition_names_are_added_to_the_prompt():
+    """Live check: "What run number is my_daq1 on?" was asked back 3/3 (name taken for an app)."""
+    p = agent.prompt_with_partitions(["initial", "my_daq1"])
+    assert p.startswith(agent.SYSTEM_PROMPT)
+    assert "initial, my_daq1." in p and "do not ask which partition" in p
+    assert agent.prompt_with_partitions([]) == agent.SYSTEM_PROMPT
+    many = agent.prompt_with_partitions([f"p{i}" for i in range(80)])
+    assert "(first 50 of 80)" in many and "p49" in many and "p50," not in many
+
+
+def test_known_partitions_reads_the_list_partitions_tool():
+    class Res:
+        structured_content = {"partitions": ["initial", "my_daq1"], "total": 2}
+
+    class Client:
+        async def call_tool(self, name, args):
+            assert name == "list_partitions"
+            return Res()
+
+    class Down:
+        async def call_tool(self, name, args):
+            raise RuntimeError("webis down")
+
+    assert asyncio.run(agent.known_partitions(Client())) == ["initial", "my_daq1"]
+    assert asyncio.run(agent.known_partitions(Down())) == []

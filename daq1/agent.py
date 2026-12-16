@@ -13,6 +13,7 @@ Run examples:
 from __future__ import annotations
 
 import argparse
+import json
 import asyncio
 import os
 import pathlib
@@ -108,7 +109,41 @@ TRACE = Trace(model="")
 mcp_tools = bridge.mcp_tools
 
 
-def build(model: str, tools, *, verbose: bool = False, seed: int | None = 0):
+MAX_PROMPT_PARTITIONS = 50
+
+
+async def known_partitions(client) -> list[str]:
+    """Partition names present in IS when the session starts ([] if Webis cannot be read)."""
+    try:
+        res = await client.call_tool("list_partitions", {})
+    except Exception:
+        return []
+    data = getattr(res, "structured_content", None) or {}
+    if not data and getattr(res, "content", None):
+        try:
+            data = json.loads(res.content[0].text)
+        except (ValueError, AttributeError, IndexError):
+            data = {}
+    names = data.get("partitions") if isinstance(data, dict) else None
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+
+
+def prompt_with_partitions(names: list[str]) -> str:
+    """The system prompt plus the real partition names, so a bare name is recognised as one."""
+    if not names:
+        return SYSTEM_PROMPT
+    shown = names[:MAX_PROMPT_PARTITIONS]
+    more = f" (first {len(shown)} of {len(names)})" if len(names) > len(shown) else ""
+    return SYSTEM_PROMPT + (
+        f"\nPartitions present in IS when this session started{more}: {', '.join(shown)}.\n"
+        "A question that names one of these, in any letter case, names that partition: pass it "
+        "to the tools and do not ask which partition. Names not in this list may still exist; "
+        "check them with the tools.\n"
+    )
+
+
+def build(model: str, tools, *, verbose: bool = False, seed: int | None = 0,
+          system_prompt: str = SYSTEM_PROMPT):
     TRACE.model = model
     kwargs = {"model": model, "base_url": AIGW_URL, "api_key": load_key(),
               "temperature": 0, "timeout": 120, "max_retries": 1}
@@ -117,7 +152,7 @@ def build(model: str, tools, *, verbose: bool = False, seed: int | None = 0):
     if verbose:
         kwargs["callbacks"] = [checks.VerboseLLMCallback(model)]
     llm = ChatOpenAI(**kwargs)
-    return create_agent(llm, tools, system_prompt=SYSTEM_PROMPT).with_config(
+    return create_agent(llm, tools, system_prompt=system_prompt).with_config(
         recursion_limit=checks.recursion_limit()
     )
 
@@ -155,7 +190,11 @@ async def main():
 
     async with Client(server_transport(args.webis)) as client:
         tools = await mcp_tools(client, args.verbose, TRACE.record)
-        agent = build(args.model, tools, verbose=args.verbose, seed=args.seed)
+        partitions = await known_partitions(client)
+        if args.verbose:
+            print(f"   [setup] partitions given to the model: {', '.join(partitions) or 'none'}")
+        agent = build(args.model, tools, verbose=args.verbose, seed=args.seed,
+                      system_prompt=prompt_with_partitions(partitions))
 
         if args.question:
             print(await answer(agent, args.question))
