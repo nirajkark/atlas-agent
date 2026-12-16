@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
-import functools
 
 from fastmcp import FastMCP
 from tdaq_common import servers as common_servers
@@ -17,7 +16,6 @@ from tdaq_common import tdaq
 
 import catalog
 from errors import PBeastError
-import freshness
 import pbeast
 import series
 import timeutil
@@ -36,27 +34,10 @@ LAST_N_LOOKBACK_DAYS = 365      # max lookback for 1-call newest archived point 
 
 LOOK_BACK = timedelta(minutes=15)
 RATE_LOOK_BACK = timedelta(minutes=2)
-RUN_STALENESS = timeutil.MAX_WINDOW
-RUN_PREV = int(RUN_STALENESS.total_seconds())
+RUN_PREV = int(timeutil.MAX_WINDOW.total_seconds())
 NO_RUN_STATES = ("NONE", "INITIAL", "CONFIGURED", "CONNECTED")
 
-
-def _wrap_lag(fn):
-    @functools.wraps(fn)
-    def with_lag(*args, **kwargs):
-        try:
-            r = fn(*args, **kwargs)
-        except PBeastError as e:
-            r = e.as_dict()
-        return freshness._add_lag(r, kwargs, freshness_fn=freshness._freshness)
-    return with_lag
-
-
-_base_tool = common_servers.read_only_tool(mcp, PBeastError, lambda e: e.as_dict())
-
-
-def tool(fn):
-    return _base_tool(_wrap_lag(fn))
+tool = common_servers.read_only_tool(mcp, PBeastError, lambda e: e.as_dict())
 
 
 # ---------------------------------------------------------------- helpers
@@ -128,25 +109,6 @@ def _state_at(partition: str, t: datetime, look_ahead: timedelta = timedelta(sec
     b = min(b, timeutil.now())
     segs, src = _load(partition, *catalog.run_control(partition), a, b)
     at = series.value_at(segs, t)
-    if at.known and at.value == "RUNNING":
-        near_endpoint = (
-            (at.seen is not None and abs(t - at.seen) <= series.MAX_STALENESS)
-            or (at.after is not None and abs(at.after - t) <= series.MAX_STALENESS)
-        )
-        if not near_endpoint:
-            near = pbeast.read_updates(
-                src["series"],
-                timeutil.to_seconds(t - series.MAX_STALENESS),
-                timeutil.to_seconds(t + series.MAX_STALENESS) + 1,
-            )
-            if not near and timeutil.now() - t > series.MAX_STALENESS:
-                at = series.At(
-                    False,
-                    None,
-                    "RUNNING was archived before and after, but nothing was published within 5 minutes of this time",
-                    at.seen,
-                    at.after,
-                )
     return at, segs, src
 
 
@@ -160,12 +122,6 @@ def pbeast_health(list_servers: bool = False) -> dict:
     if list_servers:
         r["servers"] = [s.get("name") for s in h.get("servers", [])]
     return r
-
-
-@tool
-def get_data_freshness(refresh: bool = False) -> dict:
-    """Newest archived timestamp and lag behind now (cached 10 min; `refresh=true` skips cache)."""
-    return freshness._freshness(refresh)
 
 
 @tool
@@ -640,24 +596,6 @@ def get_state_durations(partition: str, start: str, end: str, timezone: str = ""
     a, b = _window(start, end, timezone)
     segs, src = _load(part, *catalog.run_control(part), a, b)
     total = series.durations(segs, a, b)
-    silent = 0.0
-    for i, s in enumerate(segs):
-        nxt = segs[i + 1].start if i + 1 < len(segs) else b
-        lo = max(s.start, a)
-        hi = min(nxt, b, s.end + series.MAX_STALENESS)
-        if s.value == "RUNNING" and hi > lo:
-            ups = [
-                timeutil.from_millis(m)
-                for m in pbeast.read_updates(
-                    src["series"], timeutil.to_seconds(lo), timeutil.to_seconds(hi) + 1
-                )
-            ]
-            seg_silent = sum((y - x).total_seconds() for x, y in series.silent_gaps(ups, lo, hi))
-            silent += min(seg_silent, (hi - lo).total_seconds())
-    if silent:
-        deduct = min(silent, total.get("RUNNING", 0.0))
-        total["RUNNING"] = max(0.0, total.get("RUNNING", 0.0) - deduct)
-        total["unknown"] = total.get("unknown", 0.0) + deduct
     return {"partition": part, "available": bool(segs), "seconds_per_state": total, **src}
 
 
@@ -691,7 +629,7 @@ def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
     def _read_run_field(key: str):
         try:
             segs, src = _load(part, *catalog.SERIES[key], a, b, prev=RUN_PREV)
-            at = series.value_at(segs, t, RUN_STALENESS)
+            at = series.value_at(segs, t)
             return {
                 "available": at.known,
                 "value": at.value,
@@ -931,7 +869,7 @@ def get_controllers_at(partition: str, time: str, timezone: str = "",
 
 @tool
 def get_lhc_at(time: str, timezone: str = "") -> dict:
-    """Archived LHC beam mode, stable-beams flag, energy, message, fill, luminosity, and pile-up."""
+    """Archived LHC beam energy (GeV) and stable-beams flag from `initial` (per `ATLAS.html`/`ATLAS.js`)."""
     t = _parse_past_instant(time, timezone)
     a, b = t - LOOK_BACK, t + timedelta(seconds=1)
     timeutil.check_window(a, b)
@@ -940,7 +878,7 @@ def get_lhc_at(time: str, timezone: str = "") -> dict:
         part, c, attr, o, meaning = catalog.CONDITIONS[key]
         try:
             segs, src = _load(part, c, attr, o, a, b, prev=RUN_PREV)
-            at = series.value_at(segs, t, RUN_STALENESS)
+            at = series.value_at(segs, t)
             val = tdaq.sanitize_text(at.value, max_len=400, sep=" / ") if isinstance(at.value, str) else at.value
             return {
                 "available": at.known,

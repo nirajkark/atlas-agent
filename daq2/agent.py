@@ -73,8 +73,7 @@ Rules:
   - Controllers, faults, busy controllers, and transition times -> `get_controllers_at`.
   - Rates, rate statistics, counters, stream rates -> `get_rates_at`, `get_rate_statistics`,
     `get_counter_change`, `get_stream_rates_at`.
-  - LHC beam conditions -> `get_lhc_at`.
-  - Archive freshness -> `get_data_freshness`.
+  - LHC beam energy & stable-beams flag (`initial`) -> `get_lhc_at`.
   - General discovery & raw series -> `list_partitions`, `list_classes`, `list_attributes`,
     `list_objects`, `list_known_series`, `get_known_series`, `get_series`.
 - Timestamps: CERN time / CERN local time -> pass `timezone='CERN'`. Copy `cern_local` or `utc`

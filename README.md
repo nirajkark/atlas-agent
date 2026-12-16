@@ -32,7 +32,6 @@ atlas-agent/
 │   ├── validation.py
 │   ├── catalog.py
 │   ├── series.py
-│   ├── freshness.py
 │   ├── server.py
 │   ├── agent.py
 │   └── tests/

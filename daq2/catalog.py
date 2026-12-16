@@ -1,7 +1,8 @@
 """Named P-BEAST series mappings: `(IS class, attribute, object)`.
 
-All entries below were observed against the CERN P-BEAST archive and are listed explicitly in
-`docs/ASSUMPTIONS_FOR_SUPERVISOR.md` for supervisor verification.
+Entries match the ATLAS Run Status page (`ATLAS(1).html` / `ATLAS(1).js`) and the Grafana
+"Basic Dashboard for ATLAS" referenced in `instructions-NepalGroup-1.pdf`.
+See `docs/ASSUMPTIONS_FOR_SUPERVISOR.md` for verification status.
 """
 
 from types import MappingProxyType
@@ -47,17 +48,16 @@ def series(name: str, partition: str) -> tuple[str, str, str]:
     return SERIES[name]
 
 
-# LHC and luminosity series archived in fixed partitions (`initial` / `OLC`).
+# LHC beam series verified directly in `ATLAS(1).html` (lines 25, 27) & `ATLAS(1).js` (lines 376-384).
 CONDITIONS = MappingProxyType({
-    "beam_mode": ("initial", "DdcStringInfo", "value", "LHC.BeamMode", "LHC beam mode"),
-    "stable_beams": ("initial", "DdcIntInfo", "value", "LHC.StableBeamsFlag", "LHC stable beams flag"),
-    "beam_energy": ("initial", "DdcFloatInfo", "value", "LHC.BeamEnergy", "LHC beam energy (GeV)"),
-    "lhc_message": ("initial", "DdcStringInfo", "value", "LHC.LHCPage1Msg", "LHC operator message"),
-    "fill_number": ("OLC", "FillSummary", "FillNumber", "OLC2COOL-OUT.FillSummary", "LHC fill number"),
-    "luminosity": ("OLC", "OCLumi", "CalibLumi", "OLC.OLCApp/ATLAS_PREFERRED_Inst",
-                   "ATLAS preferred instantaneous luminosity"),
-    "pileup_mu": ("OLC", "OCLumi", "Mu", "OLC.OLCApp/ATLAS_PREFERRED_Inst",
-                  "mean interactions per bunch crossing"),
+    "stable_beams": (
+        "initial", "DdcIntInfo", "value", "LHC.StableBeamsFlag",
+        "LHC stable beams flag (1 = stable beams in ATLAS.js)",
+    ),
+    "beam_energy": (
+        "initial", "DdcFloatInfo", "value", "LHC.BeamEnergy",
+        "LHC beam energy (GeV, per ATLAS.js)",
+    ),
 })
 
 RATES = MappingProxyType({
