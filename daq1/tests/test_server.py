@@ -152,3 +152,21 @@ def test_transition_time_unit_comes_from_the_is_description(monkeypatch):
     r = call("get_run_state", partition="initial")
     assert "transition_time_seconds" not in r
     assert r["transition_time_unit"].startswith("not stated by IS")
+
+
+def test_unset_is_time_is_not_reported_as_1970(monkeypatch):
+    """IS writes an unset time as epoch 0 without leading zeros: `1/1/70 01:00:00`."""
+    for unset in ("1/1/70 01:00:00", "1/1/70 01:00:00.000000", "01/01/70 01:00:00", ""):
+        assert server.is_time(unset) is None
+        assert server.is_instant(unset) is None
+    assert server.is_time("20/11/26 10:00:00") == "20/11/26 10:00:00"
+    assert server.is_instant("2/3/26 10:00:00")["cern_local"] == "2026-03-02 10:00:00 CET"
+
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["ATLAS"])
+    monkeypatch.setattr(webis, "get_object", lambda p, s, o: {
+        "name": "RunParams.RunParams", "type": "RunParams", "updated": "20/11/26 10:00:00",
+        "attributes": {"run_number": 1, "timeSOR": "20/11/26 09:00:00", "timeEOR": "1/1/70 01:00:00"},
+        "descriptions": {}, "source": URL})
+    r = call("get_run_info", partition="ATLAS")
+    assert r["start_of_run_time"]["cern_local"] == "2026-11-20 09:00:00 CET"
+    assert r["end_of_run"] is None and r["end_of_run_time"] is None

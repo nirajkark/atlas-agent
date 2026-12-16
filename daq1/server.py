@@ -24,7 +24,6 @@ import webis
 
 mcp = FastMCP("ATLAS TDAQ DAQ-1 (Live IS via Webis)")
 
-EPOCH_ZERO_PREFIX = "01/01/70"
 TZ_NOTE = "local time of the Webis server (not converted)"
 WEBIS_TZ = os.environ.get("WEBIS_TZ", "Europe/Zurich")
 MAX_PARTITIONS_CHECKED = 50
@@ -46,9 +45,26 @@ tool = common_servers.read_only_tool(mcp, webis.WebisError, _error_dict)
 
 # ---------------------------------------------------------------- helpers
 
+def _parse_is_time(value) -> datetime | None:
+    """Naive datetime of an IS timestamp ('D/M/YY HH:MM:SS[.us]'), or None if unreadable."""
+    for fmt in ("%d/%m/%y %H:%M:%S.%f", "%d/%m/%y %H:%M:%S"):
+        try:
+            return datetime.strptime(str(value).strip(), fmt)
+        except ValueError:
+            continue
+    return None
+
+
 def is_time(value):
-    """Return IS timestamp string, or None if IS holds the unset epoch-0 placeholder."""
-    if not value or str(value).startswith(EPOCH_ZERO_PREFIX):
+    """Return the IS timestamp string, or None when IS holds its "unset" value.
+
+    IS writes an unset time as epoch 0 in the Webis host's local time, e.g. `1/1/70 01:00:00`
+    (no leading zeros), so the date is checked after parsing rather than by string prefix.
+    """
+    if not value:
+        return None
+    dt = _parse_is_time(value)
+    if dt is not None and (dt.year, dt.month, dt.day) == (1970, 1, 1):
         return None
     return value
 
@@ -58,13 +74,10 @@ def is_instant(value) -> dict | None:
     value = is_time(value)
     if not value:
         return None
-    for fmt in ("%d/%m/%y %H:%M:%S.%f", "%d/%m/%y %H:%M:%S"):
-        try:
-            dt = datetime.strptime(str(value), fmt)
-        except ValueError:
-            continue
-        return tdaq.describe(dt.replace(tzinfo=ZoneInfo(WEBIS_TZ)))
-    return None
+    dt = _parse_is_time(value)
+    if dt is None:
+        return None
+    return tdaq.describe(dt.replace(tzinfo=ZoneInfo(WEBIS_TZ)))
 
 
 def _transition_unit(obj: dict, value) -> dict:
