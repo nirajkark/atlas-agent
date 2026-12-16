@@ -108,3 +108,14 @@ def test_spaced_dmy_date_before_clock_time_is_grounded_and_fabricated_caught():
     assert ungrounded("Current as of **15\u202f12\u202f26\u202f07:58:05\u202fCET**.", src) == []
     assert ungrounded("Current as of 15 12 29 07:58:05 CET.", src) == ["15 12 29"]
     assert ungrounded("Ready\u20114\u2011Physics is not published.", src) == []
+
+
+def test_table_row_numbers_are_not_checked_but_real_first_columns_are():
+    """Live DAQ-2 run: a 10-row transitions table had its row numbers 3..9 flagged."""
+    src = sources_of("last transitions", [{"run_number": 497727}])
+    rows = "\n".join(f"| {i} | 2026-07-03 11:45:28 CEST | STOP |" for i in range(1, 11))
+    table = "| # | Time | Transition |\n|---|---|---|\n" + rows
+    assert not [x for x in ungrounded(table, src) if x.isdigit() and int(x) <= 10]
+    # A first column that is not 1, 2, 3 ... holds data and stays checked.
+    runs = "| Run | Type |\n|---|---|\n| 497727 | Physics |\n| 497999 | Physics |"
+    assert ungrounded(runs, src) == ["497999"]

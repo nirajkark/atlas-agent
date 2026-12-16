@@ -71,6 +71,8 @@ DURATION_PROSE = re.compile(
     re.I,
 )
 LIST_MARK = re.compile(r"^\s*\d+[.)]\s", re.M)
+# First cell of a markdown table row ("| 3 | ..."); masked only when the column counts 1, 2, 3 ...
+TABLE_INDEX = re.compile(r"^\s*\|\s*(\d{1,3})\s*\|", re.M)
 # Hyphenated identifiers like "Ready-4-Physics" (distinct from numeric ranges/negatives).
 HYPHEN_IDENT = re.compile(r"\b[A-Za-z]+-\d+-[A-Za-z]+\b")
 # Unit factors a model may apply to a tool value (k, M, G, %, s -> min/h, h -> min ...).
@@ -254,6 +256,8 @@ def ungrounded(answer: str, sources: str) -> list[str]:
     for m in LIST_MARK.finditer(text):
         used.append(m.span())
 
+    used.extend(_table_index_spans(text))
+
     for m in HYPHEN_IDENT.finditer(text):
         used.append(m.span())
 
@@ -284,6 +288,30 @@ def ungrounded(answer: str, sources: str) -> list[str]:
         if not _close(x, written, values):
             bad.append(m[0])
     return bad
+
+
+def _table_index_spans(text: str) -> list[tuple[int, int]]:
+    """Spans of a table's row-number column: first cells that count 1, 2, 3 ... in order.
+
+    A first column holding real values (run numbers, counts) does not count 1..n and stays checked.
+    """
+    spans, run = [], []
+    last_line = None
+    for m in TABLE_INDEX.finditer(text):
+        line = text.count("\n", 0, m.start())
+        if run and line != last_line + 1:
+            spans += _counting(run)
+            run = []
+        run.append(m)
+        last_line = line
+    spans += _counting(run)
+    return spans
+
+
+def _counting(rows) -> list[tuple[int, int]]:
+    if rows and [int(m[1]) for m in rows] == list(range(1, len(rows) + 1)):
+        return [m.span(1) for m in rows]
+    return []
 
 
 def _duration(h: int, m: int, s: int, has_s: bool, secs: set[float]) -> bool:
