@@ -40,3 +40,10 @@ def test_pasted_table_greeting_and_tool_meta_skip_dummy_calls():
     fake_meta = FakeAgent("`get_series` fetches raw archived points for one IS attribute.")
     r_m = asyncio.run(agent.answer(fake_meta, "what these tools are needed for? - `get_series`"))
     assert "get_series" in r_m and fake_meta.calls == 1
+
+
+def test_prompt_counts_a_bare_partition_name_as_naming_it():
+    """"Was ATLAS running ...?" names the partition; the agent must not ask which one."""
+    p = agent.SYSTEM_PROMPT
+    assert "NEVER default to ATLAS" in p
+    assert "A partition name used on its own counts as naming it" in p
