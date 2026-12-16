@@ -290,19 +290,47 @@ def read_is_object(partition: str, server: str, object_name: str) -> dict:
 
 # ---------------------------------------------------------------- Run Control & RunParams
 
+def _mode(part: str) -> dict:
+    """Physics/StandBy mode of a RUNNING partition, as the Run Status page header shows it
+    (`ATLAS.js` printHeader: `RunParams.Ready4Physics.ready4physics` True -> Physics, else StandBy).
+    When IS does not publish the object (e.g. a local test partition), the mode is unknown."""
+    try:
+        o = webis.get_object(part, "RunParams", "Ready4Physics")
+    except webis.WebisError as e:
+        return {"mode": None, "mode_note": f"Ready4Physics not available ({e.code}): mode unknown"}
+    v = o["attributes"].get("ready4physics")
+    if isinstance(v, str):
+        v = {"true": True, "false": False}.get(v.strip().lower(), v)
+    if not isinstance(v, bool):
+        return {"mode": None, "ready4physics": v,
+                "mode_note": "RunParams.Ready4Physics has no true/false ready4physics: mode unknown"}
+    return {"mode": "Physics" if v else "StandBy", "ready4physics": v}
+
+
+def _header(part: str, state: str | None, mode: str | None = None) -> str:
+    """The Run Status page header sentence (`ATLAS.js` printHeader) for this partition."""
+    if state == "RUNNING":
+        return (f"{part} is running in {mode} mode" if mode
+                else f"{part} is running (Physics/StandBy mode unknown)")
+    return f"{part} is not running (RC state={state or 'NONE'})"
+
+
 def _run_state_for(part: str) -> dict:
     ctl = tdaq.root_controller(part)
     obj = webis.get_object(part, "RunCtrl", ctl)
     a = obj["attributes"]
     if not a.get("state"):
         return {**_missing_attribute(part, obj, "state"), "running": None}
+    mode = _mode(part) if a["state"] == "RUNNING" else {}
     return {
         "partition": part,
         "available": True,
         "present_in_is": True,
+        "header": _header(part, a["state"], mode.get("mode")),
         "controller": ctl,
         "state": a["state"],
         "running": a["state"] == "RUNNING",
+        **mode,
         "busy": a.get("busy"),
         "fault": a.get("fault"),
         "transitioning": a.get("transitioning"),
@@ -336,6 +364,7 @@ def _not_in_is(err: dict) -> dict:
         "partition": name,
         "available": True,
         "present_in_is": False,
+        "header": _header(name, None),
         "state": None,
         "running": False,
         "detail": (f"Partition {name!r} is not present in IS (Webis) now, so it has no Run Control "
@@ -348,7 +377,8 @@ def _not_in_is(err: dict) -> dict:
 
 @tool
 def get_run_state(partition: str) -> dict:
-    """Current Run Control state of a partition (`state`, `busy`, `fault`, `current_transition`,
+    """Current Run Control state of a partition, with the Run Status page `header` sentence and,
+    when RUNNING, the Physics/StandBy `mode` (`state`, `busy`, `fault`, `current_transition`,
     `last_transition`, `last_cmd`, `transition_time`, `error_reasons`, `bad_children`, `is_updated`).
     `partition` is required and matched case-insensitively. A partition not present in IS is
     reported as not running.

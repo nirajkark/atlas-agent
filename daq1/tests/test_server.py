@@ -196,3 +196,44 @@ def test_partition_absent_from_is_is_reported_as_not_running(monkeypatch):
     for bad in ("", "example", "<partition>"):
         r = call("get_run_state", partition=bad)
         assert r["available"] is False and "running" not in r
+
+
+def _state_obj(state):
+    return {"name": "RunCtrl.RootController", "type": "RCStateInfo", "updated": "20/11/26 10:00:00",
+            "attributes": {"state": state}, "descriptions": {}, "source": URL}
+
+
+def test_run_state_header_and_physics_standby_mode_follow_atlas_js(monkeypatch):
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["ATLAS"])
+    r4p = {"value": True}
+
+    def fake_obj(p, s, o):
+        if o == "Ready4Physics":
+            if r4p["value"] is None:
+                raise webis.WebisError("not_found", "No such object", URL)
+            return {"name": "RunParams.Ready4Physics", "type": "Ready4PhysicsInfo",
+                    "updated": "20/11/26 10:00:00", "attributes": {"ready4physics": r4p["value"]},
+                    "descriptions": {}, "source": URL}
+        return _state_obj(state["value"])
+
+    state = {"value": "RUNNING"}
+    monkeypatch.setattr(webis, "get_object", fake_obj)
+
+    r = call("get_run_state", partition="ATLAS")
+    assert r["mode"] == "Physics" and r["header"] == "ATLAS is running in Physics mode"
+
+    r4p["value"] = "False"
+    r = call("get_run_state", partition="ATLAS")
+    assert r["mode"] == "StandBy" and r["header"] == "ATLAS is running in StandBy mode"
+
+    r4p["value"] = None   # not published, e.g. a local test partition: unknown, never guessed
+    r = call("get_run_state", partition="ATLAS")
+    assert r["mode"] is None and "unknown" in r["header"] and "not_found" in r["mode_note"]
+
+    state["value"] = "CONFIGURED"
+    r = call("get_run_state", partition="ATLAS")
+    assert r["header"] == "ATLAS is not running (RC state=CONFIGURED)" and "mode" not in r
+
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial"])
+    r = call("get_run_state", partition="ATLAS")
+    assert r["header"] == "ATLAS is not running (RC state=NONE)"
