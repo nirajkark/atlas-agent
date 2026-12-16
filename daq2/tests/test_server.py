@@ -159,3 +159,34 @@ def test_get_state_at_summary_says_when_running_started(monkeypatch):
                             "it entered RUNNING at 2025-10-20 08:16:28 CEST.")
     r = call("get_state_at", partition="ATLAS", time="2025-10-20T08:20", timezone="CERN")
     assert r["summary"] == "ATLAS was RUNNING at 2025-10-20 08:20:00 CEST."
+
+
+def test_controllers_at_refuses_a_regex_query_over_a_big_partition(monkeypatch):
+    """No regexps over big partitions: count the controllers first, ask for one if too many."""
+    monkeypatch.setattr(pbeast, "partitions", lambda: ["ATLAS"])
+    monkeypatch.setattr(pbeast, "objects", lambda *a: [f"RunCtrl.App{i}" for i in range(101)])
+    t_ms = int(datetime(2025, 10, 20, 6, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    calls = []
+
+    def fake_read(sid, a, b, prev_seconds=60, regexp=False):
+        calls.append((sid, regexp))
+        value = {"state": "RUNNING", "fault": True}.get(sid.split(".")[2])
+        return [{"target": sid, "datapoints": [[t_ms - 5_000, value]]}] if value is not None else []
+
+    monkeypatch.setattr(pbeast, "read_series", fake_read)
+    r = call("get_controllers_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN")
+    assert r["available"] is False and r["reason"] == "too_many_objects"
+    assert calls == []
+
+    r = call("get_controllers_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN",
+             controller="RunCtrl.HLT")
+    assert r["available"] is True and r["total_controllers"] == 1
+    assert r["controllers"][0] == {"controller": "HLT", "state": "RUNNING", "fault": True,
+                                   "busy": None, "transition_time": None,
+                                   "last_transition": None, "current_transition": None}
+    assert calls and not any(regexp for _, regexp in calls)
+    assert all(sid.endswith(".RunCtrl.HLT") for sid, _ in calls)
+
+
+def test_last_n_search_reach_is_bounded():
+    assert server.LAST_N_MAX_CHUNKS <= 6 and server.LAST_N_LOOKBACK_DAYS <= 31

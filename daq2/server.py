@@ -27,10 +27,10 @@ MAX_LIST = 100
 MAX_LISTED = 100
 MAX_SEGMENTS = 50
 MAX_SEGMENTS_HARD = 500
-MAX_CONTROLLERS = 500
+MAX_CONTROLLERS = 100           # no regex query over more run controllers than this
 MAX_STREAMS = 50
-LAST_N_MAX_CHUNKS = 12          # max 2h backward chunks for last_n (see ASSUMPTIONS)
-LAST_N_LOOKBACK_DAYS = 365      # max lookback for 1-call newest archived point lookup (see ASSUMPTIONS)
+LAST_N_MAX_CHUNKS = 6           # at most 6 readSeries calls of <= 2 h each for last_n
+LAST_N_LOOKBACK_DAYS = 30       # prevInterval of the newest-point lookup (one call)
 
 LOOK_BACK = timedelta(minutes=15)
 RATE_LOOK_BACK = timedelta(minutes=2)
@@ -818,10 +818,13 @@ def get_stream_rates_at(partition: str, time: str, timezone: str = "") -> dict:
 
 
 @tool
-def get_controllers_at(partition: str, time: str, timezone: str = "",
+def get_controllers_at(partition: str, time: str, timezone: str = "", controller: str = "",
                        only_faults: bool = False, only_busy: bool = False) -> dict:
     """Archived Run Control applications of `partition` at a time (`state`, `fault`, `busy`,
     `transition_time`, `last_transition`, `current_transition`).
+
+    Pass `controller` (e.g. 'RootController' or 'HLT') to read one controller. Without it, all
+    controllers are read in one query, which is refused for partitions with more than 100.
     """
     part, err = validation.resolve_partition(partition)
     if err is not None:
@@ -829,20 +832,45 @@ def get_controllers_at(partition: str, time: str, timezone: str = "",
     t = _parse_past_instant(time, timezone)
     a, b = t - LOOK_BACK, t + timedelta(seconds=1)
     timeutil.check_window(a, b)
+    b = min(b, timeutil.now())
     read_s, read_e = timeutil.to_seconds(a), timeutil.to_seconds(b)
-
-    def _read_rc(attr: str):
-        sid = pbeast.series_id(part, "RCStateInfo", attr, r"RunCtrl\..*")
-        out = {}
-        for item in pbeast.read_series(sid, read_s, read_e, prev_seconds=60, regexp=True):
-            name = item["target"].split(".", 3)[-1].removeprefix("RunCtrl.")
-            at = series.value_at(series.segments(series.points([item])), t)
-            if at.known:
-                out[name] = at.value
-        return out
-
     attrs = ("state", "fault", "busy", "transitionTime", "lastTransitionName", "currentTransitionName")
-    fetched = _parallel_map(attrs, _read_rc)
+
+    if (controller or "").strip():
+        name, err = validation.validate_required_arg(controller, "controller")
+        if err is not None:
+            return err
+        short = name.removeprefix("RunCtrl.")
+
+        def _read_one(attr: str):
+            segs, _ = _load(part, "RCStateInfo", attr, "RunCtrl." + short, a, b)
+            at = series.value_at(segs, t)
+            return {short: at.value} if at.known else {}
+
+        fetched = _parallel_map(attrs, _read_one)
+    else:
+        # Count first (one cheap name lookup) and refuse a regex query over a big partition.
+        names = pbeast.objects(part, "RCStateInfo", "state", read_s, read_e)
+        if len(names) > MAX_CONTROLLERS:
+            raise PBeastError(
+                "too_many_objects",
+                f"{part} has {len(names)} run controllers archived around this time, more than "
+                f"{MAX_CONTROLLERS} that are read in one query. Ask the user which controller to "
+                "read and pass it as `controller`; for the top controller's state use get_state_at.",
+            )
+
+        def _read_rc(attr: str):
+            sid = pbeast.series_id(part, "RCStateInfo", attr, r"RunCtrl\..*")
+            out = {}
+            for item in pbeast.read_series(sid, read_s, read_e, prev_seconds=60, regexp=True):
+                name = item["target"].split(".", 3)[-1].removeprefix("RunCtrl.")
+                at = series.value_at(series.segments(series.points([item])), t)
+                if at.known:
+                    out[name] = at.value
+            return out
+
+        fetched = _parallel_map(attrs, _read_rc)
+
     all_names = sorted(set().union(*(d.keys() for d in fetched.values())))
     rows = [
         {
@@ -856,6 +884,15 @@ def get_controllers_at(partition: str, time: str, timezone: str = "",
         }
         for name in all_names
     ]
+    if not rows:
+        return {
+            "partition": part,
+            "time": timeutil.describe(t),
+            "available": False,
+            "reason": "no_data",
+            "detail": "no run controller values archived in the 15 minutes before this time",
+            "source": f"{pbeast.base_url()}/tdaq/pbeast/readSeries",
+        }
     faulted = [r for r in rows if r["fault"] is True]
     busy_rows = [r for r in rows if r["busy"] is True]
     timed = [
