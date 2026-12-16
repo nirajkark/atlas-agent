@@ -55,3 +55,4 @@ assistant/bench/results/raw/
 
 # Webis recordings of our partition (hostnames, application names): keep local
 daq1/bench/cassettes/
+benchmarks/results/

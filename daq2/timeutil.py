@@ -9,7 +9,16 @@ from tdaq_common import tdaq
 from errors import PBeastError
 
 CERN = tdaq.CERN
-ALIASES = {"cern": "Europe/Zurich", "geneva": "Europe/Zurich", "utc": "UTC", "z": "UTC"}
+ALIASES = {
+    "cern": "Europe/Zurich",
+    "cern_local": "Europe/Zurich",
+    "cern local": "Europe/Zurich",
+    "cern time": "Europe/Zurich",
+    "cern local time": "Europe/Zurich",
+    "geneva": "Europe/Zurich",
+    "utc": "UTC",
+    "z": "UTC",
+}
 
 FIXED = {"CET": timezone(timedelta(hours=1)), "CEST": timezone(timedelta(hours=2))}
 

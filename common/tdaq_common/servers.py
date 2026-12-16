@@ -1,11 +1,15 @@
-"""Server side, shared by both MCP servers: one way to register read-only tools.
+"""Reusable read-only MCP tool wrapper shared by all DAQ MCP servers (DAQ-WP2).
 
-Every tool registered with `read_only_tool`
-- is annotated read-only (the clients behind it only send GET requests);
-- turns the server's own error type into available=false with the reason, never a state;
-- has long free text cut (LHC messages, *Full XML), so one reply cannot flood the model;
-- is logged, one JSON line per call, if TDAQ_SERVER_LOG names a file.
+Every tool registered with `read_only_tool`:
+- is annotated read-only (the underlying clients only send HTTP GET requests);
+- converts the service's own error type into `available=false` with a machine-readable reason;
+- caps oversized strings, lists, dicts, and total reply bytes so one call cannot flood the LLM;
+- attaches backend HTTP queries recorded during the call (`_debug_queries`) so CLI `-v` mode
+  can display the exact Webis or P-BEAST query without polluting the LLM prompt;
+- optionally appends one JSON line per call when `TDAQ_SERVER_LOG` points to a file.
 """
+
+from __future__ import annotations
 
 import functools
 import inspect
@@ -19,21 +23,42 @@ from . import provenance
 READ_ONLY = {"readOnlyHint": True, "openWorldHint": True}
 MAX_TEXT = 600          # characters per string value
 MAX_ITEMS = 200         # items per list
-MAX_KEYS = 100          # keys per dict (e.g. giant IS objects)
+MAX_KEYS = 100          # keys per dict
 MAX_BYTES = 65536       # total serialized JSON byte cap per tool reply
+
 _LOG_LOCK = threading.Lock()
+_QUERY_TLS = threading.local()
+
+
+def _reset_queries() -> None:
+    _QUERY_TLS.items = []
+
+
+def record_query(service: str, url: str) -> None:
+    """Record a backend HTTP GET URL executed during the current tool call (for `-v` debug)."""
+    buf = getattr(_QUERY_TLS, "items", None)
+    if buf is not None:
+        buf.append({"service": service, "url": url})
+
+
+def _pop_queries() -> list[dict]:
+    buf = getattr(_QUERY_TLS, "items", None)
+    _QUERY_TLS.items = None
+    return list(buf) if buf else []
 
 
 def cut(v, max_text: int = MAX_TEXT, max_items: int = MAX_ITEMS, max_keys: int = MAX_KEYS):
-    """Shorten long strings, lists, and oversized dicts anywhere in a result, saying what was cut."""
+    """Shorten long strings, lists, and oversized dicts anywhere in a result."""
     if isinstance(v, str) and len(v) > max_text:
         return v[:max_text] + f"... [cut, {len(v)} characters]"
     if isinstance(v, list):
         out = [cut(x, max_text, max_items, max_keys) for x in v[:max_items]]
         if len(v) > max_items:
-            sentinel = ({"_truncated": f"... [cut, {len(v)} items]"}
-                        if out and all(isinstance(x, dict) for x in out)
-                        else f"... [cut, {len(v)} items]")
+            sentinel = (
+                {"_truncated": f"... [cut, {len(v)} items]"}
+                if out and all(isinstance(x, dict) for x in out)
+                else f"... [cut, {len(v)} items]"
+            )
             return out + [sentinel]
         return out
     if isinstance(v, dict):
@@ -46,7 +71,7 @@ def cut(v, max_text: int = MAX_TEXT, max_items: int = MAX_ITEMS, max_keys: int =
 
 
 def _enforce_byte_cap(v, max_bytes: int = MAX_BYTES):
-    """Ensure a single tool reply cannot exceed MAX_BYTES in the LLM context window."""
+    """Ensure a single tool reply cannot exceed `max_bytes` in the LLM context window."""
     if not isinstance(v, dict):
         return v
     raw = json.dumps(v, default=str)
@@ -72,10 +97,15 @@ def _log(name: str, args: tuple, kwargs: dict, result, seconds: float) -> None:
     if not path:
         return
     logged_args = {"_pos": list(args), **kwargs} if args else kwargs
-    line = {"time": time.time(), "tool": name, "args": logged_args, "seconds": round(seconds, 3),
-            "available": result.get("available") if isinstance(result, dict) else None,
-            "reason": result.get("reason") if isinstance(result, dict) else None,
-            "chars": len(json.dumps(result, default=str))}
+    line = {
+        "time": time.time(),
+        "tool": name,
+        "args": logged_args,
+        "seconds": round(seconds, 3),
+        "available": result.get("available") if isinstance(result, dict) else None,
+        "reason": result.get("reason") if isinstance(result, dict) else None,
+        "chars": len(json.dumps(result, default=str)),
+    }
     try:
         with _LOG_LOCK, open(path, "a") as f:
             f.write(json.dumps(line, default=str) + "\n")
@@ -83,38 +113,45 @@ def _log(name: str, args: tuple, kwargs: dict, result, seconds: float) -> None:
         pass
 
 
-def _finish(name: str, args: tuple, kwargs: dict, r, t0: float):
+def _finish(name: str, args: tuple, kwargs: dict, r, t0: float, queries: list[dict]):
     r = _enforce_byte_cap(cut(r))
     if isinstance(r, dict) and "available" in r:
         provenance.check(r)
     _log(name, args, kwargs, r, time.monotonic() - t0)
+    if isinstance(r, dict) and queries:
+        r = {**r, "_debug_queries": queries}
     return r
 
 
 def read_only_tool(mcp, error_type: type[Exception], as_dict):
-    """Decorator factory: `@tool` registers fn on `mcp`; `as_dict(err)` turns an error into a
-    result. Supports both sync and async functions."""
+    """Decorator factory: `@tool` registers `fn` on `mcp` with read-only annotations."""
     def tool(fn):
         if inspect.iscoroutinefunction(fn):
             @functools.wraps(fn)
             async def safe_async(*args, **kwargs):
                 t0 = time.monotonic()
+                _reset_queries()
                 try:
                     r = await fn(*args, **kwargs)
                 except error_type as e:
                     r = as_dict(e)
-                return _finish(fn.__name__, args, kwargs, r, t0)
+                finally:
+                    queries = _pop_queries()
+                return _finish(fn.__name__, args, kwargs, r, t0, queries)
             mcp.tool(annotations=READ_ONLY)(safe_async)
             return safe_async
 
         @functools.wraps(fn)
         def safe(*args, **kwargs):
             t0 = time.monotonic()
+            _reset_queries()
             try:
                 r = fn(*args, **kwargs)
             except error_type as e:
                 r = as_dict(e)
-            return _finish(fn.__name__, args, kwargs, r, t0)
+            finally:
+                queries = _pop_queries()
+            return _finish(fn.__name__, args, kwargs, r, t0, queries)
         mcp.tool(annotations=READ_ONLY)(safe)
         return safe
     return tool

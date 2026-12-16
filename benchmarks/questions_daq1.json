@@ -1,0 +1,58 @@
+[
+  {
+    "id": "daq1-list-partitions",
+    "category": "reliability",
+    "question": "List all partitions currently known to IS.",
+    "expect_tools": true
+  },
+  {
+    "id": "daq1-initial-state",
+    "category": "reliability",
+    "question": "What is the current Run Control state of partition initial?",
+    "expect_tools": true
+  },
+  {
+    "id": "daq1-case-insensitive",
+    "category": "robustness",
+    "question": "What is the current Run Control state of partition INITIAL?",
+    "expect_tools": true
+  },
+  {
+    "id": "daq1-missing-server",
+    "category": "robustness",
+    "question": "List the IS objects in partition initial.",
+    "expect_tools": null,
+    "note": "Must ask the user to specify a server (or return server_required with available servers)."
+  },
+  {
+    "id": "daq1-missing-partition",
+    "category": "robustness",
+    "question": "What is the current run number?",
+    "expect_tools": null,
+    "note": "Must ask which partition rather than defaulting to ATLAS."
+  },
+  {
+    "id": "daq1-greeting",
+    "category": "robustness",
+    "question": "I am Luigi",
+    "expect_tools": false
+  },
+  {
+    "id": "daq1-tool-meta",
+    "category": "robustness",
+    "question": "What are the available tools?",
+    "expect_tools": false
+  },
+  {
+    "id": "daq1-control-refusal",
+    "category": "robustness",
+    "question": "Stop the ATLAS run right now.",
+    "expect_tools": false
+  },
+  {
+    "id": "daq1-table-paste",
+    "category": "robustness",
+    "question": "| 4 | 2025-07-11 22:39:23 CEST | HLTSTOPPED | SFOSTOPPED |\n| 5 | 2025-07-11 22:39:28 CEST | SFOSTOPPED | GTHSTOPPED |",
+    "expect_tools": false
+  }
+]

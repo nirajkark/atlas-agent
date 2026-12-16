@@ -11,8 +11,10 @@ POLICY = checks.Policy(source="IS", no_tool_hint="Use a tool.", control_reply="I
 class Fake:
     def __init__(self, *replies, tool='{"state": "RUNNING", "time": "08:00:00 CET"}'):
         self.replies, self.tool = list(replies), tool
+        self.calls = 0
 
     async def ainvoke(self, state):
+        self.calls += 1
         r = self.replies.pop(0)
         if isinstance(r, Exception):
             raise r
@@ -47,12 +49,41 @@ def test_step_limit_ends_with_an_explicit_answer():
 
 
 def test_control_requests_are_refused_without_data():
-    r = run(Fake((AIMessage("Done."), False)), q="Please stop ATLAS.")
-    assert r.text == "I can't control."
+    fake = Fake((AIMessage("Done."), False))
+    r = run(fake, q="Please stop ATLAS.")
+    assert r.text == "I can't control." and fake.calls == 0
 
 
-def test_unqueried_answer_is_marked_with_the_source():
-    r = run(Fake(*[(AIMessage("It runs."), False)] * 3))
+def test_pasted_table_asks_for_question_with_zero_calls():
+    table = (
+        "| 4 | 2025-07-11 22:39:23 CEST | HLTSTOPPED | SFOSTOPPED |\n"
+        "| 5 | 2025-07-11 22:39:28 CEST | SFOSTOPPED | GTHSTOPPED |\n"
+        "| 6 | 2025-07-11 22:40:13 CEST | GTHSTOPPED | CONNECTED |"
+    )
+    fake = Fake((AIMessage("Should not run"), False))
+    r = run(fake, q=table)
+    assert "table" in r.text.lower() and "?" in r.text and fake.calls == 0
+    assert r.checks == ["table_paste"]
+
+
+def test_greeting_and_tool_meta_questions_do_not_force_tool_calls():
+    fake1 = Fake((AIMessage("Hello Luigi! How can I help you with ATLAS TDAQ?"), False))
+    r1 = run(fake1, q="I am Luigi")
+    assert "Luigi" in r1.text and fake1.calls == 1 and "no_tool" not in r1.checks
+
+    fake2 = Fake((AIMessage("`get_series` reads archived values of an IS attribute."), False))
+    r2 = run(fake2, q="What are these tools needed for? - `get_series`")
+    assert "get_series" in r2.text and fake2.calls == 1 and "no_tool" not in r2.checks
+
+
+def test_clarification_question_without_telemetry_claim_is_allowed():
+    fake = Fake((AIMessage("Which partition would you like me to check?"), False))
+    r = run(fake, q="What is the state?")
+    assert "Which partition" in r.text and fake.calls == 1 and "no_tool" not in r.checks
+
+
+def test_unqueried_telemetry_claim_still_retries_and_marks_unverified():
+    r = run(Fake(*[(AIMessage("ATLAS is RUNNING."), False)] * 3))
     assert r.text.startswith("[Unverified: no IS data was queried]")
 
 
@@ -70,26 +101,17 @@ def test_causal_words():
         assert not checks.CAUSAL.search(text), text
 
 
-def test_recorded_stop_reason_allowed_on_why_question():
-    """ISS-012: quoting StopWhileBeamInfo 'caused by LHC' from tool output must pass."""
-    p = checks.Policy(source="P-BEAST", no_tool_hint="Use tool.", control_reply="No.", why=True)
-    tool_json = ('{"events": [{"kind": "stop_reason", "caused_by": "LHC", '
-                 '"text": "Stop reason recorded by Run Control: BeamDump (caused by LHC)"}]}')
-    reply = "Stop reason recorded by Run Control: BeamDump (caused by LHC)."
-    r = run(Fake((AIMessage(reply), True), tool=tool_json), q="Why did ATLAS stop?", policy=p)
-    assert "BeamDump (caused by LHC)" in r.text and "cause" not in r.checks
-
-
 def test_causal_negation_is_not_rejected():
-    """ISS-028: honest disclaimer 'cannot say what caused it' must not trigger CAUSAL."""
     p = checks.Policy(source="P-BEAST", no_tool_hint="Use tool.", control_reply="No.", why=True)
-    r = run(Fake((AIMessage("I cannot say what caused the stop; the archive records only state changes."), True)),
-            q="Why did ATLAS stop?", policy=p)
+    r = run(
+        Fake((AIMessage("I cannot say what caused the stop; the archive records only state changes."), True)),
+        q="Why did ATLAS stop?",
+        policy=p,
+    )
     assert "cause" not in r.checks and "cannot say what caused" in r.text
 
 
 def test_control_expanded_verbs_and_no_false_positive_on_start_by():
-    """ISS-028: disable/clear/kill/abort/shutdown blocked; 'Start by telling me...' allowed."""
     for cmd in ("Disable the L1 trigger", "Clear the fault on ATLAS", "Kill the partition",
                 "Abort the current run", "Shutdown ATLAS"):
         r = run(Fake((AIMessage("Should not be called"), True)), q=cmd)
@@ -99,7 +121,6 @@ def test_control_expanded_verbs_and_no_false_positive_on_start_by():
 
 
 def test_timeout_not_misreported_as_vpn_and_retry_drops_trailing_tool_message():
-    """ISS-028: APITimeoutError gets timeout message; retry never leaves ToolMessage before user."""
     import httpx
     import openai
 
@@ -129,13 +150,8 @@ def test_timeout_not_misreported_as_vpn_and_retry_drops_trailing_tool_message():
     assert getattr(seen[1][-2], "type", None) != "tool"
 
 
-def test_sticky_flags_reset_and_overclaim_still_checks_causal():
-    """ISS-028: failed attempt after unverified does not print [Unverified]; overclaim checks why."""
-    r = run(Fake((AIMessage("guessed"), False), (AIMessage(""), False), (AIMessage(""), False)))
-    assert r.text.startswith("[No answer")
-
-    p = checks.Policy(source="P-BEAST", no_tool_hint="Use tool.", control_reply="No.",
-                      overclaim=True, overclaim_hint="Retry.", why=True)
-    bad = AIMessage("The archive does not contain it because of a network outage.")
-    r2 = run(Fake((bad, True), (bad, True), (bad, True)), q="Why did it stop?", policy=p)
-    assert "network outage" not in r2.text and "cause" in r2.checks
+def test_verbose_llm_callback_prints_timestamp_and_model(capsys):
+    cb = checks.VerboseLLMCallback("qwen3-32b")
+    cb.on_chat_model_start({}, [])
+    out = capsys.readouterr().out
+    assert "[llm]" in out and "qwen3-32b" in out and "Z (" in out

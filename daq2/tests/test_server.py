@@ -1,0 +1,131 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+from fastmcp import Client
+
+import pbeast
+import server
+
+
+def call(name: str, **kwargs):
+    return getattr(server, name)(**kwargs)
+
+
+def test_no_meaning_layer_or_default_atlas_tools():
+    async def inspect_tools():
+        async with Client(server.mcp) as c:
+            return await c.list_tools()
+
+    tools = asyncio.run(inspect_tools())
+    names = {t.name for t in tools}
+    for removed in ("get_taking_data_at", "get_problem_at", "get_stable_beams_at",
+                    "get_rate_anomalies", "get_incident_timeline", "summarize_period",
+                    "explain_tdaq_term", "get_ros_at"):
+        assert removed not in names
+
+    # Verify partition-scoped tools have NO default value for `partition`
+    for t in tools:
+        props = (t.input_schema or {}).get("properties", {})
+        if "partition" in props:
+            assert "default" not in props["partition"], f"{t.name} must not default partition"
+
+
+def test_get_state_at_matches_partition_case_insensitively_and_rejects_bad(monkeypatch):
+    monkeypatch.setattr(pbeast, "partitions", lambda: ["ATLAS", "initial"])
+    t_ms = int(datetime(2025, 10, 20, 6, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    monkeypatch.setattr(
+        pbeast,
+        "read_series",
+        lambda sid, a, b, prev_seconds=60, regexp=False: [
+            {"target": sid, "datapoints": [[t_ms - 10_000, "NONE"], [t_ms + 10_000, "NONE"]]}
+        ],
+    )
+
+    r = call("get_state_at", partition="atlas", time="2025-10-20T08:00", timezone="CERN")
+    assert r["available"] is True and r["partition"] == "ATLAS" and r["state"] == "NONE"
+
+    bad = call("get_state_at", partition="5", time="2025-10-20T08:00", timezone="CERN")
+    assert bad["available"] is False and bad["reason"] == "invalid_partition"
+    assert bad["available_partitions"] == ["ATLAS", "initial"]
+
+
+def test_get_series_rejects_empty_and_placeholder_args_and_validates_class(monkeypatch):
+    monkeypatch.setattr(pbeast, "partitions", lambda: ["ATLAS"])
+    monkeypatch.setattr(pbeast, "classes", lambda p: ["RCStateInfo", "HLTSV"])
+
+    r1 = call("get_series", partition="", is_class="", attribute="", object_name="",
+              start="2025-10-20T08:00", end="2025-10-20T09:00", timezone="CERN")
+    assert r1["available"] is False and r1["reason"] == "partition_required"
+
+    r2 = call("get_series", partition="atlas", is_class="BadClass", attribute="state",
+              object_name="RunCtrl.RootController", start="2025-10-20T08:00",
+              end="2025-10-20T09:00", timezone="CERN")
+    assert r2["available"] is False and r2["reason"] == "invalid_class"
+
+    r3 = call("get_series", partition="atlas", is_class="rcstateinfo", attribute="dummy",
+              object_name="RunCtrl.RootController", start="2025-10-20T08:00",
+              end="2025-10-20T09:00", timezone="CERN")
+    assert r3["available"] is False and r3["reason"] == "invalid_attribute"
+
+
+def test_get_state_transitions_supports_interval_and_last_n(monkeypatch):
+    monkeypatch.setattr(pbeast, "partitions", lambda: ["ATLAS"])
+    base = datetime(2025, 7, 11, 20, 30, tzinfo=timezone.utc)
+    states = ["RUNNING", "ROIBSTOPPED", "HLTSTOPPED", "SFOSTOPPED", "GTHSTOPPED", "CONNECTED"]
+    dps = [
+        [int((base + timedelta(minutes=i * 5)).timestamp() * 1000), st]
+        for i, st in enumerate(states)
+    ]
+
+    def fake_read(sid, a, b, prev_seconds=60, regexp=False):
+        in_win = [p for p in dps if (a - prev_seconds) * 1000 <= p[0] <= b * 1000]
+        return [{"target": sid, "datapoints": in_win}] if in_win else []
+
+    monkeypatch.setattr(pbeast, "read_series", fake_read)
+
+    # 1) Interval mode: all 5 transitions
+    r_all = call("get_state_transitions", partition="atlas",
+                 start="2025-07-11T22:30", end="2025-07-11T23:30", timezone="CERN")
+    assert r_all["available"] is True and r_all["mode"] == "interval"
+    assert r_all["partition"] == "ATLAS" and r_all["total"] == 5 and len(r_all["transitions"]) == 5
+
+    # 2) Interval + last_n mode: last 2 transitions inside the interval
+    r_slice = call("get_state_transitions", partition="atlas",
+                   start="2025-07-11T22:30", end="2025-07-11T23:30", timezone="CERN", last_n=2)
+    assert r_slice["available"] is True and r_slice["mode"] == "interval_last_n"
+    assert r_slice["returned"] == 2
+    assert [t["to_state"] for t in r_slice["transitions"]] == ["GTHSTOPPED", "CONNECTED"]
+
+    # 3) Backward last_n mode (no start, only end + last_n=3)
+    r_back = call("get_state_transitions", partition="atlas",
+                  end="2025-07-11T23:30", timezone="CERN", last_n=3)
+    assert r_back["available"] is True and r_back["mode"] == "last_n"
+    assert r_back["returned"] == 3
+    assert [t["to_state"] for t in r_back["transitions"]] == ["SFOSTOPPED", "GTHSTOPPED", "CONNECTED"]
+
+
+def test_get_rc_commands_merges_transitions_and_commands(monkeypatch):
+    monkeypatch.setattr(pbeast, "partitions", lambda: ["ATLAS"])
+    base = datetime(2025, 10, 20, 6, 0, tzinfo=timezone.utc)
+
+    def fake_read(sid, a, b, prev_seconds=60, regexp=False):
+        if "lastTransitionName" in sid:
+            dps = [
+                [int((base + timedelta(minutes=1)).timestamp() * 1000), "INITIALIZE"],
+                [int((base + timedelta(minutes=5)).timestamp() * 1000), "CONFIGURE"],
+                [int((base + timedelta(minutes=10)).timestamp() * 1000), "START"],
+            ]
+        else:
+            dps = [
+                [int((base + timedelta(minutes=2)).timestamp() * 1000), ""],
+                [int((base + timedelta(minutes=7)).timestamp() * 1000), "DISABLE"],
+            ]
+        in_win = [p for p in dps if (a - prev_seconds) * 1000 <= p[0] <= b * 1000]
+        return [{"target": sid, "datapoints": in_win}] if in_win else []
+
+    monkeypatch.setattr(pbeast, "read_series", fake_read)
+    r = call("get_rc_commands", partition="atlas",
+             start="2025-10-20T08:00", end="2025-10-20T08:30", timezone="CERN", last_n=3)
+    assert r["available"] is True and r["partition"] == "ATLAS"
+    assert [c["name"] for c in r["commands"]] == ["CONFIGURE", "DISABLE", "START"]
+    assert "does not record who sent" in r["sender_note"]

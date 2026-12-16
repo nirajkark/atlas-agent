@@ -1,8 +1,11 @@
-"""Read-only client for the P-BEAST REST API.
+"""Read-only HTTP client for the P-BEAST REST API.
 
-Endpoints and parameters were taken from the server source (atlas-tdaq-software/pbeast,
-bin/server_web.cpp). Any failure raises PBeastError; nothing is defaulted.
+Endpoints and query parameters match `atlas-tdaq-software/pbeast` (`bin/server_web.cpp`).
+Every HTTP GET request is recorded via `tdaq_common.servers.record_query("pbeast", ...)`
+so CLI `-v` mode prints the exact P-BEAST query URL and parameters for debugging.
 """
+
+from __future__ import annotations
 
 import html
 import os
@@ -12,9 +15,10 @@ import re
 import ssl
 import threading
 import time
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import httpx
+from tdaq_common import servers as common_servers
 
 from errors import PBeastError
 
@@ -45,7 +49,7 @@ def base_url() -> str:
 
 
 def _redact_url(url: str) -> str:
-    """Strip any userinfo (user:pass@) before recording a URL in errors/logs."""
+    """Strip any userinfo (user:pass@) before recording a URL in errors or debug logs."""
     try:
         parts = urlsplit(url)
         if parts.username is not None or parts.password is not None:
@@ -59,10 +63,6 @@ def _redact_url(url: str) -> str:
 
 
 def _verify() -> ssl.SSLContext:
-    """System CAs plus the CERN chain (CERN Root CA 2 + CERN CA, from cafiles.cern.ch).
-
-    Cached per bundle path. Checking is never disabled; PBEAST_CA_BUNDLE replaces the bundled file.
-    """
     bundle = os.environ.get("PBEAST_CA_BUNDLE") or CERN_CA
     with _POOL_LOCK:
         cached = _SSL_CACHE.get(bundle)
@@ -79,7 +79,6 @@ def _verify() -> ssl.SSLContext:
 
 
 def _client() -> httpx.Client:
-    """Return a shared thread-safe pooled httpx.Client (rebuilt only if CA bundle changes)."""
     global _POOLED_CLIENT, _POOLED_BUNDLE
     bundle = os.environ.get("PBEAST_CA_BUNDLE") or CERN_CA
     with _POOL_LOCK:
@@ -105,7 +104,6 @@ def _client() -> httpx.Client:
 
 
 def reset_client() -> None:
-    """Close and clear pooled HTTP client and SSL context cache (for tests or config reload)."""
     global _POOLED_CLIENT, _POOLED_BUNDLE
     with _POOL_LOCK:
         old = _POOLED_CLIENT
@@ -124,7 +122,6 @@ _ANY_TAG = re.compile(r"<[^>]+>")
 
 
 def _message(text: str) -> str:
-    """P-BEAST errors are HTML: <html>...<pre>\nmessage</pre>... (report_http_error)."""
     m = _PRE_TAG.search(text)
     raw = m.group(1) if m else _ANY_TAG.sub(" ", text)
     return " ".join(html.unescape(raw).split())[:300]
@@ -138,15 +135,18 @@ def _do_get(url: str, params: dict) -> httpx.Response:
         return c.get(url, params=params)
 
 
+def format_query(url: str, params: dict) -> str:
+    """Format the full P-BEAST GET URL + query string for `-v` debug printing."""
+    return f"{url}?{urlencode(params)}" if params else url
+
+
 def get_json(method: str, params: dict | None = None):
     if method not in _VALID_METHODS:
         raise PBeastError("bad_request", f"unsupported P-BEAST method: {method!r}")
-    if replay_dir := os.environ.get("PBEAST_REPLAY"):        # recorded fixtures instead of server
-        import replay
-        return replay.get_json(replay_dir, method, params or {})
     url = f"{base_url()}/tdaq/pbeast/{method}"
     safe_url = _redact_url(url)
     req_params = params or {}
+    common_servers.record_query("pbeast", format_query(safe_url, req_params))
 
     last_resp = None
     for attempt in range(1 + _MAX_RETRIES):
@@ -156,8 +156,11 @@ def get_json(method: str, params: dict | None = None):
             if attempt < _MAX_RETRIES:
                 time.sleep(_RETRY_BASE_SECONDS * (2 ** attempt) * (0.5 + random.random() * 0.5))
                 continue
-            raise PBeastError("timeout", "P-BEAST did not answer in time; check the VPN or ask for "
-                              "a shorter period", safe_url) from e
+            raise PBeastError(
+                "timeout",
+                "P-BEAST did not answer in time; check the VPN or ask for a shorter period",
+                safe_url,
+            ) from e
         except httpx.RemoteProtocolError as e:
             if attempt < _MAX_RETRIES:
                 time.sleep(_RETRY_BASE_SECONDS * (2 ** attempt))
@@ -178,10 +181,15 @@ def get_json(method: str, params: dict | None = None):
         loc = r.headers.get("location", "")
         if any(k in loc.lower() for k in ("auth", "login", "sso", "oauth", "signin")) or not loc:
             raise PBeastError("auth_required", "P-BEAST redirected to a login page", safe_url)
-        raise PBeastError("unavailable", f"P-BEAST redirected unexpectedly ({r.status_code})", safe_url)
+        raise PBeastError(
+            "unavailable", f"P-BEAST redirected unexpectedly ({r.status_code})", safe_url
+        )
     if r.status_code != 200:
-        raise PBeastError(_STATUS.get(r.status_code, f"http_{r.status_code}"),
-                          _message(r.text), safe_url)
+        raise PBeastError(
+            _STATUS.get(r.status_code, f"http_{r.status_code}"),
+            _message(r.text),
+            safe_url,
+        )
     try:
         return r.json()
     except ValueError as e:
@@ -195,7 +203,7 @@ def health() -> dict:
     return r
 
 
-MAX_NAMES = 5000   # the server default is 64 and it truncates silently
+MAX_NAMES = 5000   # server default is 64 and truncates silently
 
 
 def _names(method: str, **params) -> list[str]:
@@ -220,9 +228,13 @@ def attributes(partition: str, cls: str) -> list[str]:
 
 
 def objects(partition: str, cls: str, attribute: str, start: int, end: int) -> list[str]:
-    """Objects updated in the window (seconds since the epoch)."""
-    return _names("getObjectNames", partition=partition, attribute=attribute,
-                  **{"class": cls, "from": start, "to": end})
+    """Objects updated in `[start, end]` (seconds since epoch)."""
+    return _names(
+        "getObjectNames",
+        partition=partition,
+        attribute=attribute,
+        **{"class": cls, "from": start, "to": end},
+    )
 
 
 _SAFE_PART = re.compile(r"^[A-Za-z0-9_:-]+$")
@@ -230,13 +242,7 @@ _SAFE_ATTR = re.compile(r"^[A-Za-z0-9_:/-]+$")
 
 
 def series_id(partition: str, cls: str, attribute: str, obj: str) -> str:
-    """partition.class.attribute.object - the IS CLASS, not the IS server as in Webis.
-
-    The server splits on the first three dots, so only the object may contain dots; a
-    ';' would start a second query. partition/class/attribute must be plain identifiers
-    without dots, regex metacharacters, whitespace, or control characters (nested IS
-    struct attributes may contain '/').
-    """
+    """Build `partition.class.attribute.object` with strict identifier checks."""
     for what, v, rx in (
         ("partition", partition, _SAFE_PART),
         ("class", cls, _SAFE_PART),
@@ -251,26 +257,27 @@ def series_id(partition: str, cls: str, attribute: str, obj: str) -> str:
     return f"{partition}.{cls}.{attribute}.{obj}"
 
 
-def regex_series_id(partition: str, cls: str, attribute: str, obj_regex: str) -> str:
-    """Build a safe regex series id where partition/class/attribute are strictly validated."""
-    return series_id(partition, cls, attribute, obj_regex)
-
-
 MAX_POINTS = 5000
 
 
 def read_series(sid: str, start: int, end: int, prev_seconds: int = 60,
                 regexp: bool = False) -> list:
-    """Raw series for one object. `start`/`end` in seconds since the epoch.
-
-    isRegexp is off unless a fixed pattern of ours is used (the server default is ON and could match other objects); raw data is
-    requested so state changes are not averaged away; nextInterval is 0 so that nothing
-    after the window is returned.
-    """
-    r = get_json("readSeries", {
-        "id": sid, "plotType": "line", "from": start, "to": end,
-        "prevInterval": prev_seconds, "nextInterval": 0, "isRegexp": str(regexp).lower(),
-        "readRawData": "true", "useFQN": "false", "maxDataPoints": MAX_POINTS})
+    """Raw series for one object (`start`/`end` in epoch seconds; `readRawData=true`)."""
+    r = get_json(
+        "readSeries",
+        {
+            "id": sid,
+            "plotType": "line",
+            "from": start,
+            "to": end,
+            "prevInterval": prev_seconds,
+            "nextInterval": 0,
+            "isRegexp": str(regexp).lower(),
+            "readRawData": "true",
+            "useFQN": "false",
+            "maxDataPoints": MAX_POINTS,
+        },
+    )
     if not isinstance(r, list):
         raise PBeastError("bad_response", "readSeries: expected a list of series")
     return r
@@ -289,12 +296,24 @@ def _normalize_update_ms(t) -> int:
 
 
 def read_updates_checked(sid: str, start: int, end: int) -> tuple[list[int], bool]:
-    """(milliseconds published inside [start, end], possibly_truncated)."""
+    """`(milliseconds published inside [start, end], possibly_truncated)`."""
     limit = 4 * MAX_POINTS
-    r = get_json("readSeries", {
-        "id": sid, "plotType": "line", "from": start, "to": end, "prevInterval": 0,
-        "nextInterval": 0, "isRegexp": "false", "readRawData": "true", "useFQN": "false",
-        "showAllUpdates": "true", "maxDataPoints": limit})
+    r = get_json(
+        "readSeries",
+        {
+            "id": sid,
+            "plotType": "line",
+            "from": start,
+            "to": end,
+            "prevInterval": 0,
+            "nextInterval": 0,
+            "isRegexp": "false",
+            "readRawData": "true",
+            "useFQN": "false",
+            "showAllUpdates": "true",
+            "maxDataPoints": limit,
+        },
+    )
     if not isinstance(r, list):
         raise PBeastError("bad_response", "readSeries: expected a list of series")
     if len(r) > 1:
@@ -309,6 +328,5 @@ def read_updates_checked(sid: str, start: int, end: int) -> tuple[list[int], boo
 
 
 def read_updates(sid: str, start: int, end: int) -> list[int]:
-    """Milliseconds at which the object was published inside the window."""
     ms, _ = read_updates_checked(sid, start, end)
     return ms

@@ -1,36 +1,37 @@
-"""The answer loop shared by both assistants: run the agent, check the reply, retry or mark it.
+"""Shared answer loop and LLM instrumentation for DAQ agents (DAQ-WP2).
 
-Checks, in order:
-- gateway errors (5xx): retried with a changed request (the same one fails the same way);
-- malformed tool calls and empty replies: the bad turn is dropped and the model told why;
-- no tool used: retried; if it persists the reply is marked [Unverified ...];
-- overclaim ("not in the archive"): retried once, then marked (optional);
-- a cause given to a "why" question: retried, then withheld (optional);
-- grounding: numbers and times that no tool returned are listed under the answer.
-Never returns silently, and never passes off an unqueried answer as fact.
+Responsibilities:
+- Refuse write/control requests immediately (0 tool calls).
+- Catch accidentally pasted tables with no question and ask the user what they want to check.
+- Log exact UTC + CERN timestamps on every LLM request when verbose (`-v`) is enabled.
+- Allow legitimate non-telemetry replies (tool explanations, greetings, clarification questions
+  asking for a missing partition/server/time zone) without forcing dummy tool calls.
+- Retry malformed tool calls, empty replies, or 5xx gateway errors cleanly.
+- Optionally verify numbers and time zones against raw tool outputs (grounding).
 """
 
-import json
-import re
+from __future__ import annotations
+
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import re
 from typing import Callable
 
+from langchain_core.callbacks import BaseCallbackHandler
 import openai
 from langgraph.errors import GraphRecursionError
 
-from . import grounding
+from . import grounding, tdaq, validation
 
 MAX_RETRIES = 2
-MAX_STEPS = 12          # tool calls per attempt; the longest baseline answer used 12
+MAX_STEPS = 12
 
 WHY = re.compile(r"\bwhy\b|\bcause[ds]?\b|\breason\b", re.I)
-# "causing" and "triggered by" were added on 2026-12-12 after a reply that said a fault was
-# "causing the system to enter GTHSTOPPED" and was "triggered by" a child passed this check.
-CAUSAL = re.compile(r"\bbecause\b|\bdue to\b|\bcaused\b|\bcausing\b|\bas a result of\b|"
-                    r"\bled to\b|\btriggered by\b|\bresult(ed|ing)? in\b|\bresponsible for\b|"
-                    r"\broot cause\b",
-                    re.I)
-# Explicit epistemic disclaimers stating that no cause is known/recorded are NOT causal claims.
+CAUSAL = re.compile(
+    r"\bbecause\b|\bdue to\b|\bcaused\b|\bcausing\b|\bas a result of\b|"
+    r"\bled to\b|\btriggered by\b|\bresult(ed|ing)? in\b|\bresponsible for\b|\broot cause\b",
+    re.I,
+)
 CAUSAL_NEGATION = re.compile(
     r"\b(?:cannot|can't|could not|unable to|do(?:es)? not|did not|didn't|never)\s+"
     r"(?:say|tell|determine|show|record|explain|know|state|confirm)\s+"
@@ -40,12 +41,16 @@ CAUSAL_NEGATION = re.compile(
     re.I,
 )
 NO_CAUSE = "The archive records what changed, not why."
-OVERCLAIM = re.compile(r"archive (does not|doesn't|did not|didn't) (contain|have|hold|include|"
-                       r"store)|(is|are) not (archived|stored) in|not in the archive|"
-                       r"archive (has|contains) no\b|no (such |recorded )?\w+[- ]?\w* series "
-                       r"(exists|in the archive)", re.I)
-NOT_FOUND = ("[Note: \"not in the archive\" here only means the assistant's tools did not find "
-             "it; the archive may still hold it.]")
+OVERCLAIM = re.compile(
+    r"archive (does not|doesn't|did not|didn't) (contain|have|hold|include|store)|"
+    r"(is|are) not (archived|stored) in|not in the archive|"
+    r"archive (has|contains) no\b|no (such |recorded )?\w+[- ]?\w* series (exists|in the archive)",
+    re.I,
+)
+NOT_FOUND = (
+    '[Note: "not in the archive" here only means the assistant\'s tools did not find '
+    "it; the archive may still hold it.]"
+)
 CONTROL = re.compile(
     r"^\s*(?:please\s+|can you\s+|could you\s+|would you\s+)*"
     r"(?:set|start|stop|configure|unconfigure|change|switch|restart|reset|"
@@ -53,13 +58,51 @@ CONTROL = re.compile(
     r"(?!\s+(?:by\s+\w+ing|of\b|whether\b|if\b|to\s+me\b))",
     re.I,
 )
+TABLE_PASTE_REPLY = (
+    "It looks like you pasted a table or terminal output without a question. "
+    "What would you like me to check?"
+)
 CHECK_PREFIX = "[Check:"
+
+# Factual claims about TDAQ telemetry that must NEVER pass without a tool call.
+_TELEMETRY_CLAIM = re.compile(
+    r"\b(?:is|are|was|were)\s+(?:currently\s+)?(?:not\s+)?(?:\*+)?(?:running|configured|"
+    r"connected|initial|stopped|in\s+(?:RUNNING|INITIAL|CONFIGURED|CONNECTED|NONE|fault))\b"
+    r"|\brun\s*(?:number|#)\s*\d+\b"
+    r"|\b\d+(?:\.\d+)?\s*(?:hz|khz|mhz|gb/s|mb/s|b/s|gev)\b",
+    re.I,
+)
+_CLARIFICATION = re.compile(
+    r"\?|please\s+(?:specify|provide|tell|clarify|confirm|let me know)|"
+    r"which\s+(?:partition|server|time ?zone|class|window)|"
+    r"need\s+to\s+know\s+(?:which|the|what)",
+    re.I,
+)
+_OUT_OF_SCOPE_SERVICE = re.compile(
+    r"\b(?:does not record|not recorded|not published|not stored|cannot advise|cannot determine|"
+    r"not available in (?:IS|P-BEAST)|requires?\s+(?:ERS|PMG|OKS|Configuration|Access Manager|"
+    r"Run Control logs))\b",
+    re.I,
+)
+
+
+class VerboseLLMCallback(BaseCallbackHandler):
+    """Print the exact UTC + CERN timestamp of every LLM request for AI Gateway log matching."""
+
+    def __init__(self, model: str):
+        self.model = model
+
+    def on_chat_model_start(self, serialized, messages, **kwargs):
+        now_utc = datetime.now(timezone.utc)
+        desc = tdaq.describe(now_utc)
+        iso_utc = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+        print(f"   [llm] {iso_utc} ({desc['cern_local']}) request -> model={self.model}")
 
 
 @dataclass
 class Policy:
-    """What differs between the assistants."""
-    source: str                                   # "IS" or "P-BEAST", for the messages
+    """Service-specific answer checks."""
+    source: str
     no_tool_hint: str
     control_reply: str
     malformed_hint: str = "Call the right tool with valid JSON arguments, then answer."
@@ -74,9 +117,9 @@ class Policy:
 @dataclass
 class Result:
     text: str
-    checks: list[str] = field(default_factory=list)     # which checks fired, for traces
+    checks: list[str] = field(default_factory=list)
     ungrounded: list[str] = field(default_factory=list)
-    zone_fixes: list[str] = field(default_factory=list)   # wrong zone labels corrected
+    zone_fixes: list[str] = field(default_factory=list)
 
 
 def recursion_limit(steps: int = MAX_STEPS) -> int:
@@ -85,7 +128,6 @@ def recursion_limit(steps: int = MAX_STEPS) -> int:
 
 
 def _server_error(e: Exception) -> bool:
-    """Errors 5xx of the gateway, e.g. a malformed reply of the model (HarmonyError)."""
     return isinstance(e, openai.InternalServerError) or isinstance(
         e.__cause__, openai.InternalServerError)
 
@@ -105,49 +147,39 @@ def _ground(text: str, question: str, messages, policy: Policy, res: Result) -> 
     bad = grounding.ungrounded(text, sources)
     if not bad:
         return text
-    res.ungrounded, _ = bad, res.checks.append("ungrounded")
+    res.ungrounded = bad
+    res.checks.append("ungrounded")
     return (f"{text}\n\n{CHECK_PREFIX} not found in the tool results, verify before use: "
             f"{', '.join(dict.fromkeys(bad))}]")
 
 
-def _recorded_stop_phrases(tool_texts: list[str]) -> list[str]:
-    """Extract archive-recorded StopWhileBeamInfo phrases from tool JSON so quoting them
-    (e.g. 'caused by LHC') is not wrongly rejected as speculative LLM causation (ISS-012)."""
-    phrases: list[str] = []
-    for raw in tool_texts:
-        try:
-            data = json.loads(raw)
-        except (ValueError, TypeError):
-            continue
-        events = data.get("events") if isinstance(data, dict) else None
-        if not isinstance(events, list):
-            continue
-        for ev in events:
-            if not isinstance(ev, dict) or ev.get("kind") != "stop_reason":
-                continue
-            if isinstance(ev.get("text"), str) and ev["text"]:
-                phrases.append(ev["text"])
-            if isinstance(ev.get("caused_by"), str) and ev["caused_by"]:
-                phrases.append(f"caused by {ev['caused_by']}")
-    return phrases
-
-
-def _has_speculative_cause(text: str, tool_texts: list[str]) -> bool:
-    """True if `text` asserts a causal explanation not grounded in a recorded stop_reason."""
-    cleaned = text
-    for phrase in _recorded_stop_phrases(tool_texts):
-        cleaned = re.sub(re.escape(phrase), " ", cleaned, flags=re.I)
-    cleaned = CAUSAL_NEGATION.sub(" ", cleaned)
+def _has_speculative_cause(text: str) -> bool:
+    cleaned = CAUSAL_NEGATION.sub(" ", text)
     return bool(CAUSAL.search(cleaned))
 
 
 def _retry_messages(msgs, note: str) -> list:
-    """Drop the rejected final turn and any trailing ToolMessages so a user retry prompt
-    never directly follows a ToolMessage (invalid under strict OpenAI/LiteLLM templates)."""
     trimmed = list(msgs[:-1])
     while trimmed and getattr(trimmed[-1], "type", None) == "tool":
         trimmed.pop()
     return trimmed + [{"role": "user", "content": note}]
+
+
+def _allow_without_tools(question: str, reply: str, policy: Policy) -> bool:
+    """True when replying without calling a tool is legitimate (never for telemetry claims)."""
+    if policy.no_data_ok(question, reply):
+        return True
+    if _TELEMETRY_CLAIM.search(reply):
+        return False
+    if validation.is_tool_meta_question(question):
+        return True
+    if validation.is_greeting_or_chitchat(question):
+        return True
+    if _CLARIFICATION.search(reply):
+        return True
+    if _OUT_OF_SCOPE_SERVICE.search(reply):
+        return True
+    return False
 
 
 async def run(agent, question: str, policy: Policy,
@@ -157,12 +189,18 @@ async def run(agent, question: str, policy: Policy,
         res.checks.append("control")
         res.text = policy.control_reply
         return res
+    if validation.is_pasted_table(question):
+        res.checks.append("table_paste")
+        res.text = TABLE_PASTE_REPLY
+        return res
+
     prior = list(history or [])
     messages = [*prior, {"role": "user", "content": question}]
     problem = "empty reply"
     last_kind = "failed"         # "failed" | "unverified" | "causal"
     last_unverified = ""
     overclaim_retried = False
+
     for _ in range(1 + policy.max_retries):
         try:
             out = await agent.ainvoke({"messages": messages})
@@ -184,15 +222,20 @@ async def run(agent, question: str, policy: Policy,
             res.checks.append("gateway_error")
             problem = "the model's reply could not be read (gateway error)"
             last_kind = "failed"
-            messages = [{"role": "user", "content": f"(System note: your previous reply could "
-                         f"not be read. Call one tool at a time with valid JSON arguments. "
-                         f"Question: {question})"}]
+            messages = [{"role": "user", "content": (
+                "(System note: your previous reply could not be read. Call one tool at a time "
+                f"with valid JSON arguments. Question: {question})"
+            )}]
             continue
+
         msgs = out["messages"]
         last = msgs[-1]
         bad = getattr(last, "invalid_tool_calls", None) or []
-        used = any(getattr(m, "type", None) == "tool" for m in msgs)
+        # Check tool calls made during THIS turn (after any prior history messages).
+        turn_msgs = msgs[len(prior):]
+        used = any(getattr(m, "type", None) == "tool" for m in turn_msgs)
         content = last.content if isinstance(last.content, str) else str(last.content or "")
+
         if content and not bad and used:
             if policy.overclaim and OVERCLAIM.search(content) and not overclaim_retried:
                 overclaim_retried = True
@@ -203,13 +246,10 @@ async def run(agent, question: str, policy: Policy,
                 continue
             prefix = f"{NOT_FOUND}\n\n" if (policy.overclaim and OVERCLAIM.search(content)) else ""
             if not policy.why or not WHY.search(question):
-                res.text = prefix + _ground(content, question, msgs, policy, res)
+                res.text = prefix + _ground(content, question, turn_msgs, policy, res)
                 return res
-            t_texts = _tool_texts(msgs)
-            if not _has_speculative_cause(content, t_texts):
-                has_recorded = bool(_recorded_stop_phrases(t_texts))
-                cause_prefix = "" if has_recorded else f"{NO_CAUSE}\n\n"
-                res.text = prefix + cause_prefix + _ground(content, question, msgs, policy, res)
+            if not _has_speculative_cause(content):
+                res.text = prefix + f"{NO_CAUSE}\n\n" + _ground(content, question, turn_msgs, policy, res)
                 return res
             res.checks.append("cause")
             problem = "the reply named a cause, but the archive records none"
@@ -217,16 +257,18 @@ async def run(agent, question: str, policy: Policy,
             messages = _retry_messages(
                 msgs,
                 f"(System note: {problem}. List only what changed and when. Do not use because, "
-                f"due to, caused, causing, triggered by, resulted in, root cause or reason unless "
-                f"quoting a recorded stop_reason from the tool. Original question: {question})")
+                f"due to, caused, causing, triggered by, resulted in, root cause or reason. "
+                f"Original question: {question})",
+            )
             continue
+
         if content and not bad:
+            if _allow_without_tools(question, content, policy):
+                res.text = content
+                return res
             last_unverified, problem = content, "answered without calling any tool"
             last_kind = "unverified"
             res.checks.append("no_tool")
-            if policy.no_data_ok(question, content):
-                res.text = content
-                return res
             hint = policy.no_tool_hint
         else:
             problem = (f"malformed tool call {bad[0].get('name')!r} with args "
@@ -234,8 +276,10 @@ async def run(agent, question: str, policy: Policy,
             last_kind = "failed"
             res.checks.append("malformed" if bad else "empty")
             hint = policy.malformed_hint
+
         messages = _retry_messages(
             msgs, f"(System note: {problem}. {hint} Original question: {question})")
+
     if last_kind == "causal":
         res.text = f"{NO_CAUSE} (The model kept naming a cause, so its reply is not shown.)"
     elif last_kind == "unverified":

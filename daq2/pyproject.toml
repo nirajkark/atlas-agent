@@ -9,9 +9,7 @@ dependencies = [
     "langchain>=1.5.2",
     "langchain-openai>=1.8.5",
     "langgraph>=1.2.24",
-    "starlette>=0.40",
     "tzdata>=2025.1",
-    "uvicorn>=0.30",
 ]
 
 [dependency-groups]

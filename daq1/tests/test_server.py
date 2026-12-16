@@ -1,0 +1,136 @@
+import asyncio
+
+from fastmcp import Client
+
+import server
+import webis
+
+URL = "http://127.0.0.1:8080/info/current/ATLAS/is/RunCtrl/RunCtrl.RootController"
+
+
+def call(name: str, **kwargs):
+    fn = getattr(server, name)
+    return fn(**kwargs)
+
+
+def test_no_pmg_tools_registered():
+    async def names():
+        async with Client(server.mcp) as c:
+            return [t.name for t in await c.list_tools()]
+
+    tool_names = asyncio.run(names())
+    assert "trace_error_chain" not in tool_names
+    assert "explain_tdaq_term" not in tool_names
+    assert {"list_partitions", "list_is_servers", "list_is_objects", "read_is_object",
+            "get_run_state", "get_controllers", "get_run_info", "get_run_timing",
+            "get_event_counters", "get_partition_overview"} == set(tool_names)
+
+
+def test_list_is_objects_requires_server_and_lists_available_servers(monkeypatch):
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "ATLAS"])
+    monkeypatch.setattr(
+        webis,
+        "list_servers",
+        lambda p: [{"name": "RunCtrl", "host": "h1"}, {"name": "RunParams", "host": "h2"}],
+    )
+
+    r = call("list_is_objects", partition="atlas", server="")
+    assert r["available"] is False
+    assert r["reason"] == "server_required"
+    assert r["partition"] == "ATLAS"
+    assert r["available_servers"] == ["RunCtrl", "RunParams"]
+
+
+def test_list_is_objects_case_insensitive_partition_and_server(monkeypatch):
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "ATLAS"])
+    monkeypatch.setattr(webis, "list_servers", lambda p: [{"name": "RunCtrl", "host": "h1"}])
+    monkeypatch.setattr(
+        webis,
+        "list_objects",
+        lambda p, s: [{"name": "RunCtrl.RootController", "type": "RCStateInfo", "time": "20/11/26 10:00:00"}],
+    )
+
+    r = call("list_is_objects", partition="atlas", server="runctrl")
+    assert r["available"] is True
+    assert r["partition"] == "ATLAS" and r["server"] == "RunCtrl"
+    assert r["total"] == 1
+
+
+def test_get_run_state_matches_partition_case_insensitively(monkeypatch):
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "ATLAS"])
+    monkeypatch.setattr(
+        webis,
+        "get_object",
+        lambda p, s, o: {
+            "name": f"{s}.{o}",
+            "type": "RCStateInfo",
+            "updated": "20/11/26 10:00:00.000000",
+            "attributes": {"state": "RUNNING", "fault": False, "busy": False},
+            "descriptions": {},
+            "source": URL,
+        },
+    )
+
+    r = call("get_run_state", partition="atlas")
+    assert r["available"] is True
+    assert r["partition"] == "ATLAS"
+    assert r["state"] == "RUNNING" and r["running"] is True
+    assert r["is_updated_time"]["cern_local"] == "2026-11-20 10:00:00 CET"
+
+
+def test_list_partitions_include_states_parallel(monkeypatch):
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "test-01"])
+
+    def fake_obj(p, s, o):
+        if p == "initial":
+            assert o == "DefaultRootController"
+            return {"name": "RunCtrl.DefaultRootController", "type": "RCStateInfo",
+                    "updated": "20/11/26 10:00:00", "attributes": {"state": "RUNNING", "fault": False},
+                    "descriptions": {}, "source": URL}
+        return {"name": "RunCtrl.RootController", "type": "RCStateInfo",
+                "updated": "20/11/26 10:00:00", "attributes": {"state": "CONNECTED", "fault": False},
+                "descriptions": {}, "source": URL}
+
+    monkeypatch.setattr(webis, "get_object", fake_obj)
+    r = call("list_partitions", include_states=True)
+    assert r["available"] is True
+    assert [x["partition"] for x in r["running"]] == ["initial"]
+    assert [x["partition"] for x in r["not_running"]] == ["test-01"]
+
+
+def test_get_controllers_reports_faults_busy_and_slowest_transition(monkeypatch):
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["ATLAS"])
+    monkeypatch.setattr(
+        webis,
+        "list_objects",
+        lambda p, s: [
+            {"name": "RunCtrl.RootController", "type": "RCStateInfo", "time": "20/11/26 10:00:00"},
+            {"name": "RunCtrl.HLT", "type": "RCStateInfo", "time": "20/11/26 10:00:00"},
+            {"name": "RunCtrl.LastStartTime", "type": "RunStartTime", "time": "20/11/26 10:00:00"},
+        ],
+    )
+
+    def fake_obj(p, s, o):
+        if o == "RootController":
+            return {"name": "RunCtrl.RootController", "type": "RCStateInfo",
+                    "updated": "20/11/26 10:00:00",
+                    "attributes": {"state": "RUNNING", "busy": True, "fault": False,
+                                   "transitionTime": 500, "currentTransitionName": "STOP",
+                                   "lastTransitionName": "START"},
+                    "descriptions": {}, "source": URL}
+        return {"name": "RunCtrl.HLT", "type": "RCStateInfo",
+                "updated": "20/11/26 10:00:00",
+                "attributes": {"state": "RUNNING", "busy": False, "fault": True,
+                               "transitionTime": 4200, "lastTransitionName": "START",
+                               "errorReasons": ["BAD_HOST"], "badChildren": ["HLT-1"]},
+                "descriptions": {}, "source": URL}
+
+    monkeypatch.setattr(webis, "get_object", fake_obj)
+    r = call("get_controllers", partition="atlas")
+    assert r["available"] is True and r["total_controllers"] == 2
+    assert r["faulted_count"] == 1 and r["busy_count"] == 1
+    assert r["slowest_transition"]["controller"] == "HLT"
+    assert r["slowest_transition"]["transition_time"] == 4200
+
+    busy_only = call("get_controllers", partition="atlas", only_busy=True)
+    assert [c["controller"] for c in busy_only["controllers"]] == ["RootController"]

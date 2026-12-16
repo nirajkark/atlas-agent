@@ -1,0 +1,149 @@
+"""Standalone reproducibility, robustness, performance & resource benchmark for DAQ-1 / DAQ-2.
+
+Runs each prompt `N` times with history OFF (`temperature=0`, configurable `--seed`) against
+either `daq1` or `daq2` and measures the five Deliverable 2 dimensions:
+  1. Reliability (no unhandled/step-limit/malformed failures)
+  2. Robustness (zero tool calls on greetings, meta questions, table pastes, control commands)
+  3. Output consistency (tool-call sequence agreement & normalized text agreement across repeats)
+  4. Performance (median and p95 latency, average tool calls)
+  5. Resource usage (peak process RSS in MB)
+
+Usage:
+    uv run --directory daq1 python ../benchmarks/run_benchmark.py --agent daq1 --model gpt-oss-20b --repeats 3
+    uv run --directory daq2 python ../benchmarks/run_benchmark.py --agent daq2 --model <qwen-model> --repeats 3
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+from datetime import datetime, timezone
+import json
+import pathlib
+import resource
+import statistics
+import sys
+import time
+
+from fastmcp import Client
+from tdaq_common.trace import Trace
+
+HERE = pathlib.Path(__file__).resolve().parent
+REPO = HERE.parent
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _tool_signature(calls: list[dict]) -> list[tuple[str, str]]:
+    return [(c["tool"], json.dumps(c.get("args", {}), sort_keys=True)) for c in calls]
+
+
+async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
+                    questions_path: pathlib.Path, webis_url: str | None) -> dict:
+    agent_dir = REPO / agent_name
+    if str(agent_dir) not in sys.path:
+        sys.path.insert(0, str(agent_dir))
+    import agent as mod
+
+    questions = json.loads(questions_path.read_text(encoding="utf-8"))
+    transport = mod.server_transport(webis_url) if agent_name == "daq1" else mod.server_transport()
+
+    results = []
+    all_latencies: list[float] = []
+    all_call_counts: list[int] = []
+
+    async with Client(transport) as client:
+        trace = Trace(model=model)
+        tools = await mod.mcp_tools(client, verbose=False, record=trace.record)
+        runner = mod.build(model, tools, verbose=False, seed=seed)
+
+        for item in questions:
+            runs = []
+            for r_idx in range(repeats):
+                t0 = time.monotonic()
+                reply = await mod.answer(runner, item["question"], trace=trace, history=None)
+                dt = round(time.monotonic() - t0, 3)
+                sig = _tool_signature(trace.calls)
+                all_latencies.append(dt)
+                all_call_counts.append(len(trace.calls))
+                runs.append({
+                    "repeat": r_idx + 1,
+                    "seconds": dt,
+                    "tool_calls": len(trace.calls),
+                    "tool_signature": sig,
+                    "reply": reply,
+                    "failed": reply.startswith("[No answer"),
+                })
+
+            sigs = [json.dumps(r["tool_signature"]) for r in runs]
+            texts = [_normalize(r["reply"]) for r in runs]
+            expect_tools = item.get("expect_tools")
+            if expect_tools is True:
+                tool_expect_ok = all(r["tool_calls"] > 0 for r in runs)
+            elif expect_tools is False:
+                tool_expect_ok = all(r["tool_calls"] == 0 for r in runs)
+            else:
+                tool_expect_ok = True
+
+            results.append({
+                "id": item["id"],
+                "category": item.get("category", "general"),
+                "question": item["question"],
+                "tool_seq_consistent": len(set(sigs)) == 1,
+                "text_consistent": len(set(texts)) == 1,
+                "all_completed": all(not r["failed"] for r in runs),
+                "tool_expect_ok": tool_expect_ok,
+                "runs": runs,
+            })
+
+    peak_rss_mb = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0, 2)
+    sorted_lat = sorted(all_latencies)
+    p95 = sorted_lat[min(len(sorted_lat) - 1, int(0.95 * len(sorted_lat)))] if sorted_lat else 0.0
+
+    summary = {
+        "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "agent": agent_name,
+        "model": model,
+        "repeats": repeats,
+        "seed": seed,
+        "questions": len(results),
+        "completion_rate": f"{sum(r['all_completed'] for r in results)}/{len(results)}",
+        "tool_expectation_rate": f"{sum(r['tool_expect_ok'] for r in results)}/{len(results)}",
+        "tool_seq_consistency": f"{sum(r['tool_seq_consistent'] for r in results)}/{len(results)}",
+        "exact_text_consistency": f"{sum(r['text_consistent'] for r in results)}/{len(results)}",
+        "median_latency_s": round(statistics.median(all_latencies), 2) if all_latencies else 0.0,
+        "p95_latency_s": round(p95, 2),
+        "avg_tool_calls": round(statistics.mean(all_call_counts), 2) if all_call_counts else 0.0,
+        "peak_rss_mb": peak_rss_mb,
+    }
+    return {"summary": summary, "results": results}
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Run Deliverable 2 consistency & robustness benchmark.")
+    ap.add_argument("--agent", choices=("daq1", "daq2"), required=True)
+    ap.add_argument("-m", "--model", default="gpt-oss-20b")
+    ap.add_argument("-n", "--repeats", type=int, default=3)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("-w", "--webis", help="Webis URL (DAQ-1 only)")
+    ap.add_argument("--questions", type=pathlib.Path, help="Custom JSON question suite")
+    ap.add_argument("--out", type=pathlib.Path, help="Optional JSON output path")
+    args = ap.parse_args()
+
+    q_path = args.questions or (HERE / f"questions_{args.agent}.json")
+    report = asyncio.run(run_suite(args.agent, args.model, args.repeats, args.seed, q_path, args.webis))
+    print(json.dumps(report["summary"], indent=2))
+
+    out_dir = HERE / "results"
+    out_dir.mkdir(exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    safe_model = args.model.replace("/", "_")
+    out_path = args.out or (out_dir / f"{stamp}-{args.agent}-{safe_model}.json")
+    out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"Saved full report to {out_path}")
+
+
+if __name__ == "__main__":
+    main()
