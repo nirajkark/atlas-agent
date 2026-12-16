@@ -450,12 +450,23 @@ def get_controllers(partition: str, name_contains: str = "",
 
     faulted = [r for r in rows if r.get("fault") is True]
     busy_rows = [r for r in rows if r.get("busy") is True]
+    unreadable = [r["controller"] for r in rows if not r.get("available")]
     timed = [
         r for r in rows
         if isinstance(r.get("transition_time"), (int, float))
         and not isinstance(r.get("transition_time"), bool)
     ]
     slowest = max(timed, key=lambda r: r["transition_time"]) if timed else None
+    slowest_row = (
+        {
+            "controller": slowest["controller"],
+            "transition_time": slowest["transition_time"],
+            "transition_time_unit": slowest.get("transition_time_unit"),
+            "transition_time_seconds": slowest.get("transition_time_seconds"),
+            "last_transition": slowest.get("last_transition"),
+        }
+        if slowest is not None else None
+    )
 
     shown = rows
     if only_faults:
@@ -463,24 +474,29 @@ def get_controllers(partition: str, name_contains: str = "",
     elif only_busy:
         shown = busy_rows
 
+    # Counts are totals only when every matching controller was read. Otherwise they are given
+    # under *_in_checked names, so "0 faulted" is never said about controllers nobody looked at.
+    complete = len(rc_names) <= MAX_CONTROLLERS and not unreadable
+    if complete:
+        counts = {"faulted_count": len(faulted), "busy_count": len(busy_rows),
+                  "slowest_transition": slowest_row}
+    else:
+        counts = {
+            "faulted_count": None, "busy_count": None, "slowest_transition": None,
+            "faulted_in_checked": len(faulted), "busy_in_checked": len(busy_rows),
+            "slowest_transition_in_checked": slowest_row,
+            "note": (f"Only {len(checked) - len(unreadable)} of {len(rc_names)} matching "
+                     "controllers were read, so the counts are not totals: say so in the answer. "
+                     "name_contains narrows the list."),
+        }
     return {
         "partition": part,
         "available": bool(rows),
         "total_controllers": len(rc_names),
         "checked": len(checked),
-        "truncated": len(rc_names) > MAX_CONTROLLERS,
-        "faulted_count": len(faulted),
-        "busy_count": len(busy_rows),
-        "slowest_transition": (
-            {
-                "controller": slowest["controller"],
-                "transition_time": slowest["transition_time"],
-                "transition_time_unit": slowest.get("transition_time_unit"),
-                "transition_time_seconds": slowest.get("transition_time_seconds"),
-                "last_transition": slowest.get("last_transition"),
-            }
-            if slowest is not None else None
-        ),
+        "unreadable": unreadable,
+        "complete": complete,
+        **counts,
         "controllers": shown,
         "is_updated_tz": TZ_NOTE,
     }

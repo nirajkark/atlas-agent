@@ -237,3 +237,25 @@ def test_run_state_header_and_physics_standby_mode_follow_atlas_js(monkeypatch):
     monkeypatch.setattr(webis, "list_partitions", lambda: ["initial"])
     r = call("get_run_state", partition="ATLAS")
     assert r["header"] == "ATLAS is not running (RC state=NONE)"
+
+
+def test_controller_counts_are_not_totals_when_only_some_controllers_were_read(monkeypatch):
+    """A fault in controller 101 must not come back as "0 faulted"."""
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["ATLAS"])
+    names = [f"App{i:03d}" for i in range(server.MAX_CONTROLLERS + 1)]
+    monkeypatch.setattr(webis, "list_objects", lambda p, s: [
+        {"name": f"RunCtrl.{n}", "type": "RCStateInfo", "time": "20/11/26 10:00:00"} for n in names])
+
+    def fake_obj(p, s, o):
+        return {"name": f"RunCtrl.{o}", "type": "RCStateInfo", "updated": "20/11/26 10:00:00",
+                "attributes": {"state": "RUNNING", "fault": o == names[-1], "busy": False},
+                "descriptions": {}, "source": URL}
+
+    monkeypatch.setattr(webis, "get_object", fake_obj)
+    r = call("get_controllers", partition="ATLAS")
+    assert r["complete"] is False and r["checked"] == server.MAX_CONTROLLERS
+    assert r["faulted_count"] is None and r["faulted_in_checked"] == 0
+    assert "not totals" in r["note"]
+
+    r = call("get_controllers", partition="ATLAS", name_contains=names[-1])
+    assert r["complete"] is True and r["faulted_count"] == 1
