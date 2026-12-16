@@ -47,3 +47,8 @@ def test_prompt_counts_a_bare_partition_name_as_naming_it():
     p = agent.SYSTEM_PROMPT
     assert "NEVER default to ATLAS" in p
     assert "A partition name used on its own counts as naming it" in p
+
+
+def test_prompt_includes_the_tdaq_vocabulary():
+    from tdaq_common.vocabulary import VOCABULARY
+    assert agent.SYSTEM_PROMPT.endswith(VOCABULARY)

@@ -23,6 +23,7 @@ from fastmcp.client.transports import PythonStdioTransport
 from langchain.agents import create_agent
 from langchain_openai import ChatOpenAI
 from tdaq_common import bridge, checks, keys, validation
+from tdaq_common.vocabulary import VOCABULARY
 from tdaq_common.trace import Trace
 
 HERE = pathlib.Path(__file__).parent
@@ -67,6 +68,7 @@ Rules:
   values and historical data is served by the separate DAQ-2 (P-BEAST) agent.
 - Write concisely for an operator: lead with a one-sentence answer, then key factual details.
 """
+SYSTEM_PROMPT += "\n" + VOCABULARY
 
 
 

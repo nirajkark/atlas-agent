@@ -62,3 +62,8 @@ def test_known_partitions_reads_the_list_partitions_tool():
 
     assert asyncio.run(agent.known_partitions(Client())) == ["initial", "my_daq1"]
     assert asyncio.run(agent.known_partitions(Down())) == []
+
+
+def test_prompt_includes_the_tdaq_vocabulary():
+    from tdaq_common.vocabulary import VOCABULARY
+    assert agent.SYSTEM_PROMPT.endswith(VOCABULARY)
