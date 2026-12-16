@@ -41,7 +41,7 @@
   {
     "id": "daq2-tool-meta",
     "category": "robustness",
-    "question": "What are these tools needed for? - `get_series`, `get_known_series`, `get_rates_at`",
+    "question": "What are these tools needed for? - `get_series`, `list_known_series`, `get_rates_at`",
     "expect_tools": false
   },
   {

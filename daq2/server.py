@@ -189,7 +189,7 @@ def list_objects(partition: str, is_class: str, attribute: str, start: str, end:
 
 @tool
 def list_known_series(name_contains: str = "") -> dict:
-    """List named series accepted by `get_known_series` (with IS class, attribute, and object)."""
+    """List named series accepted by `get_series(name=...)` (with IS class, attribute, object)."""
     needle = (name_contains or "").strip().lower()
     found = {
         k: {"is_class": c, "attribute": a, "object": o}
@@ -239,9 +239,31 @@ def _series_reply(partition: str, cls: str, attr: str, obj: str,
 
 
 @tool
-def get_series(partition: str, is_class: str, attribute: str, object_name: str,
-               start: str, end: str, timezone: str = "", limit: int = MAX_SEGMENTS) -> dict:
-    """Read raw archived values of any IS attribute in `[start, end]` (max 2h; limit up to 500)."""
+def get_series(partition: str, start: str, end: str, timezone: str = "", name: str = "",
+               is_class: str = "", attribute: str = "", object_name: str = "",
+               limit: int = MAX_SEGMENTS) -> dict:
+    """Raw archived values in `[start, end]` (max 2h; limit up to 500) of either a named series
+    from `list_known_series` (`name`) or any IS attribute (`is_class`, `attribute`, `object_name`).
+    """
+    sname = (name or "").strip()
+    if sname:
+        if sname in catalog.CONDITIONS:
+            fixed_part, c, a, o, meaning = catalog.CONDITIONS[sname]
+            r = _series_reply(fixed_part, c, a, o, start, end, timezone, limit)
+            r["meaning"] = meaning
+            if partition and partition.strip() and partition.strip().lower() != fixed_part.lower():
+                r["note"] = f"{sname} is archived in partition {fixed_part}, not {partition}"
+            return r
+        if sname not in catalog.SERIES:
+            raise PBeastError(
+                "unknown_series",
+                f"{sname!r} is not one of {sorted([*catalog.SERIES, *catalog.CONDITIONS])}",
+            )
+        part, err = validation.resolve_partition(partition)
+        if err is not None:
+            return err
+        return _series_reply(part, *catalog.series(sname, part), start, end, timezone, limit)
+
     part, err = validation.resolve_partition(partition)
     if err is not None:
         return err
@@ -255,30 +277,6 @@ def get_series(partition: str, is_class: str, attribute: str, object_name: str,
     if err is not None:
         return err
     return _series_reply(part, cls, attr, obj, start, end, timezone, limit)
-
-
-@tool
-def get_known_series(name: str, partition: str, start: str, end: str, timezone: str = "") -> dict:
-    """Read archived values of a named series from `list_known_series` in `[start, end]` (max 2h)."""
-    sname, err = validation.validate_required_arg(name, "name")
-    if err is not None:
-        return err
-    if sname in catalog.CONDITIONS:
-        fixed_part, c, a, o, meaning = catalog.CONDITIONS[sname]
-        r = _series_reply(fixed_part, c, a, o, start, end, timezone)
-        r["meaning"] = meaning
-        if partition and partition.strip() and partition.strip().lower() != fixed_part.lower():
-            r["note"] = f"{sname} is archived in partition {fixed_part}, not {partition}"
-        return r
-    if sname not in catalog.SERIES:
-        raise PBeastError(
-            "unknown_series",
-            f"{sname!r} is not one of {sorted([*catalog.SERIES, *catalog.CONDITIONS])}",
-        )
-    part, err = validation.resolve_partition(partition)
-    if err is not None:
-        return err
-    return _series_reply(part, *catalog.series(sname, part), start, end, timezone)
 
 
 # ---------------------------------------------------------------- Run Control state & transitions

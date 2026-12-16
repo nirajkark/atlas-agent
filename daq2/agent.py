@@ -78,7 +78,7 @@ Rules:
     `get_counter_change`, `get_stream_rates_at`.
   - LHC beam energy & stable-beams flag (`initial`) -> `get_lhc_at`.
   - General discovery & raw series -> `list_partitions`, `list_classes`, `list_attributes`,
-    `list_objects`, `list_known_series`, `get_known_series`, `get_series`.
+    `list_objects`, `list_known_series`, `get_series` (named series via `name`).
 - Timestamps: CERN time / CERN local time -> pass `timezone='CERN'`. Copy `cern_local` or `utc`
   verbatim from tool outputs with its zone label. Never convert time zones yourself. If the user
   writes CET or CEST, pass it verbatim as `timezone`.

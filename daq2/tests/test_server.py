@@ -190,3 +190,26 @@ def test_controllers_at_refuses_a_regex_query_over_a_big_partition(monkeypatch):
 
 def test_last_n_search_reach_is_bounded():
     assert server.LAST_N_MAX_CHUNKS <= 6 and server.LAST_N_LOOKBACK_DAYS <= 31
+
+
+def test_get_series_reads_a_named_series_or_an_explicit_one(monkeypatch):
+    monkeypatch.setattr(pbeast, "partitions", lambda: ["ATLAS", "initial"])
+    monkeypatch.setattr(pbeast, "classes", lambda p: ["RCStateInfo"])
+    t_ms = int(datetime(2025, 10, 20, 6, 10, tzinfo=timezone.utc).timestamp() * 1000)
+    seen = []
+
+    def fake_read(sid, a, b, prev_seconds=60, regexp=False):
+        seen.append(sid)
+        return [{"target": sid, "datapoints": [[t_ms, 1]]}]
+
+    monkeypatch.setattr(pbeast, "read_series", fake_read)
+    kw = dict(start="2025-10-20T08:00", end="2025-10-20T08:30", timezone="CERN")
+    r = server.get_series(partition="atlas", name="stable_beams", **kw)
+    assert r["available"] is True and seen[-1] == "initial.DdcIntInfo.value.LHC.StableBeamsFlag"
+    r = server.get_series(partition="atlas", name="rc_state", **kw)
+    assert seen[-1] == "ATLAS.RCStateInfo.state.RunCtrl.RootController"
+    r = server.get_series(partition="atlas", is_class="rcstateinfo", attribute="fault",
+             object_name="RunCtrl.RootController", **kw)
+    assert seen[-1] == "ATLAS.RCStateInfo.fault.RunCtrl.RootController"
+    r = server.get_series(partition="atlas", name="nonsense", **kw)
+    assert r["available"] is False and r["reason"] == "unknown_series"
