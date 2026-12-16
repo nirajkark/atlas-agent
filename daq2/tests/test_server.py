@@ -139,3 +139,23 @@ def test_queries_made_in_worker_threads_reach_the_verbose_log():
     server._parallel_map(["a", "b", "c"], lambda k: cs.record_query("pbeast", f"q-{k}"))
     got = sorted(q["url"] for q in cs._pop_queries())
     assert got == ["q-a", "q-b", "q-c"]
+
+
+def test_get_state_at_summary_says_when_running_started(monkeypatch):
+    """Instructions example: not running at 08:00, entered RUNNING at 08:16:28 CERN time."""
+    monkeypatch.setattr(pbeast, "partitions", lambda: ["ATLAS"])
+    t_ms = int(datetime(2025, 10, 20, 6, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    run_ms = int(datetime(2025, 10, 20, 6, 16, 28, tzinfo=timezone.utc).timestamp() * 1000)
+    monkeypatch.setattr(
+        pbeast,
+        "read_series",
+        lambda sid, a, b, prev_seconds=60, regexp=False: [
+            {"target": sid, "datapoints": [[t_ms - 10_000, "NONE"], [t_ms + 10_000, "NONE"],
+                                           [run_ms, "RUNNING"]]}
+        ],
+    )
+    r = call("get_state_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN")
+    assert r["summary"] == ("ATLAS was not running at 2025-10-20 08:00:00 CEST (state NONE); "
+                            "it entered RUNNING at 2025-10-20 08:16:28 CEST.")
+    r = call("get_state_at", partition="ATLAS", time="2025-10-20T08:20", timezone="CERN")
+    assert r["summary"] == "ATLAS was RUNNING at 2025-10-20 08:20:00 CEST."

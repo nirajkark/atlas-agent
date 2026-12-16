@@ -283,6 +283,19 @@ def get_known_series(name: str, partition: str, start: str, end: str, timezone: 
 
 # ---------------------------------------------------------------- Run Control state & transitions
 
+def _state_at_summary(part: str, t: datetime, at, nxt: datetime | None, look_ahead_minutes: int) -> str:
+    """One plain sentence that answers "was it running at T?", including the next RUNNING entry."""
+    when = timeutil.describe(t)["cern_local"]
+    if not at.known:
+        return f"The Run Control state of {part} at {when} is not known from the archive ({at.reason})."
+    if at.value == "RUNNING":
+        return f"{part} was RUNNING at {when}."
+    head = f"{part} was not running at {when} (state {at.value})"
+    if nxt is not None:
+        return f"{head}; it entered RUNNING at {timeutil.describe(nxt)['cern_local']}."
+    return f"{head}; no change to RUNNING is archived in the following {look_ahead_minutes} minutes."
+
+
 @tool
 def get_state_at(partition: str, time: str, timezone: str = "",
                  look_ahead_minutes: int = 60) -> dict:
@@ -296,6 +309,7 @@ def get_state_at(partition: str, time: str, timezone: str = "",
     at, segs, src = _state_at(part, t, timedelta(minutes=look_ahead_minutes))
     nxt = series.next_entry(segs, t, "RUNNING")
     return {
+        "summary": _state_at_summary(part, t, at, nxt, look_ahead_minutes),
         "partition": part,
         "available": at.known,
         "time": timeutil.describe(t),
