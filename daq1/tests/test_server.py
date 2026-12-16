@@ -170,3 +170,29 @@ def test_unset_is_time_is_not_reported_as_1970(monkeypatch):
     r = call("get_run_info", partition="ATLAS")
     assert r["start_of_run_time"]["cern_local"] == "2026-11-20 09:00:00 CET"
     assert r["end_of_run"] is None and r["end_of_run_time"] is None
+
+
+def test_partition_absent_from_is_is_reported_as_not_running(monkeypatch):
+    """Reference example from CERN's instructions: when ATLAS is not in IS, the answer is
+    "The ATLAS partition is currently not running", not "unknown partition"."""
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial"])
+
+    def no_object(*a):
+        raise AssertionError("an absent partition must not be queried")
+
+    monkeypatch.setattr(webis, "get_object", no_object)
+    for tool_name in ("get_run_state", "get_partition_overview"):
+        r = call(tool_name, partition="ATLAS")
+        assert r["available"] is True and r["present_in_is"] is False
+        assert r["running"] is False and r["state"] is None
+        assert r["partition"] == "ATLAS"
+        assert r["available_partitions"] == ["initial"]
+
+    # Other tools still refuse, with the partitions that are present.
+    r = call("list_is_servers", partition="ATLAS")
+    assert r["available"] is False and r["reason"] == "partition_not_in_is"
+
+    # Empty or placeholder names are still asked for, never answered as "not running".
+    for bad in ("", "example", "<partition>"):
+        r = call("get_run_state", partition=bad)
+        assert r["available"] is False and "running" not in r

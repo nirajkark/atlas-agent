@@ -299,6 +299,7 @@ def _run_state_for(part: str) -> dict:
     return {
         "partition": part,
         "available": True,
+        "present_in_is": True,
         "controller": ctl,
         "state": a["state"],
         "running": a["state"] == "RUNNING",
@@ -327,15 +328,34 @@ def _run_state_for(part: str) -> dict:
     }
 
 
+def _not_in_is(err: dict) -> dict:
+    """Status of a partition that Webis does not list: it has no Run Control state, so it is not
+    running. `ATLAS.js` shows an empty state as NONE: "ATLAS is not running (RC state=NONE)"."""
+    name = str(err.get("requested") or "")
+    return {
+        "partition": name,
+        "available": True,
+        "present_in_is": False,
+        "state": None,
+        "running": False,
+        "detail": (f"Partition {name!r} is not present in IS (Webis) now, so it has no Run Control "
+                   "state and is not running. If the name looks misspelled, ask the user which of "
+                   "available_partitions they mean."),
+        "available_partitions": err.get("available_partitions", []),
+        "total_available": err.get("total_available"),
+    }
+
+
 @tool
 def get_run_state(partition: str) -> dict:
     """Current Run Control state of a partition (`state`, `busy`, `fault`, `current_transition`,
     `last_transition`, `last_cmd`, `transition_time`, `error_reasons`, `bad_children`, `is_updated`).
-    `partition` is required and matched case-insensitively.
+    `partition` is required and matched case-insensitively. A partition not present in IS is
+    reported as not running.
     """
     part, err = validation.resolve_partition(partition)
     if err is not None:
-        return err
+        return _not_in_is(err) if err["reason"] == validation.NOT_IN_IS else err
     return _run_state_for(part)
 
 
@@ -571,10 +591,11 @@ def get_event_counters(partition: str) -> dict:
 
 @tool
 def get_partition_overview(partition: str) -> dict:
-    """Combined snapshot of a partition: Run Control state, RunParams, and run timing."""
+    """Combined snapshot of a partition: Run Control state, RunParams, and run timing.
+    A partition not present in IS is reported as not running."""
     part, err = validation.resolve_partition(partition)
     if err is not None:
-        return err
+        return _not_in_is(err) if err["reason"] == validation.NOT_IN_IS else err
     try:
         state = _run_state_for(part)
     except webis.WebisError as e:

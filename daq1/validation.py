@@ -6,6 +6,8 @@ from tdaq_common import validation as common_val
 
 import webis
 
+NOT_IN_IS = "partition_not_in_is"
+
 
 def resolve_partition(partition: str) -> tuple[str | None, dict | None]:
     """Validate `partition` against live Webis partitions (ignoring case).
@@ -21,7 +23,19 @@ def resolve_partition(partition: str) -> tuple[str | None, dict | None]:
             return None, err
 
     real = webis.list_partitions()
-    return common_val.match_against_list(cleaned, real, "partition")
+    part, err = common_val.match_against_list(cleaned, real, "partition")
+    if err is not None and err["reason"] == "invalid_partition":
+        # A real-looking name that Webis does not list: the partition is not present in IS now.
+        # That is a valid answer for status questions (the Run Status page shows "not running"),
+        # so it gets its own reason instead of "invalid".
+        err = {
+            **err,
+            "reason": NOT_IN_IS,
+            "requested": cleaned,
+            "detail": (f"Partition {cleaned!r} is not present in IS (Webis) now. If the name looks "
+                       "misspelled, ask the user which of available_partitions they mean."),
+        }
+    return part, err
 
 
 def resolve_server(partition: str, server: str) -> tuple[str | None, dict | None]:

@@ -16,7 +16,7 @@ def test_resolve_partition_is_case_insensitive_and_rejects_unknown(monkeypatch):
     assert err["available_partitions"] == ["initial", "ATLAS"]
 
     part, err = validation.resolve_partition("4")
-    assert part is None and err["reason"] == "invalid_partition"
+    assert part is None and err["reason"] == "partition_not_in_is"
     assert err["available_partitions"] == ["initial", "ATLAS"]
 
 
