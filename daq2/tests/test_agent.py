@@ -45,8 +45,8 @@ def test_pasted_table_greeting_and_tool_meta_skip_dummy_calls():
 def test_prompt_counts_a_bare_partition_name_as_naming_it():
     """"Was ATLAS running ...?" names the partition; the agent must not ask which one."""
     p = agent.SYSTEM_PROMPT
-    assert "NEVER default to ATLAS" in p
-    assert "A partition name used on its own counts as naming it" in p
+    assert "never assume ATLAS" in p
+    assert '"Was ATLAS\n   running ...?" names ATLAS' in p
 
 
 def test_prompt_includes_the_tdaq_vocabulary():
