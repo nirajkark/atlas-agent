@@ -12,6 +12,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import os
+import re
 from zoneinfo import ZoneInfo
 
 from fastmcp import FastMCP
@@ -64,6 +65,22 @@ def is_instant(value) -> dict | None:
             continue
         return tdaq.describe(dt.replace(tzinfo=ZoneInfo(WEBIS_TZ)))
     return None
+
+
+def _transition_unit(obj: dict, value) -> dict:
+    """Unit of RCStateInfo.transitionTime, read from the attribute's own IS description.
+
+    IS describes it as "Time taken by the last transition in milliseconds"; the raw number alone
+    led the model to write "2177 s" for 2.177 s. If the description names no unit, say so.
+    """
+    descr = ((obj.get("descriptions") or {}).get("transitionTime") or "").lower()
+    unit = "ms" if "millisecond" in descr else "s" if re.search(r"\bseconds?\b", descr) else None
+    if unit is None:
+        return {"transition_time_unit": "not stated by IS: give the raw number without a unit"}
+    out = {"transition_time_unit": unit}
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        out["transition_time_seconds"] = round(value / 1000, 3) if unit == "ms" else value
+    return out
 
 
 def hhmmss(seconds: int) -> str:
@@ -281,6 +298,7 @@ def _run_state_for(part: str) -> dict:
         "last_cmd": a.get("lastCmdName") or None,
         "last_cmd_args": a.get("lastCmdArgs"),
         "transition_time": a.get("transitionTime"),
+        **_transition_unit(obj, a.get("transitionTime")),
         "error_reasons": a.get("errorReasons"),
         "bad_children": a.get("badChildren"),
         "last_transition_time": None,
@@ -354,6 +372,7 @@ def get_controllers(partition: str, name_contains: str = "",
             "last_transition": a.get("lastTransitionName") or None,
             "last_cmd": a.get("lastCmdName") or None,
             "transition_time": a.get("transitionTime"),
+            **_transition_unit(o, a.get("transitionTime")),
             "error_reasons": _trim(a.get("errorReasons")),
             "bad_children": _trim(a.get("badChildren")),
             "is_updated": o["updated"],
@@ -393,6 +412,8 @@ def get_controllers(partition: str, name_contains: str = "",
             {
                 "controller": slowest["controller"],
                 "transition_time": slowest["transition_time"],
+                "transition_time_unit": slowest.get("transition_time_unit"),
+                "transition_time_seconds": slowest.get("transition_time_seconds"),
                 "last_transition": slowest.get("last_transition"),
             }
             if slowest is not None else None

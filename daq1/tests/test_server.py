@@ -134,3 +134,21 @@ def test_get_controllers_reports_faults_busy_and_slowest_transition(monkeypatch)
 
     busy_only = call("get_controllers", partition="atlas", only_busy=True)
     assert [c["controller"] for c in busy_only["controllers"]] == ["RootController"]
+
+
+def test_transition_time_unit_comes_from_the_is_description(monkeypatch):
+    """Live check: the model wrote "2177 s"; IS describes transitionTime in milliseconds."""
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial"])
+    descr = {"transitionTime": "Time taken by the last transition in milliseconds"}
+    obj = {"name": "RunCtrl.DefaultRootController", "type": "RCStateInfo",
+           "updated": "20/11/26 10:00:00.000000", "source": URL,
+           "attributes": {"state": "RUNNING", "transitionTime": 2177.0}, "descriptions": descr}
+    monkeypatch.setattr(webis, "get_object", lambda p, s, o: obj)
+    r = call("get_run_state", partition="initial")
+    assert r["transition_time"] == 2177.0
+    assert r["transition_time_unit"] == "ms" and r["transition_time_seconds"] == 2.177
+
+    obj["descriptions"] = {}
+    r = call("get_run_state", partition="initial")
+    assert "transition_time_seconds" not in r
+    assert r["transition_time_unit"].startswith("not stated by IS")
