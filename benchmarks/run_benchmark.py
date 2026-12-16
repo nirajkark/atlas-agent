@@ -57,7 +57,12 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
     async with Client(transport) as client:
         trace = Trace(model=model)
         tools = await mod.mcp_tools(client, verbose=False, record=trace.record)
-        runner = mod.build(model, tools, verbose=False, seed=seed)
+        if hasattr(mod, "known_partitions"):
+            # Same start-up as the real DAQ-1 agent: the model is given the real partition names.
+            prompt = mod.prompt_with_partitions(await mod.known_partitions(client))
+            runner = mod.build(model, tools, verbose=False, seed=seed, system_prompt=prompt)
+        else:
+            runner = mod.build(model, tools, verbose=False, seed=seed)
 
         for item in questions:
             runs = []
@@ -98,7 +103,10 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
                 "runs": runs,
             })
 
-    peak_rss_mb = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0, 2)
+    # ru_maxrss is in bytes on macOS and in kilobytes on Linux. This is the agent process only;
+    # the MCP server child process is not included.
+    to_mb = 1 / (1024 * 1024) if sys.platform == "darwin" else 1 / 1024
+    peak_rss_mb = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * to_mb, 1)
     sorted_lat = sorted(all_latencies)
     p95 = sorted_lat[min(len(sorted_lat) - 1, int(0.95 * len(sorted_lat)))] if sorted_lat else 0.0
 
