@@ -16,8 +16,9 @@ import sys
 from collections.abc import Sequence
 
 try:
-    import readline  # noqa: F401  # enables arrow keys & line editing in input() on POSIX TTYs
-except ImportError:
+    import readline  # enables arrow keys, line editing & bracketed paste on POSIX TTYs
+    readline.parse_and_bind("set enable-bracketed-paste on")
+except Exception:
     pass
 
 _ANGLE_PLACEHOLDER = re.compile(r"^<[^<>]+>$")
