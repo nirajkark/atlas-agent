@@ -41,6 +41,16 @@ def record_query(service: str, url: str) -> None:
         buf.append({"service": service, "url": url})
 
 
+def query_buffer():
+    """The query list of the current tool call, to hand to worker threads (None when not recording)."""
+    return getattr(_QUERY_TLS, "items", None)
+
+
+def bind_query_buffer(buf) -> None:
+    """Make queries recorded in this worker thread go to `buf` (the calling tool's list)."""
+    _QUERY_TLS.items = buf
+
+
 def _pop_queries() -> list[dict]:
     buf = getattr(_QUERY_TLS, "items", None)
     _QUERY_TLS.items = None

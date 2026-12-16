@@ -46,8 +46,19 @@ def _parallel_map(keys, fn, max_workers: int = 6) -> dict:
     keys = list(keys)
     if len(keys) <= 1:
         return {k: fn(k) for k in keys}
+    buf = common_servers.query_buffer()
+
+    def run(k):
+        # Worker threads have their own thread-local query list; point it at the tool's list
+        # so `-v` shows every P-BEAST query, not only those made on the calling thread.
+        common_servers.bind_query_buffer(buf)
+        try:
+            return fn(k)
+        finally:
+            common_servers.bind_query_buffer(None)
+
     with ThreadPoolExecutor(max_workers=min(max_workers, len(keys))) as pool:
-        return dict(zip(keys, pool.map(fn, keys)))
+        return dict(zip(keys, pool.map(run, keys)))
 
 
 def _filtered(names: list[str], needle: str) -> dict:

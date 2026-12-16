@@ -129,3 +129,13 @@ def test_get_rc_commands_merges_transitions_and_commands(monkeypatch):
     assert r["available"] is True and r["partition"] == "ATLAS"
     assert [c["name"] for c in r["commands"]] == ["CONFIGURE", "DISABLE", "START"]
     assert "does not record who sent" in r["sender_note"]
+
+
+def test_queries_made_in_worker_threads_reach_the_verbose_log():
+    """`-v` must print every P-BEAST query, also those made by `_parallel_map` worker threads."""
+    from tdaq_common import servers as cs
+
+    cs._reset_queries()
+    server._parallel_map(["a", "b", "c"], lambda k: cs.record_query("pbeast", f"q-{k}"))
+    got = sorted(q["url"] for q in cs._pop_queries())
+    assert got == ["q-a", "q-b", "q-c"]
