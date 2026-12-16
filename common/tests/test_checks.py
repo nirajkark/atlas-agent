@@ -5,7 +5,7 @@ from langgraph.errors import GraphRecursionError
 
 from tdaq_common import checks
 
-POLICY = checks.Policy(source="IS", no_tool_hint="Use a tool.", control_reply="I can't control.")
+POLICY = checks.Policy(source="IS", no_tool_hint="Use a tool.")
 
 
 class Fake:
@@ -39,7 +39,7 @@ def test_ungrounded_value_is_marked_below_the_answer():
 
 
 def test_grounding_can_be_switched_off():
-    p = checks.Policy(source="IS", no_tool_hint="", control_reply="", grounding="off")
+    p = checks.Policy(source="IS", no_tool_hint="", grounding="off")
     assert run(Fake((AIMessage("run 4711"), True)), policy=p).text == "run 4711"
 
 
@@ -48,10 +48,10 @@ def test_step_limit_ends_with_an_explicit_answer():
     assert r.text.startswith("[No answer: the step limit") and r.checks == ["step_limit"]
 
 
-def test_control_requests_are_refused_without_data():
-    fake = Fake((AIMessage("Done."), False))
+def test_control_request_gets_the_models_read_only_reply():
+    fake = Fake((AIMessage("I am read-only and cannot stop ATLAS."), False))
     r = run(fake, q="Please stop ATLAS.")
-    assert r.text == "I can't control." and fake.calls == 0
+    assert r.text == "I am read-only and cannot stop ATLAS." and fake.calls == 1
 
 
 def test_pasted_table_asks_for_question_with_zero_calls():
@@ -102,7 +102,7 @@ def test_causal_words():
 
 
 def test_causal_negation_is_not_rejected():
-    p = checks.Policy(source="P-BEAST", no_tool_hint="Use tool.", control_reply="No.", why=True)
+    p = checks.Policy(source="P-BEAST", no_tool_hint="Use tool.", why=True)
     r = run(
         Fake((AIMessage("I cannot say what caused the stop; the archive records only state changes."), True)),
         q="Why did ATLAS stop?",
@@ -111,13 +111,13 @@ def test_causal_negation_is_not_rejected():
     assert "cause" not in r.checks and "cannot say what caused" in r.text
 
 
-def test_control_expanded_verbs_and_no_false_positive_on_start_by():
-    for cmd in ("Disable the L1 trigger", "Clear the fault on ATLAS", "Kill the partition",
-                "Abort the current run", "Shutdown ATLAS"):
-        r = run(Fake((AIMessage("Should not be called"), True)), q=cmd)
-        assert r.text == "I can't control."
-    r = run(Fake((AIMessage("X is RUNNING."), True)), q="Start by telling me the state of X.")
-    assert r.text == "X is RUNNING."
+def test_questions_starting_with_control_words_reach_the_model():
+    """These were refused as control requests by a word filter before the model saw them."""
+    for q in ("Start time of the last run in X?", "Stop reason of the last run?",
+              "Change in L1 triggers in X between 08:00 and 09:00 CET?", "Restart count of HLT?"):
+        fake = Fake((AIMessage("X is RUNNING since 08:00 CET."), True))
+        r = run(fake, q=q)
+        assert r.text == "X is RUNNING since 08:00 CET." and fake.calls == 1
 
 
 def test_timeout_not_misreported_as_vpn_and_retry_drops_trailing_tool_message():

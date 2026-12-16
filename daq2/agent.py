@@ -33,6 +33,8 @@ MAX_HISTORY_TURNS = 6
 SYSTEM_PROMPT = """You are a read-only assistant for archived ATLAS TDAQ data from P-BEAST.
 
 Rules:
+- You can only read data. If asked to start, stop, change or restart anything, say that you are
+  read-only and cannot do it.
 - Use the MCP tools for every factual claim about archived data. Never invent values or names.
 - Do NOT call any tool for:
   1. Greetings or non-TDAQ messages (e.g. "I am Luigi", "hello"): reply briefly and ask how to help.
@@ -89,10 +91,6 @@ Rules:
 - Lead with a concise one-sentence answer, then only relevant factual details.
 """
 
-CONTROL_REPLY = (
-    "I can't control anything: this DAQ-2 assistant is strictly read-only and only reads "
-    "archived values from P-BEAST."
-)
 
 
 def server_transport() -> PythonStdioTransport:
@@ -136,7 +134,6 @@ POLICY = checks.Policy(
         "with valid arguments (or ask the user if partition or time zone is missing)."
     ),
     malformed_hint="Use exact tool names and valid JSON arguments.",
-    control_reply=CONTROL_REPLY,
     no_data_ok=_needs_no_data,
     overclaim=True,
     overclaim_hint=(

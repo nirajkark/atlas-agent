@@ -24,11 +24,8 @@ def test_cli_flags_support_history_toggle_and_seed():
     assert a2.no_history is True and a2.verbose is True and a2.model == "qwen3-32b" and a2.seed == 42
 
 
-def test_control_and_table_paste_are_handled_without_invoking_llm():
+def test_table_paste_is_handled_without_invoking_llm():
     fake = FakeAgent("Should not run")
-    r1 = asyncio.run(agent.answer(fake, "Stop the ATLAS run"))
-    assert "read-only" in r1.lower() and fake.calls == 0
-
     table = "| 4 | 2025-07-11 | HLTSTOPPED |\n| 5 | 2025-07-11 | GTHSTOPPED |"
     r2 = asyncio.run(agent.answer(fake, table))
     assert "table" in r2.lower() and fake.calls == 0

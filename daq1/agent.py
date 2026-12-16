@@ -35,6 +35,8 @@ MAX_HISTORY_TURNS = 6
 SYSTEM_PROMPT = """You are a read-only assistant for the ATLAS Information Service (IS) accessed through Webis.
 
 Rules:
+- You can only read data. If asked to start, stop, change or restart anything, say that you are
+  read-only and cannot do it.
 - Use the MCP tools for every factual claim about IS data. Never invent values, names, or roles.
 - Do NOT call any tool for greetings (e.g. "I am Luigi"), meta/help questions about your tools
   (e.g. "what are the available tools?", "what is read_is_object for?"), or pasted tables with no
@@ -67,10 +69,6 @@ Rules:
 - Write concisely for an operator: lead with a one-sentence answer, then key factual details.
 """
 
-CONTROL_REPLY = (
-    "I can't control anything: this DAQ-1 assistant is strictly read-only and only reads "
-    "current values from IS via Webis."
-)
 
 
 def server_transport(webis_url: str | None = None) -> PythonStdioTransport:
@@ -100,7 +98,6 @@ POLICY = checks.Policy(
         "valid arguments (or ask the user if a required partition/server is missing)."
     ),
     malformed_hint="Use exact tool names and valid JSON arguments.",
-    control_reply=CONTROL_REPLY,
     no_data_ok=_needs_no_data,
     grounding=os.environ.get("TDAQ_GROUNDING", "mark"),
 )

@@ -1,7 +1,6 @@
 """Shared answer loop and LLM instrumentation for DAQ agents (DAQ-WP2).
 
 Responsibilities:
-- Refuse write/control requests immediately (0 tool calls).
 - Catch accidentally pasted tables with no question and ask the user what they want to check.
 - Log exact UTC + CERN timestamps on every LLM request when verbose (`-v`) is enabled.
 - Allow legitimate non-telemetry replies (tool explanations, greetings, clarification questions
@@ -51,13 +50,6 @@ NOT_FOUND = (
     '[Note: "not in the archive" here only means the assistant\'s tools did not find '
     "it; the archive may still hold it.]"
 )
-CONTROL = re.compile(
-    r"^\s*(?:please\s+|can you\s+|could you\s+|would you\s+)*"
-    r"(?:set|start|stop|configure|unconfigure|change|switch|restart|reset|"
-    r"disable|enable|clear|kill|abort|shutdown|shut\s+down|pause|resume)\b"
-    r"(?!\s+(?:by\s+\w+ing|of\b|whether\b|if\b|to\s+me\b))",
-    re.I,
-)
 TABLE_PASTE_REPLY = (
     "It looks like you pasted a table or terminal output without a question. "
     "What would you like me to check?"
@@ -79,7 +71,7 @@ _CLARIFICATION = re.compile(
     re.I,
 )
 _OUT_OF_SCOPE_SERVICE = re.compile(
-    r"\b(?:does not record|not recorded|not published|not stored|cannot advise|cannot determine|"
+    r"\b(?:read-only|does not record|not recorded|not published|not stored|cannot advise|cannot determine|"
     r"not available in (?:IS|P-BEAST)|requires?\s+(?:ERS|PMG|OKS|Configuration|Access Manager|"
     r"Run Control logs))\b",
     re.I,
@@ -104,7 +96,6 @@ class Policy:
     """Service-specific answer checks."""
     source: str
     no_tool_hint: str
-    control_reply: str
     malformed_hint: str = "Call the right tool with valid JSON arguments, then answer."
     no_data_ok: Callable[[str, str], bool] = lambda q, r: False
     overclaim: bool = False
@@ -185,10 +176,6 @@ def _allow_without_tools(question: str, reply: str, policy: Policy) -> bool:
 async def run(agent, question: str, policy: Policy,
               history: list[dict] | None = None) -> Result:
     res = Result("")
-    if CONTROL.search(question):
-        res.checks.append("control")
-        res.text = policy.control_reply
-        return res
     if validation.is_pasted_table(question):
         res.checks.append("table_paste")
         res.text = TABLE_PASTE_REPLY
