@@ -1,3 +1,4 @@
+import json
 import asyncio
 from datetime import datetime, timedelta, timezone
 
@@ -242,3 +243,46 @@ def test_lhc_flag_set_hours_before_is_still_found(monkeypatch):
     assert r["stable_beams"]["available"] is True and r["stable_beams"]["value"] == 1
     assert r["stable_beams"]["published_before"]["cern_local"] == "2026-05-03 00:21:42 CEST"
 
+def _real_reply(part, cls, attr, obj, points):
+    """One series exactly as live P-BEAST returns it (label + tags, no `target`)."""
+    return {"label": obj, "isString": isinstance(points[0][1], str),
+            "tags": {"partition": part, "class": cls, "attribute": attr, "object": obj},
+            "datapoints": points}
+
+
+def test_get_controllers_at_reads_names_from_a_real_pbeast_reply(monkeypatch):
+    """Live: every call crashed with KeyError 'target'; P-BEAST names series in label/tags."""
+    monkeypatch.setattr(pbeast, "partitions", lambda: ["ATLAS"])
+    t_ms = int(datetime(2026, 5, 26, 10, 40, tzinfo=timezone.utc).timestamp() * 1000)
+    values = {"state": ("RUNNING", "RUNNING"), "fault": (True, False), "busy": (False, False),
+              "transitionTime": (1200.0, 300.0), "lastTransitionName": ("START", "START"),
+              "currentTransitionName": ("", "")}
+
+    def fake_read(sid, a, b, prev_seconds=60, regexp=False):
+        assert regexp is True
+        attr = sid.split(".")[2]
+        root, hlt = values[attr]
+        return [_real_reply("ATLAS", "RCStateInfo", attr, "RunCtrl.RootController", [[t_ms - 5000, root]]),
+                _real_reply("ATLAS", "RCStateInfo", attr, "RunCtrl.HLT", [[t_ms - 5000, hlt]])]
+
+    monkeypatch.setattr(pbeast, "read_series", fake_read)
+    monkeypatch.setattr(pbeast, "objects", lambda *a, **k: ["RunCtrl.RootController", "RunCtrl.HLT"])
+    r = call("get_controllers_at", partition="ATLAS", time="2026-05-26T12:40", timezone="CERN")
+    assert r["available"] is True and r["total_controllers"] == 2
+    root = next(c for c in r["controllers"] if c["controller"] == "RootController")
+    assert root["fault"] is True and root["state"] == "RUNNING"
+    assert r["faulted_count"] == 1
+
+
+def test_get_stream_rates_at_reads_names_from_a_real_pbeast_reply(monkeypatch):
+    monkeypatch.setattr(pbeast, "partitions", lambda: ["ATLAS"])
+    t_ms = int(datetime(2026, 5, 26, 10, 40, tzinfo=timezone.utc).timestamp() * 1000)
+    obj = "DF.TopMIG-IS:HLT.Counters.physics_Main"
+
+    def fake_read(sid, a, b, prev_seconds=60, regexp=False):
+        attr = sid.split(".")[2]
+        return [_real_reply("ATLAS", "SFOngCounters", attr, obj, [[t_ms - 5000, 1000.0]])]
+
+    monkeypatch.setattr(pbeast, "read_series", fake_read)
+    r = call("get_stream_rates_at", partition="ATLAS", time="2026-05-26T12:40", timezone="CERN")
+    assert "physics_Main" in json.dumps(r)

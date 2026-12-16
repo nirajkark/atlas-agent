@@ -65,6 +65,19 @@ def _parallel_map(keys, fn, max_workers: int = 6) -> dict:
         return dict(zip(keys, pool.map(run, keys)))
 
 
+def _object_name(item: dict) -> str:
+    """IS object name of one series in a `readSeries` reply.
+
+    P-BEAST names each series in `tags.object` and `label` (e.g. "RunCtrl.RootController");
+    there is no `target` field. Reading `target` crashed every regexp query (KeyError).
+    """
+    tags = item.get("tags") if isinstance(item.get("tags"), dict) else {}
+    name = tags.get("object") or item.get("label")
+    if isinstance(name, str) and name:
+        return name
+    raise PBeastError("bad_response", "readSeries returned a series without an object name")
+
+
 def _filtered(names: list[str], needle: str) -> dict:
     q = (needle or "").strip().lower()
     m = [x for x in names if q in x.lower()]
@@ -796,7 +809,7 @@ def get_stream_rates_at(partition: str, time: str, timezone: str = "") -> dict:
         sid = pbeast.series_id(part, "SFOngCounters", attr, r"DF\.TopMIG-IS:HLT\.Counters\..*")
         out = {}
         for item in pbeast.read_series(sid, read_s, read_e, prev_seconds=60, regexp=True):
-            name = item["target"].split(".", 3)[-1].removeprefix(prefix)
+            name = _object_name(item).removeprefix(prefix)
             at = series.value_at(series.segments(series.points([item])), t)
             if at.known:
                 out[name] = at.value
@@ -880,7 +893,7 @@ def get_controllers_at(partition: str, time: str, timezone: str = "", controller
             sid = pbeast.series_id(part, "RCStateInfo", attr, r"RunCtrl\..*")
             out = {}
             for item in pbeast.read_series(sid, read_s, read_e, prev_seconds=60, regexp=True):
-                name = item["target"].split(".", 3)[-1].removeprefix("RunCtrl.")
+                name = _object_name(item).removeprefix("RunCtrl.")
                 at = series.value_at(series.segments(series.points([item])), t)
                 if at.known:
                     out[name] = at.value
