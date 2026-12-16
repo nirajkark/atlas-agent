@@ -64,7 +64,7 @@ class Trace:
         line = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "model": self.model,
                 "question": question, "answer": result.text, "checks": result.checks,
                 "ungrounded": result.ungrounded,
-                "zone_fixes": result.zone_fixes, "calls": list(self.calls),
+                "calls": list(self.calls),
                 "seconds": round(time.monotonic() - t0, 2)}
         try:
             with _WRITE_LOCK, open(self.path, "a") as f:

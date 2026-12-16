@@ -44,20 +44,3 @@ def test_is_pasted_table_catches_table_only_and_allows_real_questions():
     assert validation.is_pasted_table(transcript) is True
     assert validation.is_pasted_table("What is the state of ATLAS?") is False
     assert validation.is_pasted_table("Explain this table?\n" + table) is False
-
-
-def test_meta_questions_and_greetings():
-    for q in (
-        "What are the available tools?",
-        "what are the list of tools you have",
-        "what tools do you have?",
-        "show me your tools",
-        "what these tools are needed for? - `get_series`",
-        "What does get_state_at do?",
-    ):
-        assert validation.is_tool_meta_question(q) is True, q
-    assert validation.is_tool_meta_question("Was ATLAS running at 08:00 UTC?") is False
-
-    assert validation.is_greeting_or_chitchat("I am Luigi") is True
-    assert validation.is_greeting_or_chitchat("hello!") is True
-    assert validation.is_greeting_or_chitchat("Is ATLAS running?") is False

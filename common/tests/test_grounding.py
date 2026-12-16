@@ -42,25 +42,6 @@ def test_duration_written_as_clock():
     assert bad("It took 00:15:42.") == []
 
 
-def test_wrong_zone_label_on_a_copied_time_is_repaired():
-    from tdaq_common.grounding import repair_zones
-    text, fixed = repair_zones("Published before **01:24:05 CET**.", SRC)
-    assert text == "Published before **01:24:05 CEST**." and fixed == ["01:24:05 CET -> CEST"]
-    assert bad(text) == []
-
-
-def test_repair_leaves_converted_times_alone():
-    from tdaq_common.grounding import repair_zones
-    text, fixed = repair_zones("It was 04:24 UTC.", SRC)       # not in the sources at all
-    assert fixed == [] and bad(text) == ["04:24 UTC"]
-
-
-def test_repair_needs_a_single_zone():
-    from tdaq_common.grounding import repair_zones
-    src = sources_of("", [{"a": "08:00:00 CEST", "b": "08:00:00 UTC"}])
-    assert repair_zones("at 08:00 CET", src) == ("at 08:00 CET", [])
-
-
 def test_grounding_catches_false_negatives_and_avoids_url_pollution():
     """ISS-009: fabricated dates, negative/attached units, sci notation, URL digits must fail."""
     simple = sources_of(
@@ -78,14 +59,11 @@ def test_grounding_catches_false_negatives_and_avoids_url_pollution():
     assert ungrounded("Range 100-99999 and ratio 100/99999.", simple) == ["100", "99999", "100", "99999"]
 
 
-def test_grounding_sign_preservation_iso_offsets_and_markdown_zone_repair():
-    """ISS-009: sign flips caught; ISO +01:00 not flagged; markdown-wrapped zone repaired."""
-    from tdaq_common.grounding import repair_zones
+def test_grounding_sign_preservation_and_iso_offsets():
+    """ISS-009: sign flips caught; ISO +01:00 not flagged."""
     assert bad("Rate was -92345.6 Hz.") == ["-92345.6"]
     iso_src = sources_of("", [{"time": "2025-10-20T08:00:00+02:00"}])
     assert ungrounded("At 2025-10-20T08:00:00+02:00.", iso_src) == []
-    fixed_text, fixed = repair_zones("Published at **01:24:05** **CET**.", SRC)
-    assert fixed_text == "Published at **01:24:05** **CEST**." and len(fixed) == 1
     assert "345" in ungrounded("Blocks 12 345.", sources_of("", [{"blocks": 12345}]))
 
 

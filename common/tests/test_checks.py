@@ -91,33 +91,10 @@ def test_recursion_limit_counts_model_and_tool_steps():
     assert checks.recursion_limit(12) == 25
 
 
-def test_causal_words():
-    for text in ("The fault caused the stop.", "a fault, causing the system to stop",
-                 "The fault was triggered by Calorimeters.", "This resulted in a stop.",
-                 "Calorimeters was responsible for the fault.", "It stopped due to a fault."):
-        assert checks.CAUSAL.search(text), text
-    for text in ("Calorimeters reported APPLICATION_ERROR at 05:43.", "The L1 trigger rate was 0 Hz.",
-                 "The archive records what changed, not why."):
-        assert not checks.CAUSAL.search(text), text
-
-
-def test_causal_negation_is_not_rejected():
-    p = checks.Policy(source="P-BEAST", no_tool_hint="Use tool.", why=True)
-    r = run(
-        Fake((AIMessage("I cannot say what caused the stop; the archive records only state changes."), True)),
-        q="Why did ATLAS stop?",
-        policy=p,
-    )
-    assert "cause" not in r.checks and "cannot say what caused" in r.text
-
-
-def test_questions_starting_with_control_words_reach_the_model():
-    """These were refused as control requests by a word filter before the model saw them."""
-    for q in ("Start time of the last run in X?", "Stop reason of the last run?",
-              "Change in L1 triggers in X between 08:00 and 09:00 CET?", "Restart count of HLT?"):
-        fake = Fake((AIMessage("X is RUNNING since 08:00 CET."), True))
-        r = run(fake, q=q)
-        assert r.text == "X is RUNNING since 08:00 CET." and fake.calls == 1
+def test_why_questions_go_to_the_model_without_a_cause_filter():
+    fake = Fake((AIMessage("ATLAS left RUNNING at 08:00 CET; the archive records no cause."), True))
+    r = run(fake, q="Why did ATLAS stop?")
+    assert r.text.startswith("ATLAS left RUNNING") and r.checks == []
 
 
 def test_timeout_not_misreported_as_vpn_and_retry_drops_trailing_tool_message():

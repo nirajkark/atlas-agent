@@ -17,7 +17,6 @@ import json
 import asyncio
 import os
 import pathlib
-import re
 
 from fastmcp import Client
 from fastmcp.client.transports import PythonStdioTransport
@@ -84,13 +83,6 @@ def load_key() -> str:
     return keys.load_key(HERE / ".env", HERE.parent / "daq2" / ".env")
 
 
-def _needs_no_data(question: str, reply: str) -> bool:
-    """Accept redirecting purely past-tense questions to DAQ-2 (P-BEAST) without calling IS."""
-    q, r = question.lower(), reply.lower()
-    past = re.search(r"\b(was|were|did|yesterday|last (night|week|run)|ago|history)\b", q)
-    return bool(past) and "p-beast" in r and not re.search(r"\bwas (not )?running\b", r)
-
-
 POLICY = checks.Policy(
     source="IS",
     no_tool_hint=(
@@ -98,7 +90,6 @@ POLICY = checks.Policy(
         "valid arguments (or ask the user if a required partition/server is missing)."
     ),
     malformed_hint="Use exact tool names and valid JSON arguments.",
-    no_data_ok=_needs_no_data,
     grounding=os.environ.get("TDAQ_GROUNDING", "mark"),
 )
 

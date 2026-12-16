@@ -3,8 +3,8 @@
 Provides:
 - Empty / placeholder argument rejection before any backend HTTP call.
 - Case-insensitive name matching against live lists (partitions, IS servers, IS classes).
-- Detection of accidental table pastes, greetings, and meta/help questions so the agent
-  asks the user or explains its tools instead of firing dummy tool calls.
+- Detection of an accidentally pasted table or terminal output with no question.
+- Terminal input that reads a multi-line paste as one message.
 """
 
 from __future__ import annotations
@@ -38,24 +38,6 @@ _QUESTION_LINE = re.compile(
     r"can|could|list|show|give|get|check|find|tell|explain|compare)\b",
     re.I,
 )
-
-# Questions asking about the assistant or its tools (should be answered without live calls).
-_TOOL_META = re.compile(
-    r"\b(?:what|which|list|show|tell|explain|describe)\b.{0,40}\btools?\b"
-    r"|\btools?\b.{0,30}\b(?:available|have|exist|for|do|needed|used)\b"
-    r"|\bwhat\s+(?:is|does)\s+`?[a-z]+_[a-z_]+`?\s+(?:do|for|needed\s+for|used\s+for)\b"
-    r"|\bwhat\s+can\s+you\s+do\b|\bhow\s+do\s+i\s+use\s+you\b|^\s*help\s*\??\s*$",
-    re.I | re.S,
-)
-
-# Short non-TDAQ greetings / introductions / acknowledgements (e.g. "I am Luigi", "hello").
-_GREETING = re.compile(
-    r"^\s*(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|thanks?|thank\s+you|"
-    r"ok(?:ay)?|bye|goodbye|i\s+am\s+[a-z][a-z .'-]{0,30}|i'm\s+[a-z][a-z .'-]{0,30}|"
-    r"my\s+name\s+is\s+[a-z][a-z .'-]{0,30})[.!?\s]*$",
-    re.I,
-)
-
 
 def is_placeholder(value: str) -> bool:
     """True when `value` looks like an empty or dummy placeholder argument."""
@@ -201,13 +183,3 @@ def read_terminal_input(prompt: str = "\n> ", paste_drain_s: float = 0.05) -> st
         return first.strip()
     extra = b"".join(chunks).decode("utf-8", errors="replace").replace("\r\n", "\n")
     return (first + "\n" + extra).strip()
-
-
-def is_tool_meta_question(question: str) -> bool:
-    """True when the user is asking what tools exist or what they are for."""
-    return bool(_TOOL_META.search(question))
-
-
-def is_greeting_or_chitchat(question: str) -> bool:
-    """True when the message is a short greeting/introduction with no data query."""
-    return bool(_GREETING.fullmatch(question.strip()))

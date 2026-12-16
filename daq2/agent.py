@@ -16,7 +16,6 @@ import argparse
 import asyncio
 import os
 import pathlib
-import re
 
 from fastmcp import Client
 from fastmcp.client.transports import PythonStdioTransport
@@ -107,26 +106,6 @@ def load_key() -> str:
     return keys.load_key(HERE / ".env", HERE.parent / "daq1" / ".env")
 
 
-def _needs_no_data(question: str, reply: str) -> bool:
-    """Allow replies that ask for a missing time zone/partition or redirect 'now' to DAQ-1."""
-    q, r = (
-        re.sub(
-            "[\u2010-\u2015\u202f\u00a0]",
-            lambda m: " " if m[0] in "\u202f\u00a0" else "-",
-            x.lower(),
-        )
-        for x in (question, reply)
-    )
-    has_zone = re.search(r"\b(utc|gmt|cern|cet|cest|geneva)\b|[+-]\d\d:\d\d", q)
-    asks = "?" in r or re.search(r"\b(please|need to know|specify|clarify)\b", r)
-    claims = re.search(r"\b(was|were) (not )?(\*+)?(not )?running\b", r)
-    if not has_zone and asks and not claims and re.search(r"time ?zone|\bzone\b|\butc\b", r):
-        return True
-    if re.search(r"2.hours?.{0,20}limit|limit.{0,20}2.hours?|at most 2.hours?", r) and "?" in r:
-        return True
-    return bool(re.search(r"\b(now|currently|current|today)\b", q)) and "daq-1" in r
-
-
 POLICY = checks.Policy(
     source="P-BEAST",
     no_tool_hint=(
@@ -134,14 +113,6 @@ POLICY = checks.Policy(
         "with valid arguments (or ask the user if partition or time zone is missing)."
     ),
     malformed_hint="Use exact tool names and valid JSON arguments.",
-    no_data_ok=_needs_no_data,
-    overclaim=True,
-    overclaim_hint=(
-        "You said the archive does not contain something, but you only searched part of it. "
-        "Check list_known_series and get_lhc_at; if still not found, say you could not find it "
-        "with your tools."
-    ),
-    why=True,
     grounding=os.environ.get("TDAQ_GROUNDING", "mark"),
 )
 

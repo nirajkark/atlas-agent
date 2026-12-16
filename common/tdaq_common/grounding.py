@@ -25,11 +25,6 @@ _META_KEYS = frozenset({
 # Negative lookbehind excludes ISO-8601 UTC offsets like +01:00 or -02:00.
 TIME = re.compile(r"(?<![\d.+-])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?![\d])"
                   r"(?:\s*\(?\s*(CEST|CET|UTC|GMT|Z)\b)?")
-# Markdown-tolerant time matcher for repair_zones() (handles **01:24:05** **CET**).
-REPAIR_TIME = re.compile(
-    r"(?<![\d.+-])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?![\d])"
-    r"(?:[\s*`]*\(?\s*[\s*`]*(CEST|CET|UTC|GMT|Z)\b)"
-)
 # A source time: "08:00:00 CEST", "2025-10-20 06:00:00 UTC", "...T06:00:00+00:00".
 SOURCE_TIME = re.compile(r"(?<![\d.+-])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?"
                          r"(?:\s*(CEST|CET|UTC|GMT)\b|([+-]\d{2}:\d{2}|Z)\b)?")
@@ -197,24 +192,6 @@ def _source_times(sources: str) -> dict:
 def _zones_of(src_times: dict, h: int, mm: str, ss: str | None) -> set:
     return set().union(*[v for (sh, sm, s), v in src_times.items()
                          if sh == h and sm == mm and (ss is None or s == ss)] or [set()])
-
-
-def repair_zones(answer: str, sources: str) -> tuple[str, list[str]]:
-    """Correct a wrong zone label on a time copied from a tool: if the sources give this exact
-    clock time with ONE zone only, and the answer labels it with another, use the sources' zone.
-    ("09:49:59 CET" -> "09:49:59 CEST" when the tool said 09:49:59 CEST.) Returns the text and
-    the corrections. Times the model converted itself are left alone (they fail the check)."""
-    src_times = _source_times(sources)
-    out, fixed, last = [], [], 0
-    for m in REPAIR_TIME.finditer(answer):
-        z = _zone(m[4])
-        zones = _zones_of(src_times, int(m[1]), m[2], m[3]) - {None}
-        if len(zones) == 1 and z not in zones:
-            right = zones.pop()
-            out += [answer[last:m.start(4)], right]
-            last = m.end(4)
-            fixed.append(f"{_plain(m[0]).strip()} -> {right}")
-    return "".join(out) + answer[last:], fixed
 
 
 def ungrounded(answer: str, sources: str) -> list[str]:

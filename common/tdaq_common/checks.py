@@ -1,12 +1,14 @@
-"""Shared answer loop and LLM instrumentation for DAQ agents (DAQ-WP2).
+"""Shared answer loop and LLM instrumentation for DAQ agents.
 
 Responsibilities:
-- Catch accidentally pasted tables with no question and ask the user what they want to check.
-- Log exact UTC + CERN timestamps on every LLM request when verbose (`-v`) is enabled.
-- Allow legitimate non-telemetry replies (tool explanations, greetings, clarification questions
-  asking for a missing partition/server/time zone) without forcing dummy tool calls.
-- Retry malformed tool calls, empty replies, or 5xx gateway errors cleanly.
-- Optionally verify numbers and time zones against raw tool outputs (grounding).
+- Catch an accidentally pasted table with no question and ask what to check (CERN testing point).
+- Log the UTC + CERN timestamp of every LLM request when verbose (`-v`).
+- Let replies that need no data (greetings, questions about the tools, a question back to the user,
+  "I am read-only") through without forcing a tool call.
+- Ask the model once more when a reply states telemetry (a run state, a run number, a rate)
+  without having called any tool, and mark it as unverified if it does so again.
+- Retry malformed tool calls, empty replies and gateway 5xx errors.
+- Mark numbers and times that no tool result supports (grounding; report only, never rewritten).
 """
 
 from __future__ import annotations
@@ -14,7 +16,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import re
-from typing import Callable
 
 from langchain_core.callbacks import BaseCallbackHandler
 import openai
@@ -25,55 +26,18 @@ from . import grounding, tdaq, validation
 MAX_RETRIES = 2
 MAX_STEPS = 12
 
-WHY = re.compile(r"\bwhy\b|\bcause[ds]?\b|\breason\b", re.I)
-CAUSAL = re.compile(
-    r"\bbecause\b|\bdue to\b|\bcaused\b|\bcausing\b|\bas a result of\b|"
-    r"\bled to\b|\btriggered by\b|\bresult(ed|ing)? in\b|\bresponsible for\b|\broot cause\b",
-    re.I,
-)
-CAUSAL_NEGATION = re.compile(
-    r"\b(?:cannot|can't|could not|unable to|do(?:es)? not|did not|didn't|never)\s+"
-    r"(?:say|tell|determine|show|record|explain|know|state|confirm)\s+"
-    r"(?:what\s+)?(?:caused|the\s+root\s+cause|why)\b"
-    r"|\bno\s+(?:root\s+)?cause\s+(?:is\s+)?(?:recorded|known|shown|given)\b"
-    r"|\bnot\s+evidence\s+that\b",
-    re.I,
-)
-NO_CAUSE = "The archive records what changed, not why."
-OVERCLAIM = re.compile(
-    r"archive (does not|doesn't|did not|didn't) (contain|have|hold|include|store)|"
-    r"(is|are) not (archived|stored) in|not in the archive|"
-    r"archive (has|contains) no\b|no (such |recorded )?\w+[- ]?\w* series (exists|in the archive)",
-    re.I,
-)
-NOT_FOUND = (
-    '[Note: "not in the archive" here only means the assistant\'s tools did not find '
-    "it; the archive may still hold it.]"
-)
 TABLE_PASTE_REPLY = (
     "It looks like you pasted a table or terminal output without a question. "
     "What would you like me to check?"
 )
 CHECK_PREFIX = "[Check:"
 
-# Factual claims about TDAQ telemetry that must NEVER pass without a tool call.
+# A statement of TDAQ telemetry: a reply that makes one must rest on a tool call.
 _TELEMETRY_CLAIM = re.compile(
     r"\b(?:is|are|was|were)\s+(?:currently\s+)?(?:not\s+)?(?:\*+)?(?:running|configured|"
     r"connected|initial|stopped|in\s+(?:RUNNING|INITIAL|CONFIGURED|CONNECTED|NONE|fault))\b"
     r"|\brun\s*(?:number|#)\s*\d+\b"
     r"|\b\d+(?:\.\d+)?\s*(?:hz|khz|mhz|gb/s|mb/s|b/s|gev)\b",
-    re.I,
-)
-_CLARIFICATION = re.compile(
-    r"\?|please\s+(?:specify|provide|tell|clarify|confirm|let me know)|"
-    r"which\s+(?:partition|server|time ?zone|class|window)|"
-    r"need\s+to\s+know\s+(?:which|the|what)",
-    re.I,
-)
-_OUT_OF_SCOPE_SERVICE = re.compile(
-    r"\b(?:read-only|does not record|not recorded|not published|not stored|cannot advise|cannot determine|"
-    r"not available in (?:IS|P-BEAST)|requires?\s+(?:ERS|PMG|OKS|Configuration|Access Manager|"
-    r"Run Control logs))\b",
     re.I,
 )
 
@@ -93,14 +57,10 @@ class VerboseLLMCallback(BaseCallbackHandler):
 
 @dataclass
 class Policy:
-    """Service-specific answer checks."""
+    """Service-specific settings of the answer loop."""
     source: str
     no_tool_hint: str
     malformed_hint: str = "Call the right tool with valid JSON arguments, then answer."
-    no_data_ok: Callable[[str, str], bool] = lambda q, r: False
-    overclaim: bool = False
-    overclaim_hint: str = ""
-    why: bool = False
     grounding: str = "mark"                       # "off" or "mark"
     max_retries: int = MAX_RETRIES
 
@@ -110,7 +70,6 @@ class Result:
     text: str
     checks: list[str] = field(default_factory=list)
     ungrounded: list[str] = field(default_factory=list)
-    zone_fixes: list[str] = field(default_factory=list)
 
 
 def recursion_limit(steps: int = MAX_STEPS) -> int:
@@ -131,10 +90,6 @@ def _ground(text: str, question: str, messages, policy: Policy, res: Result) -> 
     if policy.grounding == "off":
         return text
     sources = grounding.sources_of(question, _tool_texts(messages))
-    text, fixed = grounding.repair_zones(text, sources)
-    if fixed:
-        res.checks.append("zone_fixed")
-        res.zone_fixes = fixed
     bad = grounding.ungrounded(text, sources)
     if not bad:
         return text
@@ -144,33 +99,11 @@ def _ground(text: str, question: str, messages, policy: Policy, res: Result) -> 
             f"{', '.join(dict.fromkeys(bad))}]")
 
 
-def _has_speculative_cause(text: str) -> bool:
-    cleaned = CAUSAL_NEGATION.sub(" ", text)
-    return bool(CAUSAL.search(cleaned))
-
-
 def _retry_messages(msgs, note: str) -> list:
     trimmed = list(msgs[:-1])
     while trimmed and getattr(trimmed[-1], "type", None) == "tool":
         trimmed.pop()
     return trimmed + [{"role": "user", "content": note}]
-
-
-def _allow_without_tools(question: str, reply: str, policy: Policy) -> bool:
-    """True when replying without calling a tool is legitimate (never for telemetry claims)."""
-    if policy.no_data_ok(question, reply):
-        return True
-    if _TELEMETRY_CLAIM.search(reply):
-        return False
-    if validation.is_tool_meta_question(question):
-        return True
-    if validation.is_greeting_or_chitchat(question):
-        return True
-    if _CLARIFICATION.search(reply):
-        return True
-    if _OUT_OF_SCOPE_SERVICE.search(reply):
-        return True
-    return False
 
 
 async def run(agent, question: str, policy: Policy,
@@ -184,9 +117,8 @@ async def run(agent, question: str, policy: Policy,
     prior = list(history or [])
     messages = [*prior, {"role": "user", "content": question}]
     problem = "empty reply"
-    last_kind = "failed"         # "failed" | "unverified" | "causal"
+    last_kind = "failed"         # "failed" | "unverified"
     last_unverified = ""
-    overclaim_retried = False
 
     for _ in range(1 + policy.max_retries):
         try:
@@ -218,42 +150,20 @@ async def run(agent, question: str, policy: Policy,
         msgs = out["messages"]
         last = msgs[-1]
         bad = getattr(last, "invalid_tool_calls", None) or []
-        # Check tool calls made during THIS turn (after any prior history messages).
+        # Tool calls made during THIS turn (after any prior history messages).
         turn_msgs = msgs[len(prior):]
         used = any(getattr(m, "type", None) == "tool" for m in turn_msgs)
         content = last.content if isinstance(last.content, str) else str(last.content or "")
 
         if content and not bad and used:
-            if policy.overclaim and OVERCLAIM.search(content) and not overclaim_retried:
-                overclaim_retried = True
-                last_kind = "failed"
-                res.checks.append("overclaim")
-                messages = _retry_messages(
-                    msgs, f"(System note: {policy.overclaim_hint} Original question: {question})")
-                continue
-            prefix = f"{NOT_FOUND}\n\n" if (policy.overclaim and OVERCLAIM.search(content)) else ""
-            if not policy.why or not WHY.search(question):
-                res.text = prefix + _ground(content, question, turn_msgs, policy, res)
-                return res
-            if not _has_speculative_cause(content):
-                res.text = prefix + f"{NO_CAUSE}\n\n" + _ground(content, question, turn_msgs, policy, res)
-                return res
-            res.checks.append("cause")
-            problem = "the reply named a cause, but the archive records none"
-            last_kind = "causal"
-            messages = _retry_messages(
-                msgs,
-                f"(System note: {problem}. List only what changed and when. Do not use because, "
-                f"due to, caused, causing, triggered by, resulted in, root cause or reason. "
-                f"Original question: {question})",
-            )
-            continue
+            res.text = _ground(content, question, turn_msgs, policy, res)
+            return res
 
         if content and not bad:
-            if _allow_without_tools(question, content, policy):
-                res.text = content
+            if not _TELEMETRY_CLAIM.search(content):
+                res.text = content          # needs no data: greeting, help, question back, refusal
                 return res
-            last_unverified, problem = content, "answered without calling any tool"
+            last_unverified, problem = content, "stated telemetry without calling any tool"
             last_kind = "unverified"
             res.checks.append("no_tool")
             hint = policy.no_tool_hint
@@ -267,9 +177,7 @@ async def run(agent, question: str, policy: Policy,
         messages = _retry_messages(
             msgs, f"(System note: {problem}. {hint} Original question: {question})")
 
-    if last_kind == "causal":
-        res.text = f"{NO_CAUSE} (The model kept naming a cause, so its reply is not shown.)"
-    elif last_kind == "unverified":
+    if last_kind == "unverified":
         res.text = f"[Unverified: no {policy.source} data was queried]\n{last_unverified}"
     else:
         res.text = (f"[No answer: the model failed {1 + policy.max_retries} times ({problem}). "
