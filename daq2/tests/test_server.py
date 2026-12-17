@@ -201,7 +201,24 @@ def test_controllers_at_refuses_a_regex_query_over_a_big_partition(monkeypatch):
 
 
 def test_last_n_search_reach_is_bounded():
-    assert server.LAST_N_MAX_CHUNKS <= 6 and server.LAST_N_LOOKBACK_DAYS <= 31
+    # Data reads stay at most 6 chunks; only the single newest-point lookup reaches a year back.
+    assert server.LAST_N_MAX_CHUNKS <= 6 and server.LAST_N_LOOKBACK_DAYS <= 366
+    assert server.RUN_PREV <= 31 * 86400
+
+
+def test_newest_point_lookup_reaches_months_back_in_one_call(monkeypatch):
+    """Live: the newest ATLAS state on the testbed was 5 months old; 30 days found nothing."""
+    old = datetime(2026, 7, 3, 9, 47, 30, tzinfo=timezone.utc)
+    calls = []
+
+    def fake_read(sid, a, b, prev_seconds=60, regexp=False):
+        calls.append(prev_seconds)
+        return [{"label": "RunCtrl.RootController", "datapoints": [[int(old.timestamp() * 1000), "NONE"]]}]
+
+    monkeypatch.setattr(pbeast, "read_series", fake_read)
+    got = server._newest_point_before("ATLAS.RCStateInfo.state.RunCtrl.RootController",
+                                      datetime(2026, 12, 17, tzinfo=timezone.utc))
+    assert got == old and len(calls) == 1 and calls[0] >= 150 * 86400
 
 
 def test_get_series_reads_a_named_series_or_an_explicit_one(monkeypatch):
