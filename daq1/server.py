@@ -260,16 +260,6 @@ def list_is_objects(partition: str, server: str = "", name_contains: str = "",
     }
 
 
-# Verified live (docs/ASSUMPTIONS_FOR_SUPERVISOR.md): lastCmdFull and lastTransitionFull hold no
-# sender field. In the archive, START, STOP etc. change lastTransitionName, not lastCmdName.
-SENDER_NOTE = (
-    "IS RCStateInfo does not record who sent a command: lastCmdFull and lastTransitionFull hold no "
-    "sender field, so an ID inside them is not a sender. Transitions (lastTransitionName, e.g. "
-    "START) are commands too, so an empty lastCmdName does not mean no command was sent. Who sent "
-    "a command is in the Run Control logs, ERS or the Access Manager."
-)
-
-
 @tool
 def read_is_object(partition: str, server: str, object_name: str) -> dict:
     """Read a single IS object: all attributes, IS descriptions, type, and update timestamp."""
@@ -294,7 +284,6 @@ def read_is_object(partition: str, server: str, object_name: str) -> dict:
         "is_updated": o["updated"],
         "is_updated_tz": TZ_NOTE,
         "is_updated_time": is_instant(o["updated"]),
-        **({"command_sender_note": SENDER_NOTE} if o["type"] == "RCStateInfo" else {}),
         "source": o["source"],
     }
 
@@ -356,7 +345,10 @@ def _run_state_for(part: str) -> dict:
         "bad_children": a.get("badChildren"),
         "last_transition_time": None,
         "last_transition_time_note": "not published by IS; is_updated is NOT the transition time",
-        "command_sender_note": SENDER_NOTE,
+        "command_sender_note": (
+            "IS RCStateInfo does not record who sent a command; sender identity requires "
+            "Run Control logs, ERS, or Access Manager."
+        ),
         "is_updated": obj["updated"],
         "is_updated_tz": TZ_NOTE,
         "is_updated_time": is_instant(obj["updated"]),

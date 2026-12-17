@@ -259,23 +259,3 @@ def test_controller_counts_are_not_totals_when_only_some_controllers_were_read(m
 
     r = call("get_controllers", partition="ATLAS", name_contains=names[-1])
     assert r["complete"] is True and r["faulted_count"] == 1
-
-
-def test_raw_run_control_object_says_it_holds_no_sender(monkeypatch):
-    """Live benchmark: after reading the raw RCStateInfo object, gpt-oss-20b said "no command was
-    sent" (lastCmdName empty, last transition START) and named a command ID as the sender."""
-    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial"])
-    monkeypatch.setattr(webis, "list_servers", lambda p: [{"name": "RunCtrl"}, {"name": "RunParams"}])
-    obj = {"name": "RunCtrl.DefaultRootController", "type": "RCStateInfo",
-           "updated": "17/12/26 13:42:08.000000", "source": URL, "descriptions": {},
-           "attributes": {"state": "RUNNING", "lastCmdName": "", "lastTransitionName": "START"}}
-    monkeypatch.setattr(webis, "get_object", lambda p, s, o: obj)
-    r = call("read_is_object", partition="initial", server="RunCtrl",
-             object_name="DefaultRootController")
-    note = r["command_sender_note"]
-    assert "no sender field" in note and "empty lastCmdName does not mean" in note
-    assert call("get_run_state", partition="initial")["command_sender_note"] == note
-
-    obj["type"] = "RunParams"
-    r = call("read_is_object", partition="initial", server="RunParams", object_name="RunParams")
-    assert "command_sender_note" not in r
