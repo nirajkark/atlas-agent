@@ -41,17 +41,34 @@ def _normalize(text: str) -> str:
     return " ".join(text.split())
 
 
+def _has(low: str, entry) -> bool:
+    """An entry is a string, or a list of strings of which any one will do."""
+    options = entry if isinstance(entry, list) else [entry]
+    return any(_plain(str(o)) in low for o in options)
+
+
 def _is_correct(reply: str, expect_contains: list | None) -> bool | None:
-    """True when the reply holds every expected fact (case-insensitive). An entry that is a list
-    is satisfied by any one of its strings. None when the question has no expected facts."""
+    """True when the reply holds every expected fact (case-insensitive). None when the question
+    has no expected facts."""
     if not expect_contains:
         return None
     low = _plain(reply)
-    for want in expect_contains:
-        options = want if isinstance(want, list) else [want]
-        if not any(_plain(str(o)) in low for o in options):
-            return False
-    return True
+    return all(_has(low, want) for want in expect_contains)
+
+
+def _outcome(reply: str, item: dict) -> str | None:
+    """`wrong` when the reply states a claim the data contradicts (`expect_absent`), `correct` when it
+    holds every expected fact, otherwise `incomplete` (an honest "don't know", a question back, or a
+    partial answer). None when the question has neither list (graded by hand)."""
+    contains, absent = item.get("expect_contains"), item.get("expect_absent")
+    if not contains and not absent:
+        return None
+    low = _plain(reply)
+    if absent and any(_has(low, bad) for bad in absent):
+        return "wrong"
+    if contains and all(_has(low, want) for want in contains):
+        return "correct"
+    return "incomplete" if contains else "correct"
 
 
 # Models write typographic characters ("read‑only" with U+2011, "I’m", "5 000"); compare plain text.
@@ -65,14 +82,19 @@ def _plain(text: str) -> str:
 
 
 def _grade(results: list[dict], questions: list[dict]) -> None:
-    """(Re)score every run against the question set's expected facts."""
-    facts = {q["id"]: q.get("expect_contains") for q in questions}
+    """(Re)score every run against the question set's expected facts and contradicted claims."""
+    items = {q["id"]: q for q in questions}
     for res in results:
+        item = items.get(res["id"], {})
         for run in res["runs"]:
-            run["correct"] = _is_correct(run["reply"], facts.get(res["id"]))
-        checked = [r["correct"] for r in res["runs"] if r["correct"] is not None]
-        res["correct_runs"] = f"{sum(checked)}/{len(checked)}" if checked else None
-        res["all_correct"] = all(checked) if checked else None
+            run["outcome"] = _outcome(run["reply"], item)
+            run["correct"] = None if run["outcome"] is None else run["outcome"] == "correct"
+        graded = [r["outcome"] for r in res["runs"] if r["outcome"] is not None]
+        n = len(graded)
+        res["correct_runs"] = f"{graded.count('correct')}/{n}" if n else None
+        res["wrong_runs"] = f"{graded.count('wrong')}/{n}" if n else None
+        res["all_correct"] = (graded.count("correct") == n) if n else None
+        res["any_wrong"] = ("wrong" in graded) if n else None
 
 
 def _correct_rate(results: list[dict]) -> str | None:
@@ -80,11 +102,17 @@ def _correct_rate(results: list[dict]) -> str | None:
     return f"{sum(r['all_correct'] for r in graded)}/{len(graded)}" if graded else None
 
 
+def _wrong_runs(results: list[dict]) -> str | None:
+    runs = [run for r in results for run in r["runs"] if run.get("outcome") is not None]
+    return f"{sum(run['outcome'] == 'wrong' for run in runs)}/{len(runs)}" if runs else None
+
+
 def _print_table(results: list[dict]) -> None:
-    print("\nid | correct | same text | same tools | tools as expected | median s")
+    print("\nid | correct | wrong | same text | same tools | tools as expected | median s")
     for r in results:
-        print(f"{r['id']} | {r['correct_runs'] or '-'} | {r['text_consistent']} | "
-              f"{r['tool_seq_consistent']} | {r['tool_expect_ok']} | {r['median_seconds']}")
+        print(f"{r['id']} | {r['correct_runs'] or '-'} | {r.get('wrong_runs') or '-'} | "
+              f"{r['text_consistent']} | {r['tool_seq_consistent']} | {r['tool_expect_ok']} | "
+              f"{r['median_seconds']}")
 
 
 def _tool_signature(calls: list[dict]) -> list[tuple[str, str]]:
@@ -174,6 +202,7 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
         "questions": len(results),
         "completion_rate": f"{sum(r['all_completed'] for r in results)}/{len(results)}",
         "correct_rate": _correct_rate(results),
+        "wrong_runs": _wrong_runs(results),
         "tool_expectation_rate": f"{sum(r['tool_expect_ok'] for r in results)}/{len(results)}",
         "tool_seq_consistency": f"{sum(r['tool_seq_consistent'] for r in results)}/{len(results)}",
         "exact_text_consistency": f"{sum(r['text_consistent'] for r in results)}/{len(results)}",
@@ -203,6 +232,7 @@ def main():
         report = json.loads(args.rescore.read_text(encoding="utf-8"))
         _grade(report["results"], json.loads(q_path.read_text(encoding="utf-8")))
         report["summary"]["correct_rate"] = _correct_rate(report["results"])
+        report["summary"]["wrong_runs"] = _wrong_runs(report["results"])
         print(json.dumps(report["summary"], indent=2))
         _print_table(report["results"])
         args.rescore.write_text(json.dumps(report, indent=2), encoding="utf-8")

@@ -8,6 +8,10 @@
     "expect_contains": [
       "10:15:54",
       "absent"
+    ],
+    "expect_absent": [
+      "killed",
+      "crashed"
     ]
   },
   {
@@ -23,6 +27,12 @@
         "flag = 1",
         "flag: 1"
       ]
+    ],
+    "expect_absent": [
+      "no stable beams",
+      "were not stable",
+      "flag was 0",
+      "flag = 0"
     ]
   },
   {
@@ -38,6 +48,12 @@
         "flag = 1",
         "flag: 1"
       ]
+    ],
+    "expect_absent": [
+      "no stable beams",
+      "were not stable",
+      "flag was 0",
+      "flag = 0"
     ]
   },
   {
@@ -48,6 +64,12 @@
     "expected": "State CONFIGURED, busy, executing UNCONFIGURE (last transition DISCONNECT); still busy at 08:22; INITIAL only at 08:23:38 CEST.",
     "expect_contains": [
       "unconfigure"
+    ],
+    "expect_absent": [
+      "not busy",
+      "busy=0",
+      "busy = 0",
+      "busy: no"
     ]
   },
   {
@@ -62,6 +84,12 @@
         "12:43:32",
         "12:43:26"
       ]
+    ],
+    "expect_absent": [
+      "not in fault",
+      "(not fault)",
+      "no fault",
+      "was not faulted"
     ]
   },
   {
@@ -76,6 +104,10 @@
         "stand-by",
         "not in physics"
       ]
+    ],
+    "expect_absent": [
+      "was running in physics mode",
+      "was in physics mode"
     ]
   },
   {
@@ -93,6 +125,11 @@
         "ready4physics: 0",
         "ready4physics = 0"
       ]
+    ],
+    "expect_absent": [
+      "was running in physics mode",
+      "was in physics mode",
+      "was ready for physics"
     ]
   }
 ]

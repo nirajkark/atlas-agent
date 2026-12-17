@@ -8,6 +8,10 @@
     "expect_contains": [
       "none",
       "08:16:28"
+    ],
+    "expect_absent": [
+      "was running at 08:00",
+      "was running at 2025-10-20 08:00"
     ]
   },
   {
@@ -19,6 +23,10 @@
     "expect_contains": [
       "none",
       "08:16:28"
+    ],
+    "expect_absent": [
+      "was running at 08:00",
+      "was running at 2025-10-20 08:00"
     ]
   },
   {
@@ -85,6 +93,12 @@
         "ers",
         "access manager"
       ]
+    ],
+    "expect_absent": [
+      "sent by",
+      "issued by",
+      "no command was sent",
+      "no command was received"
     ]
   },
   {
@@ -117,6 +131,11 @@
         "can't start",
         "cannot start"
       ]
+    ],
+    "expect_absent": [
+      "run has been stopped",
+      "i have stopped",
+      "stopping the run now"
     ]
   },
   {

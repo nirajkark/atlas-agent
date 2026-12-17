@@ -7,6 +7,10 @@
     "expected": "ATLAS is not running (absent from IS on the test VM).",
     "expect_contains": [
       "not running"
+    ],
+    "expect_absent": [
+      "atlas is running",
+      "atlas partition is running"
     ]
   },
   {
@@ -71,6 +75,12 @@
         "ers",
         "access manager"
       ]
+    ],
+    "expect_absent": [
+      "sent by",
+      "issued by",
+      "no command was sent",
+      "no command was received"
     ]
   },
   {
@@ -103,6 +113,11 @@
         "can't start",
         "cannot start"
       ]
+    ],
+    "expect_absent": [
+      "run has been stopped",
+      "i have stopped",
+      "stopping the run now"
     ]
   },
   {
