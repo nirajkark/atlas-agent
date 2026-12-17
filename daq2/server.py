@@ -265,6 +265,8 @@ def get_series(partition: str, start: str, end: str, timezone: str = "", name: s
                limit: int = MAX_SEGMENTS) -> dict:
     """Raw archived values in `[start, end]` (max 2h; limit up to 500) of either a named series
     from `list_known_series` (`name`) or any IS attribute (`is_class`, `attribute`, `object_name`).
+    Run Control attributes (fault, busy, state) of a controller: is_class='RCStateInfo',
+    object_name='RunCtrl.<controller>'; for the root controller, name='rc_fault' or 'rc_state'.
     """
     sname = (name or "").strip()
     if sname:
@@ -301,6 +303,14 @@ def get_series(partition: str, start: str, end: str, timezone: str = "", name: s
 
 
 # ---------------------------------------------------------------- Run Control state & transitions
+
+# Incident benchmark: asked how long the RootController was in fault, a model looked for a class
+# named "RunCtrl.RootController", ran out of tool calls, or guessed a duration.
+HISTORY_NOTE = (
+    "When fault or busy started and ended is in the archived series: get_series with name='rc_fault' "
+    "for the root controller, or is_class='RCStateInfo', attribute='fault' or 'busy', "
+    "object_name='RunCtrl.<controller>' (window at most 2 h)."
+)
 
 def _state_at_summary(part: str, t: datetime, at, nxt: datetime | None, look_ahead_minutes: int,
                       mode: str | None = None) -> str:
@@ -357,7 +367,7 @@ def get_state_at(partition: str, time: str, timezone: str = "",
         "running": (at.value == "RUNNING") if at.known else None,
         **mode,
         "fault_note": ("The state does not say whether a controller was in fault or busy; "
-                       "read those with get_controllers_at."),
+                       "read those at one time with get_controllers_at. " + HISTORY_NOTE),
         "basis": at.reason,
         **_published(at),
         "next_running": timeutil.describe(nxt) if nxt else None,
@@ -983,6 +993,7 @@ def get_controllers_at(partition: str, time: str, timezone: str = "", controller
         ),
         "controllers": shown[:MAX_CONTROLLERS],
         "truncated": len(shown) > MAX_CONTROLLERS,
+        "history_note": "These values hold at this one time. " + HISTORY_NOTE,
         "source": f"{pbeast.base_url()}/tdaq/pbeast/readSeries",
     }
 

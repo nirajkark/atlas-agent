@@ -161,6 +161,8 @@ def test_get_state_at_summary_says_when_running_started(monkeypatch):
     assert r["summary"] == ("ATLAS was not running at 2025-10-20 08:00:00 CEST (state NONE); "
                             "it entered RUNNING at 2025-10-20 08:16:28 CEST.")
     assert "mode" not in r and "get_controllers_at" in r["fault_note"]
+    # Incident check: asked how long a fault lasted, a model searched for a class "RunCtrl.RootController".
+    assert "name='rc_fault'" in r["fault_note"] and "is_class='RCStateInfo'" in r["fault_note"]
     # Incident check: gpt-oss-20b could not tell whether ATLAS was in Physics mode while RUNNING.
     r = call("get_state_at", partition="ATLAS", time="2025-10-20T08:20", timezone="CERN")
     assert r["summary"] == "ATLAS was RUNNING in Physics mode at 2025-10-20 08:20:00 CEST."
@@ -203,6 +205,7 @@ def test_controllers_at_refuses_a_regex_query_over_a_big_partition(monkeypatch):
     r = call("get_controllers_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN",
              controller="RunCtrl.HLT")
     assert r["available"] is True and r["total_controllers"] == 1
+    assert "name='rc_fault'" in r["history_note"]
     assert r["controllers"][0] == {"controller": "HLT", "state": "RUNNING", "fault": True,
                                    "busy": None, "transition_time": None,
                                    "last_transition": None, "current_transition": None}
