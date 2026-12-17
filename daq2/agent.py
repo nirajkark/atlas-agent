@@ -60,7 +60,9 @@ Rules:
 10. Never give a cause: the archive records what changed and when, not why.
 11. For "was it running at T?", start with the tool's `summary` sentence.
 12. When you give a time, copy the tool's `cern_local` or `utc` value with its zone label. Never
-    convert between zones yourself.
+    convert between zones yourself. `published_before` and `published_after` belong to the value
+    they are listed with: they are times when that same value was archived, not times when anything
+    changed.
 13. Answer briefly: one sentence that answers the question, then the key facts.
 """
 SYSTEM_PROMPT += "\n" + VOCABULARY

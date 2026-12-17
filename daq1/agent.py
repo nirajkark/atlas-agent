@@ -57,8 +57,8 @@ Rules:
    Run Control logs, ERS or the Access Manager; process details are in PMG; configuration is in OKS.
    Advice on what to do is for the shifter or expert.
 9. For the status of a partition, start with the tool's `header` sentence, then mention fault, busy
-   or errorReasons if present. If the counts are incomplete (`complete`=false), say they are
-   partial.
+   or errorReasons if present. When a controller list has `complete`=false, its fault and busy
+   counts cover only the controllers read: say they are partial.
 10. When you give a time, copy the tool's `cern_local` or `utc` value with its zone label. Never
     convert between zones yourself. `is_updated` is when IS last updated the object, not when
     anything happened.
