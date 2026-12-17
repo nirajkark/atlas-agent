@@ -337,8 +337,7 @@ def _mode_at(part: str, t: datetime) -> dict:
 def get_state_at(partition: str, time: str, timezone: str = "",
                  look_ahead_minutes: int = 60) -> dict:
     """Archived Run Control state of `partition` at a point in time, plus next RUNNING entry and,
-    when RUNNING, the Physics/StandBy mode. Fault and busy are not part of the state: read them
-    with `get_controllers_at`."""
+    when RUNNING, the Physics/StandBy mode."""
     part, err = validation.resolve_partition(partition)
     if err is not None:
         return err
@@ -356,7 +355,6 @@ def get_state_at(partition: str, time: str, timezone: str = "",
         "state": at.value,
         "running": (at.value == "RUNNING") if at.known else None,
         **mode,
-        "fault_note": "The state does not include the fault or busy flags; it says neither.",
         "basis": at.reason,
         **_published(at),
         "next_running": timeutil.describe(nxt) if nxt else None,

@@ -160,8 +160,8 @@ def test_get_state_at_summary_says_when_running_started(monkeypatch):
     r = call("get_state_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN")
     assert r["summary"] == ("ATLAS was not running at 2025-10-20 08:00:00 CEST (state NONE); "
                             "it entered RUNNING at 2025-10-20 08:16:28 CEST.")
-    assert "mode" not in r and "does not include the fault or busy flags" in r["fault_note"]
-    # Incident check: gpt-oss-20b could not tell whether ATLAS was in Physics mode while RUNNING.
+    assert "mode" not in r
+    # The Run Status page shows the Physics/StandBy mode while RUNNING (Ready4Physics).
     r = call("get_state_at", partition="ATLAS", time="2025-10-20T08:20", timezone="CERN")
     assert r["summary"] == "ATLAS was RUNNING in Physics mode at 2025-10-20 08:20:00 CEST."
     ready["ready4physics"] = [[run_ms + 60_000, 0]]
