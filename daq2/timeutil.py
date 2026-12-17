@@ -92,8 +92,8 @@ def parse(text: str, tz: str | None = None) -> datetime:
     tz_clean = (tz or "").strip()
     if t.tzinfo is None:
         if not tz_clean:
-            raise PBeastError("timezone_required", f"time {text!r} has no time zone; pass "
-                              "timezone='CERN' or 'UTC' (they differ by 1-2 hours)")
+            raise PBeastError("timezone_required", f"time {text!r} has no time zone; ask the user "
+                              "whether it is CERN local time or UTC (they differ by 1-2 hours)")
         short = tz_clean.upper()
         if short in FIXED:
             t = t.replace(tzinfo=FIXED[short])

@@ -32,9 +32,10 @@ TDAQ vocabulary (from the TDAQ documentation and sources; do not extend it with 
   [WP1 RC study 3.4-3.5]
 - Physics / StandBy mode: while RUNNING, RunParams.Ready4Physics.ready4physics true = Physics mode,
   otherwise StandBy. [ATLAS.js printHeader]
-- Stable beams: initial LHC.StableBeamsFlag, 1 = stable beams; LHC.BeamEnergy in GeV.
-  [ATLAS.js printBeamStatus]
-- Run number and lumi block: RunParams.LumiBlock RunNumber and LumiBlockNumber. [ATLAS.html]
+- Stable beams: LHC.StableBeamsFlag in partition `initial`, 1 = stable beams; LHC.BeamEnergy is the
+  beam energy in GeV. [ATLAS.js printBeamStatus]
+- Run number and lumi block: attributes RunNumber and LumiBlockNumber of RunParams.LumiBlock.
+  [ATLAS.html]
 - Recording: RunParams.RunParams.recording_enabled, shown as "Recording" on the Run Status page;
   events are written to disk by the SFO until STOPRECORDING. [ATLAS.html; WP1 RC study 3.2]
 - Dead time: the CTP busy fraction (0-1), shown in the dead-time section of the Run Status page.

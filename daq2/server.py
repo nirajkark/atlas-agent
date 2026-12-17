@@ -263,9 +263,9 @@ def _series_reply(partition: str, cls: str, attr: str, obj: str,
 def get_series(partition: str, start: str, end: str, timezone: str = "", name: str = "",
                is_class: str = "", attribute: str = "", object_name: str = "",
                limit: int = MAX_SEGMENTS) -> dict:
-    """Raw archived values in `[start, end]` (max 2h; limit up to 500) of either a named series
-    from `list_known_series` (`name`) or any IS attribute (`is_class`, `attribute`, `object_name`).
-    """
+    """Raw archived values of one series in `[start, end]` (at most 2 h, up to `limit` = 500
+    points): either a named series from `list_known_series` (`name`) or any IS attribute
+    (`is_class`, `attribute`, `object_name`)."""
     sname = (name or "").strip()
     if sname:
         if sname in catalog.CONDITIONS:
@@ -422,9 +422,9 @@ def _collect_last_n_changes(part: str, cls: str, attr: str, obj: str,
 @tool
 def get_state_transitions(partition: str, start: str = "", end: str = "",
                           timezone: str = "", last_n: int | None = None) -> dict:
-    """Run Control state transitions for `partition`: supports BOTH a time interval (`start`, `end`,
-    max 2h) AND the last N transitions (`last_n`, either within `[start, end]` or searching back
-    from `end` or the partition's own newest archived RC state).
+    """Run Control state transitions of `partition`: either all in a time window (`start`, `end`, at
+    most 2 h), or the last N (`last_n`), counted within `[start, end]` if given, otherwise back from
+    `end` or from the partition's newest archived state.
     """
     part, err = validation.resolve_partition(partition)
     if err is not None:
@@ -523,7 +523,8 @@ def get_rc_commands(partition: str, start: str = "", end: str = "",
     recorded on `partition`'s top controller (`RCStateInfo`), with timestamps.
 
     Supports both an interval (`start`, `end`, max 2h) and the last N commands (`last_n`).
-    Note: `RCStateInfo` does NOT record who sent a command (requires Run Control logs / ERS).
+    `RCStateInfo` does not record who sent a command; the Run Control logs, ERS or the Access
+    Manager may.
     """
     part, err = validation.resolve_partition(partition)
     if err is not None:
@@ -864,7 +865,7 @@ def get_controllers_at(partition: str, time: str, timezone: str = "", controller
     `transition_time`, `last_transition`, `current_transition`).
 
     Pass `controller` (an object name such as 'RootController') to read one controller. Without
-    it, all controllers are read in one query, which this assistant refuses above 100 controllers.
+    it, all controllers are read in one query; this assistant reads at most 100 controllers at once.
     """
     part, err = validation.resolve_partition(partition)
     if err is not None:

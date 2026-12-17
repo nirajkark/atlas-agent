@@ -234,7 +234,7 @@ def list_is_servers(partition: str) -> dict:
 @tool
 def list_is_objects(partition: str, server: str = "", name_contains: str = "",
                     limit: int = 100) -> dict:
-    """List IS objects in ONE specified IS server of a partition.
+    """List IS objects in one IS server of a partition.
 
     Both `partition` and `server` are required and validated case-insensitively against live
     Webis listings. Calling without `server` returns an error with the available servers.
