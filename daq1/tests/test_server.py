@@ -279,4 +279,3 @@ def test_raw_run_control_object_says_it_holds_no_sender(monkeypatch):
     obj["type"] = "RunParams"
     r = call("read_is_object", partition="initial", server="RunParams", object_name="RunParams")
     assert "command_sender_note" not in r
-

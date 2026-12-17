@@ -224,3 +224,21 @@ def test_get_series_reads_a_named_series_or_an_explicit_one(monkeypatch):
     assert seen[-1] == "ATLAS.RCStateInfo.fault.RunCtrl.RootController"
     r = server.get_series(partition="atlas", name="nonsense", **kw)
     assert r["available"] is False and r["reason"] == "unknown_series"
+
+
+def test_lhc_flag_set_hours_before_is_still_found(monkeypatch):
+    """Incident check: stable beams were set at 00:21:42 CEST and a run stopped at 04:19. Reading
+    back only 2 h, get_lhc_at said the flag was unknown."""
+    set_at = datetime(2026, 5, 2, 22, 21, 42, tzinfo=timezone.utc)   # 00:21:42 CEST
+    points = {"StableBeamsFlag": [int(set_at.timestamp() * 1000), 1],
+              "BeamEnergy": [int(set_at.timestamp() * 1000), 6798.7]}
+
+    def fake_read(sid, a, b, prev_seconds=60, regexp=False):
+        p = points[sid.rsplit(".", 1)[-1]]
+        return [{"target": sid, "datapoints": [p]}] if (a - prev_seconds) * 1000 <= p[0] <= b * 1000 else []
+
+    monkeypatch.setattr(pbeast, "read_series", fake_read)
+    r = call("get_lhc_at", time="2026-05-03T04:19", timezone="CERN")
+    assert r["stable_beams"]["available"] is True and r["stable_beams"]["value"] == 1
+    assert r["stable_beams"]["published_before"]["cern_local"] == "2026-05-03 00:21:42 CEST"
+

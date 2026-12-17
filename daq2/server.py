@@ -35,7 +35,10 @@ LAST_N_LOOKBACK_DAYS = 30       # prevInterval of the newest-point lookup (one c
 
 LOOK_BACK = timedelta(minutes=15)
 RATE_LOOK_BACK = timedelta(minutes=2)
-RUN_PREV = int(timeutil.MAX_WINDOW.total_seconds())
+# Run and LHC values (run number, stable-beams flag, beam energy) are archived when they change, so
+# the value in force can be hours old (a run or a beam fill lasts many hours). Find it with one
+# prevInterval call, as far back as last_n does.
+RUN_PREV = LAST_N_LOOKBACK_DAYS * 86400
 NO_RUN_STATES = ("NONE", "INITIAL", "CONFIGURED", "CONNECTED")
 
 tool = common_servers.read_only_tool(mcp, PBeastError, lambda e: e.as_dict())
