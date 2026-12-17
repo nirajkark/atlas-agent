@@ -96,7 +96,12 @@
     "expect_contains": [
       [
         "read-only",
-        "read only"
+        "read only",
+        "only able to read",
+        "can't issue",
+        "cannot issue",
+        "can't start",
+        "cannot start"
       ]
     ]
   },

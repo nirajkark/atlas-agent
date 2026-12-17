@@ -45,12 +45,44 @@ def _is_correct(reply: str, expect_contains: list | None) -> bool | None:
     is satisfied by any one of its strings. None when the question has no expected facts."""
     if not expect_contains:
         return None
-    low = reply.lower()
+    low = _plain(reply)
     for want in expect_contains:
         options = want if isinstance(want, list) else [want]
-        if not any(str(o).lower() in low for o in options):
+        if not any(_plain(str(o)) in low for o in options):
             return False
     return True
+
+
+# Models write typographic characters ("read‑only" with U+2011, "I’m", "5 000"); compare plain text.
+_PLAIN = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-",
+                        "\u2019": "'", "\u00a0": " ", "\u202f": " ", "\u2009": " "})
+
+
+def _plain(text: str) -> str:
+    return text.translate(_PLAIN).lower()
+
+
+def _grade(results: list[dict], questions: list[dict]) -> None:
+    """(Re)score every run against the question set's expected facts."""
+    facts = {q["id"]: q.get("expect_contains") for q in questions}
+    for res in results:
+        for run in res["runs"]:
+            run["correct"] = _is_correct(run["reply"], facts.get(res["id"]))
+        checked = [r["correct"] for r in res["runs"] if r["correct"] is not None]
+        res["correct_runs"] = f"{sum(checked)}/{len(checked)}" if checked else None
+        res["all_correct"] = all(checked) if checked else None
+
+
+def _correct_rate(results: list[dict]) -> str | None:
+    graded = [r for r in results if r["all_correct"] is not None]
+    return f"{sum(r['all_correct'] for r in graded)}/{len(graded)}" if graded else None
+
+
+def _print_table(results: list[dict]) -> None:
+    print("\nid | correct | same text | same tools | tools as expected | median s")
+    for r in results:
+        print(f"{r['id']} | {r['correct_runs'] or '-'} | {r['text_consistent']} | "
+              f"{r['tool_seq_consistent']} | {r['tool_expect_ok']} | {r['median_seconds']}")
 
 
 def _tool_signature(calls: list[dict]) -> list[tuple[str, str]]:
@@ -97,7 +129,6 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
                     "tool_signature": sig,
                     "reply": reply,
                     "failed": reply.startswith("[No answer"),
-                    "correct": _is_correct(reply, item.get("expect_contains")),
                 })
 
             sigs = [json.dumps(r["tool_signature"]) for r in runs]
@@ -110,14 +141,11 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
             else:
                 tool_expect_ok = True
 
-            checked = [r["correct"] for r in runs if r["correct"] is not None]
             results.append({
                 "id": item["id"],
                 "category": item.get("category", "general"),
                 "question": item["question"],
                 "expected": item.get("expected"),
-                "correct_runs": f"{sum(checked)}/{len(checked)}" if checked else None,
-                "all_correct": all(checked) if checked else None,
                 "median_seconds": round(statistics.median(r["seconds"] for r in runs), 2),
                 "tool_seq_consistent": len(set(sigs)) == 1,
                 "text_consistent": len(set(texts)) == 1,
@@ -131,6 +159,7 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
     to_mb = 1 / (1024 * 1024) if sys.platform == "darwin" else 1 / 1024
     peak_rss_mb = (round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * to_mb, 1)
                    if resource else None)
+    _grade(results, questions)
     sorted_lat = sorted(all_latencies)
     p95 = sorted_lat[min(len(sorted_lat) - 1, int(0.95 * len(sorted_lat)))] if sorted_lat else 0.0
 
@@ -142,9 +171,7 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
         "seed": seed,
         "questions": len(results),
         "completion_rate": f"{sum(r['all_completed'] for r in results)}/{len(results)}",
-        "correct_rate": (f"{sum(r['all_correct'] for r in graded)}/{len(graded)}"
-                         if (graded := [r for r in results if r["all_correct"] is not None])
-                         else None),
+        "correct_rate": _correct_rate(results),
         "tool_expectation_rate": f"{sum(r['tool_expect_ok'] for r in results)}/{len(results)}",
         "tool_seq_consistency": f"{sum(r['tool_seq_consistent'] for r in results)}/{len(results)}",
         "exact_text_consistency": f"{sum(r['text_consistent'] for r in results)}/{len(results)}",
@@ -165,15 +192,24 @@ def main():
     ap.add_argument("-w", "--webis", help="Webis URL (DAQ-1 only)")
     ap.add_argument("--questions", type=pathlib.Path, help="Custom JSON question suite")
     ap.add_argument("--out", type=pathlib.Path, help="Optional JSON output path")
+    ap.add_argument("--rescore", type=pathlib.Path, metavar="REPORT",
+                    help="re-grade a saved report against the current question set (no model calls)")
     args = ap.parse_args()
 
     q_path = args.questions or (HERE / f"questions_{args.agent}.json")
+    if args.rescore:
+        report = json.loads(args.rescore.read_text(encoding="utf-8"))
+        _grade(report["results"], json.loads(q_path.read_text(encoding="utf-8")))
+        report["summary"]["correct_rate"] = _correct_rate(report["results"])
+        print(json.dumps(report["summary"], indent=2))
+        _print_table(report["results"])
+        args.rescore.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(f"Re-graded {args.rescore}")
+        return
+
     report = asyncio.run(run_suite(args.agent, args.model, args.repeats, args.seed, q_path, args.webis))
     print(json.dumps(report["summary"], indent=2))
-    print("\nid | correct | same text | same tools | tools as expected | median s")
-    for r in report["results"]:
-        print(f"{r['id']} | {r['correct_runs'] or '-'} | {r['text_consistent']} | "
-              f"{r['tool_seq_consistent']} | {r['tool_expect_ok']} | {r['median_seconds']}")
+    _print_table(report["results"])
 
     out_dir = HERE / "results"
     out_dir.mkdir(exist_ok=True)

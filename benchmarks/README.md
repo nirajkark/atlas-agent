@@ -19,6 +19,7 @@ Each question may give `expected` (the answer a person checked against IS or P-B
 them). A run is `correct` when the reply holds every fact; questions without `expect_contains` are
 graded by hand from `expected`. At the end the runner prints one line per question: correct runs,
 identical text, identical tool calls, tool use as expected, median seconds. Peak memory is not
-measured on Windows.
+measured on Windows. After correcting `expect_contains`, re-grade a saved report without calling
+the model again: `--agent daq2 --rescore benchmarks/results/<file>.json`.
 
 See [docs/BENCHMARKING.md](../docs/BENCHMARKING.md) for metric definitions and the results log.
