@@ -28,6 +28,7 @@ MAX_LISTED = 100
 MAX_SEGMENTS = 50
 MAX_SEGMENTS_HARD = 500
 MAX_CONTROLLERS = 100           # no regex query over more run controllers than this
+MAX_SHOWN_NAMES = 30            # real controller names offered when asking the user to pick one
 MAX_STREAMS = 50
 LAST_N_MAX_CHUNKS = 6           # at most 6 readSeries calls of <= 2 h each for last_n
 LAST_N_LOOKBACK_DAYS = 30       # prevInterval of the newest-point lookup (one call)
@@ -821,8 +822,8 @@ def get_controllers_at(partition: str, time: str, timezone: str = "", controller
     """Archived Run Control applications of `partition` at a time (`state`, `fault`, `busy`,
     `transition_time`, `last_transition`, `current_transition`).
 
-    Pass `controller` (e.g. 'RootController' or 'HLT') to read one controller. Without it, all
-    controllers are read in one query, which is refused for partitions with more than 100.
+    Pass `controller` (an object name such as 'RootController') to read one controller. Without
+    it, all controllers are read in one query, which this assistant refuses above 100 controllers.
     """
     part, err = validation.resolve_partition(partition)
     if err is not None:
@@ -850,12 +851,23 @@ def get_controllers_at(partition: str, time: str, timezone: str = "", controller
         # Count first (one cheap name lookup) and refuse a regex query over a big partition.
         names = pbeast.objects(part, "RCStateInfo", "state", read_s, read_e)
         if len(names) > MAX_CONTROLLERS:
-            raise PBeastError(
-                "too_many_objects",
-                f"{part} has {len(names)} run controllers archived around this time, more than "
-                f"{MAX_CONTROLLERS} that are read in one query. Ask the user which controller to "
-                "read and pass it as `controller`; for the top controller's state use get_state_at.",
-            )
+            shown = sorted(n.removeprefix("RunCtrl.") for n in names)[:MAX_SHOWN_NAMES]
+            return {
+                "partition": part,
+                "time": timeutil.describe(t),
+                "available": False,
+                "reason": "too_many_objects",
+                "detail": (
+                    f"{part} has {len(names)} run controllers archived around this time. This "
+                    f"assistant reads at most {MAX_CONTROLLERS} in one query (its own limit, not "
+                    "the archive's). Ask the user which controller to read, offering only names "
+                    "from `controller_names`, and pass it as `controller`."
+                ),
+                "total_controllers": len(names),
+                "controller_names": shown,
+                "names_truncated": len(names) > len(shown),
+                "source": f"{pbeast.base_url()}/tdaq/pbeast/getObjectNames",
+            }
 
         def _read_rc(attr: str):
             sid = pbeast.series_id(part, "RCStateInfo", attr, r"RunCtrl\..*")

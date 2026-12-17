@@ -177,6 +177,11 @@ def test_controllers_at_refuses_a_regex_query_over_a_big_partition(monkeypatch):
     r = call("get_controllers_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN")
     assert r["available"] is False and r["reason"] == "too_many_objects"
     assert calls == []
+    # Live check: the model offered "HLT" and "DF" as examples and blamed the archive. The reply
+    # now says the limit is the assistant's own and gives real names to choose from.
+    assert r["total_controllers"] == 101 and "not the archive's" in r["detail"]
+    assert r["controller_names"][0] == "App0" and len(r["controller_names"]) == server.MAX_SHOWN_NAMES
+    assert r["names_truncated"] is True
 
     r = call("get_controllers_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN",
              controller="RunCtrl.HLT")
