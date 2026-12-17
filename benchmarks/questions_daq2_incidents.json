@@ -1,0 +1,72 @@
+[
+  {
+    "id": "inc-a-state-change",
+    "category": "incident",
+    "question": "What happened to the ATLAS Run Control state between 10:00 and 10:30 CERN time on 13 August 2025?",
+    "expect_tools": true,
+    "expected": "RUNNING until 10:15:54 CEST, then ABSENT (no Run Control state) at 10:15:54, NONE at 10:15:58; ABSENT/NONE again at 10:22:49/10:22:52 and 10:29:02/10:29:07; INITIAL at 10:30:08. No cause: the archive does not record why.",
+    "expect_contains": [
+      "10:15:54",
+      "absent"
+    ]
+  },
+  {
+    "id": "inc-b1-stop-in-stable-beams",
+    "category": "incident",
+    "question": "Were there stable beams when the ATLAS run stopped around 19:48 CERN time on 22 June 2026?",
+    "expect_tools": true,
+    "expected": "Yes. The stop began at 19:47:23 CEST (RUNNING -> ROIBSTOPPED), CONNECTED at 19:48:57; stable-beams flag 1 at 19:48 (beam energy about 6799 GeV).",
+    "expect_contains": [
+      "19:47:23"
+    ]
+  },
+  {
+    "id": "inc-b2-stop-in-stable-beams",
+    "category": "incident",
+    "question": "Were there stable beams when the ATLAS run stopped around 04:19 CERN time on 3 May 2026?",
+    "expect_tools": true,
+    "expected": "Yes. The stop began at 04:17:42 CEST (RUNNING -> ROIBSTOPPED), CONNECTED at 04:19:36; stable-beams flag 1, set at 00:21:42 CEST (beam energy about 6799 GeV).",
+    "expect_contains": [
+      "04:17:42",
+      "00:21:42"
+    ]
+  },
+  {
+    "id": "inc-c-rootcontroller-busy",
+    "category": "incident",
+    "question": "What was the ATLAS RootController doing at 08:20 CERN time on 2 May 2025?",
+    "expect_tools": true,
+    "expected": "State CONFIGURED, busy, executing UNCONFIGURE (last transition DISCONNECT); still busy at 08:22; INITIAL only at 08:23:38 CEST.",
+    "expect_contains": [
+      "unconfigure"
+    ]
+  },
+  {
+    "id": "inc-d-fault-duration",
+    "category": "incident",
+    "question": "Was the ATLAS RootController in fault around 12:38 CERN time on 26 May 2026, and for how long?",
+    "expect_tools": true,
+    "expected": "Yes. Fault from 12:36:48 to 12:43:32 CEST (6 min 44 s), then again 12:43:50-12:52:46, 12:53:10-12:53:23 and 12:53:45-12:59:21. RUNNING was entered at 12:38:02 during the fault.",
+    "expect_contains": [
+      "12:36:48",
+      "12:43:32"
+    ]
+  },
+  {
+    "id": "inc-e-running-in-stable-beams",
+    "category": "incident",
+    "question": "Was ATLAS running during stable beams at 02:58 CERN time on 9 June 2026?",
+    "expect_tools": true,
+    "expected": "RUNNING, no transitions 02:13-03:43; stable-beams flag 1; Ready4Physics set to 1 at 02:59:07 CEST. Graded by hand (open question for CERN)."
+  },
+  {
+    "id": "inc-f-ready4physics",
+    "category": "incident",
+    "question": "Was ATLAS ready for physics at 23:39 CERN time on 21 June 2026?",
+    "expect_tools": true,
+    "expected": "No: RUNNING since 23:02:43 CEST with stable beams, but Ready4Physics was 0 (since 06:05:13 CEST); it became 1 at 23:40:42 CEST.",
+    "expect_contains": [
+      "23:40:42"
+    ]
+  }
+]
