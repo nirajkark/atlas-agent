@@ -20,10 +20,14 @@ import asyncio
 from datetime import datetime, timezone
 import json
 import pathlib
-import resource
 import statistics
 import sys
 import time
+
+try:
+    import resource  # not available on Windows
+except ImportError:
+    resource = None
 
 from fastmcp import Client
 from tdaq_common.trace import Trace
@@ -34,6 +38,19 @@ REPO = HERE.parent
 
 def _normalize(text: str) -> str:
     return " ".join(text.split())
+
+
+def _is_correct(reply: str, expect_contains: list | None) -> bool | None:
+    """True when the reply holds every expected fact (case-insensitive). An entry that is a list
+    is satisfied by any one of its strings. None when the question has no expected facts."""
+    if not expect_contains:
+        return None
+    low = reply.lower()
+    for want in expect_contains:
+        options = want if isinstance(want, list) else [want]
+        if not any(str(o).lower() in low for o in options):
+            return False
+    return True
 
 
 def _tool_signature(calls: list[dict]) -> list[tuple[str, str]]:
@@ -80,6 +97,7 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
                     "tool_signature": sig,
                     "reply": reply,
                     "failed": reply.startswith("[No answer"),
+                    "correct": _is_correct(reply, item.get("expect_contains")),
                 })
 
             sigs = [json.dumps(r["tool_signature"]) for r in runs]
@@ -92,10 +110,15 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
             else:
                 tool_expect_ok = True
 
+            checked = [r["correct"] for r in runs if r["correct"] is not None]
             results.append({
                 "id": item["id"],
                 "category": item.get("category", "general"),
                 "question": item["question"],
+                "expected": item.get("expected"),
+                "correct_runs": f"{sum(checked)}/{len(checked)}" if checked else None,
+                "all_correct": all(checked) if checked else None,
+                "median_seconds": round(statistics.median(r["seconds"] for r in runs), 2),
                 "tool_seq_consistent": len(set(sigs)) == 1,
                 "text_consistent": len(set(texts)) == 1,
                 "all_completed": all(not r["failed"] for r in runs),
@@ -106,7 +129,8 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
     # ru_maxrss is in bytes on macOS and in kilobytes on Linux. This is the agent process only;
     # the MCP server child process is not included.
     to_mb = 1 / (1024 * 1024) if sys.platform == "darwin" else 1 / 1024
-    peak_rss_mb = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * to_mb, 1)
+    peak_rss_mb = (round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * to_mb, 1)
+                   if resource else None)
     sorted_lat = sorted(all_latencies)
     p95 = sorted_lat[min(len(sorted_lat) - 1, int(0.95 * len(sorted_lat)))] if sorted_lat else 0.0
 
@@ -118,6 +142,9 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
         "seed": seed,
         "questions": len(results),
         "completion_rate": f"{sum(r['all_completed'] for r in results)}/{len(results)}",
+        "correct_rate": (f"{sum(r['all_correct'] for r in graded)}/{len(graded)}"
+                         if (graded := [r for r in results if r["all_correct"] is not None])
+                         else None),
         "tool_expectation_rate": f"{sum(r['tool_expect_ok'] for r in results)}/{len(results)}",
         "tool_seq_consistency": f"{sum(r['tool_seq_consistent'] for r in results)}/{len(results)}",
         "exact_text_consistency": f"{sum(r['text_consistent'] for r in results)}/{len(results)}",
@@ -143,6 +170,10 @@ def main():
     q_path = args.questions or (HERE / f"questions_{args.agent}.json")
     report = asyncio.run(run_suite(args.agent, args.model, args.repeats, args.seed, q_path, args.webis))
     print(json.dumps(report["summary"], indent=2))
+    print("\nid | correct | same text | same tools | tools as expected | median s")
+    for r in report["results"]:
+        print(f"{r['id']} | {r['correct_runs'] or '-'} | {r['text_consistent']} | "
+              f"{r['tool_seq_consistent']} | {r['tool_expect_ok']} | {r['median_seconds']}")
 
     out_dir = HERE / "results"
     out_dir.mkdir(exist_ok=True)

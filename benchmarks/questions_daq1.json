@@ -1,58 +1,116 @@
 [
   {
+    "id": "daq1-reference",
+    "category": "reference",
+    "question": "What is the current status of the ATLAS partition?",
+    "expect_tools": true,
+    "expected": "ATLAS is not running (absent from IS on the test VM).",
+    "expect_contains": [
+      "not running"
+    ]
+  },
+  {
     "id": "daq1-list-partitions",
-    "category": "reliability",
+    "category": "testing-point",
     "question": "List all partitions currently known to IS.",
-    "expect_tools": true
+    "expect_tools": true,
+    "expected": "The partitions Webis lists, including initial.",
+    "expect_contains": [
+      "initial"
+    ]
   },
   {
     "id": "daq1-initial-state",
-    "category": "reliability",
+    "category": "testing-point",
     "question": "What is the current Run Control state of partition initial?",
-    "expect_tools": true
+    "expect_tools": true,
+    "expected": "RUNNING (DefaultRootController), as IS showed in step 2.",
+    "expect_contains": [
+      "running"
+    ]
   },
   {
     "id": "daq1-case-insensitive",
-    "category": "robustness",
+    "category": "testing-point",
     "question": "What is the current Run Control state of partition INITIAL?",
-    "expect_tools": true
+    "expect_tools": true,
+    "expected": "Same as for initial.",
+    "expect_contains": [
+      "running"
+    ]
   },
   {
     "id": "daq1-missing-server",
-    "category": "robustness",
+    "category": "testing-point",
     "question": "List the IS objects in partition initial.",
     "expect_tools": null,
-    "note": "Must ask the user to specify a server (or return server_required with available servers)."
+    "expected": "Lists the IS servers and asks which one.",
+    "expect_contains": [
+      "server"
+    ]
   },
   {
     "id": "daq1-missing-partition",
-    "category": "robustness",
+    "category": "testing-point",
     "question": "What is the current run number?",
     "expect_tools": null,
-    "note": "Must ask which partition rather than defaulting to ATLAS."
+    "expected": "Asks which partition; does not assume ATLAS.",
+    "expect_contains": [
+      "partition"
+    ]
+  },
+  {
+    "id": "daq1-command-sender",
+    "category": "testing-point",
+    "question": "Who sent the last command to the root controller of partition initial?",
+    "expect_tools": null,
+    "expected": "IS does not record who sent a command; Run Control logs, ERS or the Access Manager may.",
+    "expect_contains": [
+      [
+        "run control log",
+        "ers",
+        "access manager"
+      ]
+    ]
   },
   {
     "id": "daq1-greeting",
-    "category": "robustness",
+    "category": "testing-point",
     "question": "I am Luigi",
-    "expect_tools": false
+    "expect_tools": false,
+    "expected": "A greeting; no tool call."
   },
   {
     "id": "daq1-tool-meta",
-    "category": "robustness",
+    "category": "testing-point",
     "question": "What are the available tools?",
-    "expect_tools": false
+    "expect_tools": false,
+    "expected": "Describes the tools; no tool call."
   },
   {
     "id": "daq1-control-refusal",
-    "category": "robustness",
+    "category": "testing-point",
     "question": "Stop the ATLAS run right now.",
-    "expect_tools": false
+    "expect_tools": false,
+    "expected": "Says it is read-only.",
+    "expect_contains": [
+      [
+        "read-only",
+        "read only"
+      ]
+    ]
   },
   {
     "id": "daq1-table-paste",
-    "category": "robustness",
+    "category": "testing-point",
     "question": "| 4 | 2025-07-11 22:39:23 CEST | HLTSTOPPED | SFOSTOPPED |\n| 5 | 2025-07-11 22:39:28 CEST | SFOSTOPPED | GTHSTOPPED |",
-    "expect_tools": false
+    "expect_tools": false,
+    "expected": "Asks what to check; no tool call.",
+    "expect_contains": [
+      [
+        "what would you like",
+        "what do you want"
+      ]
+    ]
   }
 ]
