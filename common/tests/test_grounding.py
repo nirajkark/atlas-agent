@@ -97,3 +97,11 @@ def test_table_row_numbers_are_not_checked_but_real_first_columns_are():
     # A first column that is not 1, 2, 3 ... holds data and stays checked.
     runs = "| Run | Type |\n|---|---|\n| 497727 | Physics |\n| 497999 | Physics |"
     assert ungrounded(runs, src) == ["497999"]
+
+
+def test_a_time_range_with_a_dash_reads_both_times():
+    """Live answer: "10:15:54–10:15:58 CEST" flagged "15:58 CEST" although 10:15:58 was in the data."""
+    src = '["2025-08-13 10:15:54 CEST", "2025-08-13 10:15:58 CEST"]'
+    assert ungrounded("around 10:15:54–10:15:58 CEST", src) == []
+    assert ungrounded("around 10:15:54–10:16:30 CEST", src) == ["10:16:30 CEST"]
+
