@@ -20,6 +20,7 @@ import asyncio
 from datetime import datetime, timezone
 import json
 import pathlib
+import re
 import statistics
 import sys
 import time
@@ -59,7 +60,8 @@ _PLAIN = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "
 
 
 def _plain(text: str) -> str:
-    return text.translate(_PLAIN).lower()
+    # "10 : 15 : 54" -> "10:15:54" (a model spaced the colons of clock times)
+    return re.sub(r"(\d)\s*:\s*(?=\d)", r"\1:", text.translate(_PLAIN)).lower()
 
 
 def _grade(results: list[dict], questions: list[dict]) -> None:
