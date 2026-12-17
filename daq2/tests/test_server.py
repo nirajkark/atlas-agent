@@ -147,19 +147,29 @@ def test_get_state_at_summary_says_when_running_started(monkeypatch):
     monkeypatch.setattr(pbeast, "partitions", lambda: ["ATLAS"])
     t_ms = int(datetime(2025, 10, 20, 6, 0, tzinfo=timezone.utc).timestamp() * 1000)
     run_ms = int(datetime(2025, 10, 20, 6, 16, 28, tzinfo=timezone.utc).timestamp() * 1000)
-    monkeypatch.setattr(
-        pbeast,
-        "read_series",
-        lambda sid, a, b, prev_seconds=60, regexp=False: [
-            {"target": sid, "datapoints": [[t_ms - 10_000, "NONE"], [t_ms + 10_000, "NONE"],
-                                           [run_ms, "RUNNING"]]}
-        ],
-    )
+    ready = {"ready4physics": [[run_ms + 60_000, 1]]}
+
+    def fake_read(sid, a, b, prev_seconds=60, regexp=False):
+        attr = sid.split(".")[2]
+        if attr in ready:
+            return [{"target": sid, "datapoints": ready[attr]}] if ready[attr] else []
+        return [{"target": sid, "datapoints": [[t_ms - 10_000, "NONE"], [t_ms + 10_000, "NONE"],
+                                               [run_ms, "RUNNING"]]}]
+
+    monkeypatch.setattr(pbeast, "read_series", fake_read)
     r = call("get_state_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN")
     assert r["summary"] == ("ATLAS was not running at 2025-10-20 08:00:00 CEST (state NONE); "
                             "it entered RUNNING at 2025-10-20 08:16:28 CEST.")
+    assert "mode" not in r and "get_controllers_at" in r["fault_note"]
+    # Incident check: gpt-oss-20b could not tell whether ATLAS was in Physics mode while RUNNING.
     r = call("get_state_at", partition="ATLAS", time="2025-10-20T08:20", timezone="CERN")
-    assert r["summary"] == "ATLAS was RUNNING at 2025-10-20 08:20:00 CEST."
+    assert r["summary"] == "ATLAS was RUNNING in Physics mode at 2025-10-20 08:20:00 CEST."
+    ready["ready4physics"] = [[run_ms + 60_000, 0]]
+    r = call("get_state_at", partition="ATLAS", time="2025-10-20T08:20", timezone="CERN")
+    assert r["mode"] == "StandBy" and r["ready4physics"] == 0
+    ready["ready4physics"] = []
+    r = call("get_state_at", partition="ATLAS", time="2025-10-20T08:20", timezone="CERN")
+    assert r["mode"] is None and r["summary"].endswith("(Physics/StandBy mode unknown).")
 
 
 def test_controllers_at_refuses_a_regex_query_over_a_big_partition(monkeypatch):

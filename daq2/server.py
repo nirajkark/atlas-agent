@@ -302,23 +302,43 @@ def get_series(partition: str, start: str, end: str, timezone: str = "", name: s
 
 # ---------------------------------------------------------------- Run Control state & transitions
 
-def _state_at_summary(part: str, t: datetime, at, nxt: datetime | None, look_ahead_minutes: int) -> str:
+def _state_at_summary(part: str, t: datetime, at, nxt: datetime | None, look_ahead_minutes: int,
+                      mode: str | None = None) -> str:
     """One plain sentence that answers "was it running at T?", including the next RUNNING entry."""
     when = timeutil.describe(t)["cern_local"]
     if not at.known:
         return f"The Run Control state of {part} at {when} is not known from the archive ({at.reason})."
     if at.value == "RUNNING":
-        return f"{part} was RUNNING at {when}."
+        return (f"{part} was RUNNING in {mode} mode at {when}." if mode
+                else f"{part} was RUNNING at {when} (Physics/StandBy mode unknown).")
     head = f"{part} was not running at {when} (state {at.value})"
     if nxt is not None:
         return f"{head}; it entered RUNNING at {timeutil.describe(nxt)['cern_local']}."
     return f"{head}; no change to RUNNING is archived in the following {look_ahead_minutes} minutes."
 
 
+def _mode_at(part: str, t: datetime) -> dict:
+    """Physics/StandBy mode of a RUNNING partition, as the Run Status page header gives it
+    (`ATLAS.js` printHeader: `RunParams.Ready4Physics.ready4physics` true -> Physics, else StandBy)."""
+    try:
+        segs, src = _load(part, *catalog.series("ready4physics", part), t - LOOK_BACK,
+                          t + timedelta(seconds=1), prev=RUN_PREV)
+    except PBeastError as e:
+        return {"mode": None, "mode_note": f"Ready4Physics not read ({e.code}): mode unknown"}
+    at = series.value_at(segs, t)
+    if not at.known:
+        return {"mode": None, "mode_note": f"Ready4Physics: {at.reason}; mode unknown"}
+    physics = at.value in (1, True) or str(at.value).strip().lower() in ("1", "true")
+    return {"mode": "Physics" if physics else "StandBy", "ready4physics": at.value,
+            "ready4physics_published": _published(at), "ready4physics_series": src["series"]}
+
+
 @tool
 def get_state_at(partition: str, time: str, timezone: str = "",
                  look_ahead_minutes: int = 60) -> dict:
-    """Archived Run Control state of `partition` at a point in time, plus next RUNNING entry."""
+    """Archived Run Control state of `partition` at a point in time, plus next RUNNING entry and,
+    when RUNNING, the Physics/StandBy mode. Fault and busy are not part of the state: read them
+    with `get_controllers_at`."""
     part, err = validation.resolve_partition(partition)
     if err is not None:
         return err
@@ -327,13 +347,17 @@ def get_state_at(partition: str, time: str, timezone: str = "",
         raise PBeastError("bad_window", "look_ahead_minutes must not be negative")
     at, segs, src = _state_at(part, t, timedelta(minutes=look_ahead_minutes))
     nxt = series.next_entry(segs, t, "RUNNING")
+    mode = _mode_at(part, t) if at.known and at.value == "RUNNING" else {}
     return {
-        "summary": _state_at_summary(part, t, at, nxt, look_ahead_minutes),
+        "summary": _state_at_summary(part, t, at, nxt, look_ahead_minutes, mode.get("mode")),
         "partition": part,
         "available": at.known,
         "time": timeutil.describe(t),
         "state": at.value,
         "running": (at.value == "RUNNING") if at.known else None,
+        **mode,
+        "fault_note": ("The state does not say whether a controller was in fault or busy; "
+                       "read those with get_controllers_at."),
         "basis": at.reason,
         **_published(at),
         "next_running": timeutil.describe(nxt) if nxt else None,
