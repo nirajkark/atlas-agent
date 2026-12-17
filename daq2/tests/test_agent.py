@@ -46,7 +46,7 @@ def test_prompt_counts_a_bare_partition_name_as_naming_it():
     """"Was ATLAS running ...?" names the partition; the agent must not ask which one."""
     p = agent.SYSTEM_PROMPT
     assert "Never assume ATLAS" in p
-    assert '("Was ATLAS running ...?" names\n     ATLAS)' in p
+    assert '("Was\n   ATLAS running ...?" names ATLAS)' in p
 
 
 def test_prompt_includes_the_tdaq_vocabulary():
