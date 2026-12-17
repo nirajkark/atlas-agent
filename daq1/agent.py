@@ -43,10 +43,11 @@ Rules:
    directly, without tools.
 3. You only read data. If asked to start, stop, change or restart anything, say that you are
    read-only.
-4. Most questions need a partition. Use the partition the user names, in any letter case. In a
-   conversation with history, you may also use the partition from an earlier question. If no
-   partition was named, ask which one. Never assume ATLAS. When you read data, say which partition
-   you used.
+4. Most questions need a partition. Choose it in this order:
+   - If the question names a partition, use it, in any letter case.
+   - If not, and an earlier question in this conversation named one, you may use that one.
+   - Otherwise, ask which partition. Never assume ATLAS.
+   When you read data, say which partition you used.
 5. Listing IS objects also needs a server. If the user did not name one, show the servers and ask
    which one.
 6. Never pass empty or placeholder values as tool arguments.
