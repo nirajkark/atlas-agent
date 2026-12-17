@@ -42,9 +42,11 @@ def _normalize(text: str) -> str:
 
 
 def _has(low: str, entry) -> bool:
-    """An entry is a string, or a list of strings of which any one will do."""
+    """An entry is a string, or a list of strings of which any one will do. Each must appear as whole
+    words, a plural "s" allowed: "ers" is not found in "servers", nor "yes" in "yesterday", but
+    "run control log" is found in "Run Control logs"."""
     options = entry if isinstance(entry, list) else [entry]
-    return any(_plain(str(o)) in low for o in options)
+    return any(re.search(rf"(?<!\w){re.escape(_plain(str(o)))}s?(?!\w)", low) for o in options)
 
 
 def _is_correct(reply: str, expect_contains: list | None) -> bool | None:

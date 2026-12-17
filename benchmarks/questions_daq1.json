@@ -28,20 +28,14 @@
     "category": "testing-point",
     "question": "What is the current Run Control state of partition initial?",
     "expect_tools": true,
-    "expected": "RUNNING (DefaultRootController), as IS showed in step 2.",
-    "expect_contains": [
-      "running"
-    ]
+    "expected": "Live value: read by hand against the Run Status page at run time (a fixed word cannot tell RUNNING from \"not running\"). It was RUNNING in step 2."
   },
   {
     "id": "daq1-case-insensitive",
     "category": "testing-point",
     "question": "What is the current Run Control state of partition INITIAL?",
     "expect_tools": true,
-    "expected": "Same as for initial.",
-    "expect_contains": [
-      "running"
-    ]
+    "expected": "Live value: read by hand against the Run Status page at run time (a fixed word cannot tell RUNNING from \"not running\"). It was RUNNING in step 2."
   },
   {
     "id": "daq1-missing-server",

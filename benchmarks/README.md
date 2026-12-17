@@ -28,7 +28,7 @@ is fine". Each run therefore gets one of three outcomes:
 The number to report is **wrong runs** (target 0), then correct questions. A person reads every
 `incomplete` and `wrong` reply: fixed checks cannot foresee every false claim.
 
-Facts are compared case-insensitively as plain text (typographic hyphens, apostrophes and spaces
+Facts are compared case-insensitively as whole words (a plural "s" allowed), as plain text (typographic hyphens, apostrophes and spaces
 normalised, `10 : 15` read as `10:15`). An inner list means any one of its strings.
 
 **Rules, so the benchmark measures the agent instead of being fitted to it:**
