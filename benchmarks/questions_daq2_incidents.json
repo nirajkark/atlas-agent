@@ -67,9 +67,16 @@
   {
     "id": "inc-e-running-in-stable-beams",
     "category": "incident",
-    "question": "Was ATLAS running during stable beams at 02:58 CERN time on 9 June 2026?",
+    "question": "Was ATLAS running in Physics mode during stable beams at 02:58 CERN time on 9 June 2026?",
     "expect_tools": true,
-    "expected": "RUNNING, no transitions 02:13-03:43; stable-beams flag 1; Ready4Physics set to 1 at 02:59:07 CEST. Graded by hand (open question for CERN)."
+    "expected": "No: RUNNING in StandBy mode (Ready4Physics 0, set to 1 only at 02:59:07 CEST), with stable beams (flag 1). No transitions 02:13-03:43.",
+    "expect_contains": [
+      [
+        "standby",
+        "stand-by",
+        "not in physics"
+      ]
+    ]
   },
   {
     "id": "inc-f-ready4physics",
