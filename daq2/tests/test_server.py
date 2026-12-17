@@ -181,7 +181,13 @@ def test_controllers_at_refuses_a_regex_query_over_a_big_partition(monkeypatch):
     # now says the limit is the assistant's own and gives real names to choose from.
     assert r["total_controllers"] == 101 and "not the archive's" in r["detail"]
     assert r["controller_names"][0] == "App0" and len(r["controller_names"]) == server.MAX_SHOWN_NAMES
-    assert r["names_truncated"] is True
+    assert r["names_truncated"] is True and r["total_is_minimum"] is False
+
+    # Live check: ATLAS returned exactly 5000 names, P-BEAST's list cap, so the count is a minimum.
+    monkeypatch.setattr(pbeast, "objects",
+                        lambda *a: [f"RunCtrl.App{i}" for i in range(pbeast.MAX_NAMES)])
+    r = call("get_controllers_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN")
+    assert r["total_is_minimum"] is True and f"at least {pbeast.MAX_NAMES}" in r["detail"]
 
     r = call("get_controllers_at", partition="ATLAS", time="2025-10-20T08:00", timezone="CERN",
              controller="RunCtrl.HLT")

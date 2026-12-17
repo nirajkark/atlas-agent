@@ -852,18 +852,22 @@ def get_controllers_at(partition: str, time: str, timezone: str = "", controller
         names = pbeast.objects(part, "RCStateInfo", "state", read_s, read_e)
         if len(names) > MAX_CONTROLLERS:
             shown = sorted(n.removeprefix("RunCtrl.") for n in names)[:MAX_SHOWN_NAMES]
+            # A list as long as the name cap was cut off by P-BEAST: the real count is higher.
+            at_cap = len(names) >= pbeast.MAX_NAMES
+            count = f"at least {len(names)}" if at_cap else str(len(names))
             return {
                 "partition": part,
                 "time": timeutil.describe(t),
                 "available": False,
                 "reason": "too_many_objects",
                 "detail": (
-                    f"{part} has {len(names)} run controllers archived around this time. This "
+                    f"{part} has {count} run controllers archived around this time. This "
                     f"assistant reads at most {MAX_CONTROLLERS} in one query (its own limit, not "
                     "the archive's). Ask the user which controller to read, offering only names "
                     "from `controller_names`, and pass it as `controller`."
                 ),
                 "total_controllers": len(names),
+                "total_is_minimum": at_cap,
                 "controller_names": shown,
                 "names_truncated": len(names) > len(shown),
                 "source": f"{pbeast.base_url()}/tdaq/pbeast/getObjectNames",
