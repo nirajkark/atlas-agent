@@ -9,7 +9,7 @@ either `daq1` or `daq2` and measures the five Deliverable 2 dimensions:
   5. Resource usage (peak process RSS in MB)
 
 Usage:
-    uv run --directory daq1 python ../benchmarks/run_benchmark.py --agent daq1 --model gpt-oss-20b --repeats 3
+    uv run --directory daq1 python ../benchmarks/run_benchmark.py --agent daq1 --model qwen3.8-27b-fp16 --repeats 3
     uv run --directory daq2 python ../benchmarks/run_benchmark.py --agent daq2 --model <qwen-model> --repeats 3
 """
 
@@ -217,7 +217,7 @@ async def run_suite(agent_name: str, model: str, repeats: int, seed: int,
 def main():
     ap = argparse.ArgumentParser(description="Run Deliverable 2 consistency & robustness benchmark.")
     ap.add_argument("--agent", choices=("daq1", "daq2"), required=True)
-    ap.add_argument("-m", "--model", default="gpt-oss-20b")
+    ap.add_argument("-m", "--model", default="qwen3.8-27b-fp16")
     ap.add_argument("-n", "--repeats", type=int, default=3)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("-w", "--webis", help="Webis URL (DAQ-1 only)")

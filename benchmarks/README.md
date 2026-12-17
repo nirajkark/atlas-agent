@@ -7,11 +7,11 @@ Reproducibility, robustness, latency, and resource-usage benchmarks for the sepa
 ```bash
 # DAQ-1 (requires reachable Webis and AIGW_API_KEY)
 uv run --directory daq1 python ../benchmarks/run_benchmark.py \
-  --agent daq1 --model gpt-oss-20b --repeats 3 --webis http://127.0.0.1:8080
+  --agent daq1 --model qwen3.8-27b-fp16 --repeats 3 --webis http://127.0.0.1:8080
 
 # DAQ-2 (requires reachable P-BEAST and AIGW_API_KEY)
 uv run --directory daq2 python ../benchmarks/run_benchmark.py \
-  --agent daq2 --model gpt-oss-20b --repeats 3
+  --agent daq2 --model qwen3.8-27b-fp16 --repeats 3
 ```
 
 ## Grading

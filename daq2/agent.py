@@ -7,7 +7,7 @@ Run examples:
     uv run python agent.py                                    # interactive (history ON)
     uv run python agent.py --no-history -v                    # interactive (history OFF, verbose)
     uv run python agent.py -q "List archived partitions" -v   # single question, verbose
-    uv run python agent.py -m qwen3-32b -v
+    uv run python agent.py -m gpt-oss-20b -v
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from tdaq_common.trace import Trace
 
 HERE = pathlib.Path(__file__).parent
 AIGW_URL = "https://aigw.cern.ch/"
-DEFAULT_MODEL = "gpt-oss-20b"
+DEFAULT_MODEL = "qwen3.8-27b-fp16"
 MAX_HISTORY_TURNS = 6
 
 SYSTEM_PROMPT = """You are a read-only assistant for archived ATLAS TDAQ data in P-BEAST. Current
