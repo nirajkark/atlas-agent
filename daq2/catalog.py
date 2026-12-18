@@ -2,7 +2,7 @@
 
 Entries match the ATLAS Run Status page (`ATLAS(1).html` / `ATLAS(1).js`) and the Grafana
 "Basic Dashboard for ATLAS" referenced in `instructions-NepalGroup-1.pdf`.
-See `docs/ASSUMPTIONS_FOR_SUPERVISOR.md` for verification status.
+
 """
 
 from types import MappingProxyType

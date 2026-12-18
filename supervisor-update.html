@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATLAS TDAQ assistant: update for supervisors</title>
+<meta name="claude:search" content="A 24-slide progress deck on a read-only AI assistant that answers ATLAS detector operations questions from live and archived data. Each decision slide shows the situation before and after, the result, and a Read more panel with the evidence. Bright white and light blue slides with arrow-key navigation, like a project review deck.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Supervisor deck: bright ground, one blue accent family. Before = neutral grey, after = light blue. */
+:root{color-scheme:light;--page:#e9f3fc;--bg:#fff;--ink:#0b2545;--mute:#4d6480;--line:#d3e3f3;--blue:#1565c0;--sky:#dcedfc;--skyB:#8fc3f0;--grey:#f3f5f8;--greyB:#d6dde6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--page);color:var(--ink);font-family:"Hanken Grotesk",system-ui,sans-serif;overflow:hidden}
+.deck{display:flex;height:100%;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
+.deck::-webkit-scrollbar{display:none}
+.wrap{flex:0 0 100%;height:100%;display:grid;place-items:center;scroll-snap-align:start;padding:18px 18px 70px}
+.slide{position:relative;width:min(100%,calc((100svh - 92px)*16/9));aspect-ratio:16/9;container-type:inline-size;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 6px 24px rgba(21,101,192,.08);padding:2.5cqw 3.8cqw 1.8cqw;display:flex;flex-direction:column;overflow:hidden;font-size:1.58cqw;line-height:1.36}
+h1{font-weight:300;font-size:3.9em;line-height:1.04;letter-spacing:-.025em;margin:0 0 .35em}
+h1 b{font-weight:600;color:var(--blue)}
+h2{font-weight:300;font-size:2.2em;line-height:1.08;letter-spacing:-.02em;margin:0 0 .3em;flex-shrink:0}
+h2 b{font-weight:600}
+p{margin:0 0 .5em}
+.lead{font-size:1.05em;color:var(--mute);max-width:54em;margin-bottom:.65em;flex-shrink:0}
+.body{display:grid;gap:.85em;align-content:start;flex:0 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin}
+.c2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:.6em;padding:.7em .95em}
+.before{background:var(--grey);border:1px solid var(--greyB);border-radius:.6em;padding:.7em .95em}
+.after{background:var(--sky);border:1px solid var(--skyB);border-radius:.6em;padding:.7em .95em}
+.lab{display:block;font-weight:700;font-size:.8em;margin-bottom:.25em;color:var(--mute)}
+.after .lab{color:var(--blue)}
+.card>b,.before>b,.after>b{display:block;font-weight:600;margin-bottom:.2em}
+.card>span,.before>span,.after>span{color:var(--mute);font-size:.94em}
+.big{font-weight:300;font-size:2.7em;line-height:1;color:var(--blue);margin-bottom:.12em}
+.big small{font-size:.38em;color:var(--mute)}
+.blue{color:var(--blue);font-weight:600}
+.mute{color:var(--mute)}
+.res{display:flex;gap:.45em 1.2em;align-items:baseline;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:.55em;margin-top:.75em;flex-shrink:0}
+.res>span:not(.k):not(.v){flex:1 1 16em}
+.res .k{font-weight:700;color:var(--blue);font-size:.85em}
+.res .v{font-weight:600;font-size:1.25em}
+ul{margin:0;padding-left:1.1em}
+li{margin-bottom:.3em}
+code{font-family:"JetBrains Mono",monospace;font-size:.85em;background:#eef4fa;padding:.05em .3em;border-radius:.25em}
+.q{font-style:italic}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:.5em;border-top:1px solid var(--line);font-size:.78em;color:var(--mute);flex-shrink:0}
+.rm{font:600 1em "Hanken Grotesk",sans-serif;color:var(--blue);background:var(--sky);border:1px solid var(--skyB);border-radius:2em;padding:.3em 1em;cursor:pointer}
+.rm:hover{background:#cfe5fa}
+.rm:focus-visible,.nav button:focus-visible,.x:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.more{display:none}
+/* flow and bars */
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5em}
+.flow .card{text-align:center;position:relative;background:var(--sky);border-color:var(--skyB)}
+.flow .card:not(:last-child)::after{content:"→";position:absolute;right:-.6em;top:50%;transform:translateY(-50%);color:var(--blue);font-weight:700}
+.bars{display:grid;grid-template-columns:13em minmax(0,1fr) 5.4em;gap:.38em 1em;align-items:center}
+.bars .h{color:var(--mute);font-size:.8em}
+.track{display:grid;gap:.2em}
+.track i{display:block;height:.72em;border-radius:0 .2em .2em 0;background:var(--blue)}
+.track i.o{background:#b7c6d6}
+.bars .n{text-align:right;font-variant-numeric:tabular-nums}
+.key{display:flex;gap:1.2em;color:var(--mute);font-size:.82em}
+.key i{display:inline-block;width:.85em;height:.85em;border-radius:.15em;margin-right:.3em;vertical-align:-.1em}
+.climb{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1em;align-items:end;border-bottom:2px solid var(--line);height:11em}
+.climb div{display:flex;flex-direction:column;align-items:center;gap:.25em;height:100%;justify-content:flex-end}
+.climb i{display:block;width:60%;background:var(--blue);border-radius:.3em .3em 0 0}
+.climb i.g{background:#b7c6d6}
+.climb b{font-size:1.5em}
+.climb span{color:var(--mute);font-size:.85em;text-align:center}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:.28em .45em;border-bottom:1px solid var(--line);vertical-align:top}
+thead th{color:var(--mute);font-weight:600;font-size:.88em}
+.agenda{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.9em}
+.agenda .card b{color:var(--blue)}
+/* read-more panel */
+.ov{position:fixed;inset:0;background:rgba(11,37,69,.42);display:none;place-items:center;z-index:20;padding:16px}
+.ov.on{display:grid}
+.box{background:#fff;color:var(--ink);width:min(920px,100%);max-height:86vh;overflow:auto;border-radius:14px;padding:26px 32px 28px;font-size:16px;line-height:1.55;box-shadow:0 20px 60px rgba(11,37,69,.3)}
+.box h3{font-weight:600;font-size:24px;margin:0 0 10px;padding-right:48px}
+.box h4{font-size:16px;margin:18px 0 6px;color:var(--blue)}
+.box p,.box li{color:#25405f}
+.box table{font-size:14.5px;margin:6px 0 10px}
+.x{position:sticky;top:0;float:right;font:600 15px "Hanken Grotesk",sans-serif;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+/* nav */
+.nav{position:fixed;left:0;right:0;bottom:0;height:58px;display:flex;align-items:center;justify-content:center;gap:10px;background:linear-gradient(transparent,var(--page) 40%)}
+.nav button{font:600 15px "Hanken Grotesk",sans-serif;min-height:44px;min-width:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+.nav button:hover{border-color:var(--blue)}
+.nav output{font:500 15px "Hanken Grotesk",sans-serif;color:var(--mute);min-width:5em;text-align:center;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.deck{scroll-behavior:auto}}
+@media (max-width:760px){
+ html,body{height:auto}body{overflow:auto}
+ .deck{display:block;height:auto;overflow:visible}
+ .wrap{display:block;height:auto;padding:10px 12px}
+ .slide{width:100%;aspect-ratio:auto;font-size:15px;padding:20px 18px}
+ h1{font-size:34px}h2{font-size:25px}
+ .c2,.c3,.c4,.flow,.agenda{grid-template-columns:minmax(0,1fr)}
+ .flow .card::after{display:none}
+ .bars{grid-template-columns:8em minmax(0,1fr) 4.4em}
+ .nav{display:none}
+ .box{padding:20px 18px}
+}
+@media print{
+ @page{size:16in 9in;margin:0}
+ html,body{height:auto;overflow:visible}
+ .deck{display:block;height:auto;overflow:visible}
+ .wrap{height:9in;padding:0;break-after:page}
+ .slide{width:16in;border:0;border-radius:0;box-shadow:none}
+ .nav,.rm{display:none}
+}
+</style>
+</head>
+<body>
+<main class="deck" id="deck">
+
+<!-- 1 -->
+<div class="wrap"><section class="slide" aria-label="Slide 1: title">
+ <div class="body" style="flex:1;align-content:center">
+  <div>
+   <h1>ATLAS TDAQ assistant:<br><b>progress and decisions</b></h1>
+   <p class="lead" style="font-size:1.2em">A read-only AI assistant that answers detector-operations questions from live (IS) and archived (P-BEAST) data, and says "unknown" instead of guessing.</p>
+   <p class="mute">Each decision slide shows the situation before and after. <b class="blue">Read more</b> opens the evidence.</p>
+  </div>
+ </div>
+ <div class="foot"><span>Niraj Karki · Suyash Adhikari · Pariskar Sharma Poudel · Pratap Kunwar</span><span>Major project · update for supervisors · 13 December 2026</span></div>
+</section></div>
+
+<!-- 2 -->
+<div class="wrap"><section class="slide" aria-label="Slide 2: contents">
+ <h2>Contents</h2>
+ <div class="body agenda">
+  <div class="card"><b>The idea</b><br><span class="mute">The problem, what we built, the rules · slides 3–6</span></div>
+  <div class="card"><b>Building it</b><br><span class="mute">DAQ-1 (now), DAQ-2 (past), the turning point · slides 7–10</span></div>
+  <div class="card"><b>Measuring honestly</b><br><span class="mute">Test set, replay, the grounding check · slides 11–12</span></div>
+  <div class="card"><b>The meaning layer</b><br><span class="mute">Agreed definitions as tools, and the proof · slides 13–18</span></div>
+  <div class="card"><b>New abilities and Stage 4</b><br><span class="mute">Rate drops, freshness, timeline, one server · slides 19–22</span></div>
+  <div class="card"><b>Next</b><br><span class="mute">Next steps and questions for you · slides 23–24</span></div>
+ </div>
+</section></div>
+
+<!-- 3 -->
+<div class="wrap"><section class="slide" aria-label="Slide 3: the problem">
+ <h2>The problem: an AI can sound sure and still be wrong</h2>
+ <p class="lead q">"Was ATLAS taking data at 00:43 CERN time on 2 June 2025?"</p>
+ <div class="body c2">
+  <div class="before"><span class="lab">AI on its own</span><b>"Yes." It said this twice.</b><span>Fluent and confident, and wrong.</span></div>
+  <div class="after"><span class="lab">Truth, from the raw archive</span><b>RUNNING, but the L1 rate was 0 Hz</b><span>Rate 0 from 00:14:45, event counter frozen from 00:16:40. A run was open, but no data was taken.</span></div>
+ </div>
+ <div class="res"><span class="k">Why it matters</span><span>In a control room, a confident wrong answer is dangerous. Answers must come only from data, with "unknown" allowed.</span></div>
+</section></div>
+
+<!-- 4 -->
+<div class="wrap"><section class="slide" aria-label="Slide 4: what we built">
+ <h2>What we built</h2>
+ <div class="body">
+  <div class="flow">
+   <div class="card"><b>Shifter</b><span class="mute">asks a question</span></div>
+   <div class="card"><b>AI agent</b><span class="mute">gpt-oss-20b, CERN AI Gateway</span></div>
+   <div class="card"><b>Read-only tools</b><span class="mute">MCP servers, fixed menu</span></div>
+   <div class="card"><b>Data</b><span class="mute">IS (now) · P-BEAST (past)</span></div>
+  </div>
+  <div class="c4 body" style="gap:.8em">
+   <div class="card"><b>Read-only</b><span>No tool can change TDAQ; control requests get a fixed refusal.</span></div>
+   <div class="card"><b>Facts from tools</b><span>Every number and time must appear in a tool result.</span></div>
+   <div class="card"><b>"Unknown" is an answer</b><span>Missing data is never read as "not running".</span></div>
+   <div class="card"><b>Two time zones</b><span>CERN local time and UTC; no zone → ask back.</span></div>
+  </div>
+ </div>
+ <div class="foot"><span>The idea</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>Architecture and model choice</h3>
+  <h4>The trip every question takes</h4>
+  <ol><li>The shifter asks a question.</li><li>The agent (<code>agent.py</code>, LangGraph, gpt-oss-20b) picks a tool.</li><li>The MCP server (<code>server.py</code>, FastMCP) runs it; each tool is read-only and fixes its own limits.</li><li>The fetcher (<code>webis.py</code> or <code>pbeast.py</code>) makes the HTTP request.</li><li>The tool returns labelled values with source and time in both zones, or "unknown" with a reason.</li><li>The agent writes the answer from those values only; shared checks retry or mark answers that break the rules.</li></ol>
+  <h4>Decisions</h4>
+  <table><thead><tr><th>Decision</th><th>Why</th></tr></thead><tbody>
+  <tr><td>MCP for the tools</td><td>An open standard: our agent, Claude Desktop or Cursor can use the same servers, and other CERN teams can plug them in.</td></tr>
+  <tr><td>gpt-oss-20b</td><td>Available on the CERN AI Gateway. In DAQ-1, 5 of 6 gateway models handled tool calls; it was the fastest (about 2 s) and the most literal; 20/20 in a later 10-question comparison.</td></tr>
+  <tr><td>A 15-line bridge instead of langchain-mcp-adapters</td><td>That library needs mcp&lt;2 and cannot run with FastMCP 4.</td></tr>
+  <tr><td>One shared package (<code>common/tdaq_common</code>)</td><td>Both agents use the same answer loop and checks, so a fix helps both halves.</td></tr>
+  </tbody></table>
+ </div>
+</section></div>
+
+<!-- 5 -->
+<div class="wrap"><section class="slide" aria-label="Slide 5: two data sources">
+ <h2>Two kinds of data: now and the past</h2>
+ <div class="body c2">
+  <div class="card"><div class="big">IS</div><b>DAQ-1: now</b><span>A live notice board: programs post their current values, and only the newest is kept. Read over HTTP through Webis, read-only, on our own partition on a CERN VM.</span></div>
+  <div class="card"><div class="big">P-BEAST</div><b>DAQ-2: the past</b><span>The archive: every published value with its time. A copy of the real ATLAS archive over eduVPN, a few days behind (49.9 h on 12 Dec).</span></div>
+ </div>
+ <div class="res"><span class="k">Example</span><span>"Was ATLAS running at 08:00 on 20 Oct 2025?" Only the archive can answer: <b>NONE</b>; RUNNING from 08:16:28.511 CEST.</span></div>
+ <div class="foot"><span>The idea</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>Where things live, and key terms</h3>
+  <table><thead><tr><th>Place</th><th>What it is</th><th>Used by</th></tr></thead><tbody>
+  <tr><td>Real ATLAS</td><td>The detector's computers at Point 1. Live access needs approval; scripted login was refused.</td><td>Not yet</td></tr>
+  <tr><td>Testbed</td><td>The same TDAQ software, no detector: fake runs, no beam, counters at 0.</td><td>DAQ-1</td></tr>
+  <tr><td>Our VM</td><td>Webis (read-only, localhost) and our own partition with a private IPC, so we never disturb the shared testbed.</td><td>DAQ-1 (SSH tunnel)</td></tr>
+  <tr><td>P-BEAST copy</td><td>A copy of the real archive over HTTPS with eduVPN; about a week behind on 10 Dec, 49.9 h on 12 Dec.</td><td>DAQ-2</td></tr>
+  </tbody></table>
+  <h4>Terms</h4>
+  <ul><li><b>Partition</b>: one running copy of TDAQ, with its own root controller; it is either running or not.</li><li><b>Service partitions</b> (<code>initial</code>, <code>initialL1CT</code>, <code>OLC</code>): RUNNING for days; there RUNNING means the services are up.</li><li><b>Fault</b>: a flag next to the state, set when error reasons are not empty.</li><li><b>L1 rate</b>: collisions per second selected by the Level-1 trigger (about 50–95 kHz in physics); 0 while RUNNING means no data.</li></ul>
+ </div>
+</section></div>
+
+<!-- 6 -->
+<div class="wrap"><section class="slide" aria-label="Slide 6: rules">
+ <h2>Rules we never break, and why</h2>
+ <div class="body c4" style="gap:.7em">
+  <div class="card"><b>Read-only everywhere</b><span>Safety; another group builds agents that act.</span></div>
+  <div class="card"><b>Every fact from a tool</b><span>The model invented a partition list in 4 of 4 runs.</span></div>
+  <div class="card"><b>Unknown is an answer</b><span>Missing data is not evidence.</span></div>
+  <div class="card"><b>Two time zones</b><span>Shifters mix zones; the model mislabels them.</span></div>
+  <div class="card"><b>2 h windows, raw data</b><span>Your rule. Downsampled data put run starts 45 min–12 h late.</span></div>
+  <div class="card"><b>No invented causes</b><span>The archive records what changed, not why.</span></div>
+  <div class="card"><b>Fix in tools, not prompts</b><span>Tool fixes held; prompt rules were fragile.</span></div>
+  <div class="card"><b>Never bend the judge</b><span>Measure before and after; keep questions unseen.</span></div>
+ </div>
+ <div class="foot"><span>The idea · each rule exists because something went wrong without it</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>Every rule with its evidence</h3>
+  <table><thead><tr><th>Rule</th><th>Why</th></tr></thead><tbody>
+  <tr><td>Read-only: no tool can change TDAQ; control requests get a fixed refusal</td><td>Safety. Another CERN group works on agents that act.</td></tr>
+  <tr><td>Every fact comes from a tool result</td><td>An LLM invents plausible values: in DAQ-1 it invented a partition list in 4 of 4 runs.</td></tr>
+  <tr><td>"Unknown" is an answer</td><td>A missing value is not evidence. One exception, DAQ-1 only: a partition that is not up is "not running", the rule of the official Run Status page.</td></tr>
+  <tr><td>Two zones; questions without a zone are asked back</td><td>Shifters mix zones, and the model mislabels them.</td></tr>
+  <tr><td>No causes the data does not show</td><td>The archive records what changed, not why.</td></tr>
+  <tr><td>P-BEAST: at most 2 h per request, raw data, no regexps over big partitions</td><td>The supervisor's rule. Downsampled data gives transition times 45 min to 12 h late.</td></tr>
+  <tr><td>Fix in tools first, prompts last</td><td>Tool fixes held up; prompt fixes were fragile (DAQ-1 failures 1, 5, 9, and the freshness prompt rule).</td></tr>
+  <tr><td>Never change the judge after seeing an answer</td><td>Bugs in the judge or answer key were fixed and re-judged without asking the model again, and written in the result file. Wording failures were left failing.</td></tr>
+  <tr><td>No hostnames or logins in git; recordings stay out of git</td><td>The repository is public.</td></tr>
+  </tbody></table>
+ </div>
+</section></div>
+
+<!-- 7 -->
+<div class="wrap"><section class="slide" aria-label="Slide 7: DAQ-1">
+ <h2>DAQ-1: the Run Status page, as questions</h2>
+ <p class="lead">Decision: one read-only tool per panel of the official ATLAS Run Status page, on our own partition.</p>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>Read the page by eye</b><span>23 IS values spread over the page; history and meaning left to the shifter.</span></div>
+  <div class="after"><span class="lab">After</span><b>12 tools, all 23 values</b><span>8 panel tools plus 4 discovery tools for anything else in IS. Webis with no write option, localhost only.</span></div>
+ </div>
+ <div class="res"><span class="k">Live answer</span><span class="q">"mytest is running but in fault: the HLT application is in error, in Physics run 160902."</span></div>
+ <div class="foot"><span>Building it</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>DAQ-1 decisions, and why</h3>
+  <table><thead><tr><th>Decision</th><th>Why</th></tr></thead><tbody>
+  <tr><td>Webis without its write option, on localhost, reached by an SSH tunnel</td><td>No write path and no open port.</td></tr>
+  <tr><td>"Partition not up ⇒ not running"</td><td>The rule of the official page (no state → NONE → "not running"). An unreachable Webis gives "unknown".</td></tr>
+  <tr><td>Our own standalone partition with a private IPC</td><td>Tests never touch the shared testbed partitions.</td></tr>
+  <tr><td>The busy table left out</td><td>Its format could not be seen on the testbed; a parser for an unseen format would be a guess.</td></tr>
+  <tr><td>IS time strings as reported, plus CERN time and UTC</td><td>IS shows local time; checked against LumiBlock.Time.</td></tr>
+  </tbody></table>
+  <h4>Limit</h4>
+  <p>Production ATLAS refused scripted login, so DAQ-1 is tested on the testbed only. On 20 Nov production listed only <code>initial</code>, and DAQ-1 correctly said "ATLAS is not running".</p>
+ </div>
+</section></div>
+
+<!-- 8 -->
+<div class="wrap"><section class="slide" aria-label="Slide 8: fix in tools">
+ <h2>Testing DAQ-1: fix it in the tool, not the prompt</h2>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>Prompt rules: "don't do that"</b><span>An invented partition list without any data, 4 of 4 runs. "ATLAS-01 (example)" made up after an error. "Not available" at question 6 of a long chat.</span></div>
+  <div class="after"><span class="lab">After</span><b>Change what the tool returns</b><span>No-data answers are retried, then marked [Unverified]. Errors list the real partitions (3/3). Every reply starts with a one-line conclusion (3/3).</span></div>
+ </div>
+ <div class="res"><span class="k">Decision</span><span>"Fix in tools first, prompts last." This is why the meaning layer is a set of tools.</span></div>
+ <div class="foot"><span>Building it</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>The nine DAQ-1 failures, each fixed</h3>
+  <table><thead><tr><th>#</th><th>Failure</th><th>Fix</th></tr></thead><tbody>
+  <tr><td>1</td><td>IS publish time presented as the time of the START transition</td><td>Field meanings in the tool; explicit <code>last_transition_time: null</code></td></tr>
+  <tr><td>2</td><td>Garbled tool call from the gateway for a tool with no arguments</td><td>No tools without arguments; never an empty reply</td></tr>
+  <tr><td>3</td><td>A fluent answer with no tool call: invented partitions, 4 of 4 runs</td><td>Retried, then marked [Unverified: no IS data was queried]</td></tr>
+  <tr><td>4</td><td>IS servers taken for applications</td><td>Tool description</td></tr>
+  <tr><td>5</td><td>Invented "ATLAS-01 (example)" after invalid_partition</td><td>The error lists the real partitions: 3/3 correct</td></tr>
+  <tr><td>6</td><td>History questions answered from IS</td><td>Descriptions point to P-BEAST</td></tr>
+  <tr><td>7</td><td>"INITIAL" explained as "ready for a new run" (wrong)</td><td>Prompt forbids unasked interpretations</td></tr>
+  <tr><td>8</td><td>Environment not passed to the MCP server (:8081 went to :8080)</td><td>Transport passes <code>WEBIS_URL</code> explicitly</td></tr>
+  <tr><td>9</td><td>"Not available" at question 6 of 10 although the tool said running: false</td><td>Leading conclusion sentence: 3/3 correct</td></tr>
+  </tbody></table>
+ </div>
+</section></div>
+
+<!-- 9 -->
+<div class="wrap"><section class="slide" aria-label="Slide 9: DAQ-2">
+ <h2>DAQ-2: reading the past correctly</h2>
+ <p class="lead">Decision: raw data only, at most 2 hours per request, and strict time handling.</p>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>Downsampled data</b><span>With a 5–30 s sample interval, the first RUNNING point came 45 minutes to 12 hours late (checked 1 Dec).</span></div>
+  <div class="after"><span class="lab">After</span><b>Raw series, exact names, ≤ 2 h</b><span>Windows enforced before any request. A time without a zone is refused and asked back; missing or stale values are "unknown".</span></div>
+ </div>
+ <div class="res"><span class="k">Checked against plain curl</span><span class="v">25/26</span><span class="mute">gpt-oss-20b · Qwen 27B 12/12 · TDAQ partition 6/6</span></div>
+ <div class="foot"><span>Building it</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>How DAQ-2 reads the archive</h3>
+  <h4>Time handling (each a separate commit with tests)</h4>
+  <ul><li>A time without a zone is refused, and the agent asks back.</li><li>Clock-change hours that do not exist, or occur twice, are refused.</li><li>CET and CEST are accepted only in their season; a contradicting offset is refused.</li><li>Every output time is given in CERN local time and UTC.</li></ul>
+  <h4>Reading archived values</h4>
+  <table><thead><tr><th>The archive shows</th><th>We read it as</th></tr></thead><tbody>
+  <tr><td>Two points with the same value</td><td>The value was held between them</td></tr>
+  <tr><td>A null point (end of validity)</td><td>Unknown from then on</td></tr>
+  <tr><td>Last value older than 5 minutes</td><td>Unknown (based on ~10 s republishing)</td></tr>
+  <tr><td>RUNNING with more than 5 minutes of silence</td><td>Unknown</td></tr>
+  <tr><td>No points</td><td>Unknown, never "not running"</td></tr>
+  </tbody></table>
+  <p>Service partitions (10 Dec): <code>initial</code>'s top controller is DefaultRootController; LHC values are archived in <code>initial</code>, trigger rates in ATLAS. Questions: 9/9, then 8/9.</p>
+ </div>
+</section></div>
+
+<!-- 10 -->
+<div class="wrap"><section class="slide" aria-label="Slide 10: turning point">
+ <h2>The turning point: 2 June 2025</h2>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>All the data was there, and the AI still said "Yes"</b><span>It misread the word RUNNING. It also converted a time to UTC itself, wrongly (23:31:42 CEST as 22:31:42 UTC; correct: 21:31:42).</span></div>
+  <div class="after"><span class="lab">After</span><b>Agreed meanings, applied by tools</b><span>You confirmed: "RunControl in RUNNING state, but no L1 rate = not taking data". From here, every change was measured before and after.</span></div>
+ </div>
+ <div class="res"><span class="k">One word, three meanings</span><span>RUNNING: a run is open (Run Control) · a process is alive (PMG) · services are up (service partitions)</span></div>
+ <div class="foot"><span>Building it</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>The 2 June case, and the plan it led to</h3>
+  <p><b>Truth from raw P-BEAST:</b> Run Control RUNNING, but the L1 rate was 0 from 00:14:45 and the event counter was frozen from 00:16:40. Later the archive showed 12 programs on 11 hosts flagged, with last updates between 00:14:28 and 00:14:39: a common failure, cause not recorded.</p>
+  <h4>Words that mean different things</h4>
+  <table><thead><tr><th>Word</th><th>Meanings</th></tr></thead><tbody>
+  <tr><td>RUNNING</td><td>Run in progress; process alive; services up</td></tr>
+  <tr><td>fault / error</td><td>Run Control fault flag; ERS severity ERROR or FATAL; refusal reason of a command</td></tr>
+  <tr><td>busy</td><td>Controller executing a command (toggles every 20 s); CTP busy = dead time</td></tr>
+  <tr><td>stopped</td><td>Five stop steps, none called "stopped"</td></tr>
+  </tbody></table>
+  <h4>Research questions</h4>
+  <ul><li>RQ1: Does a meaning layer reduce wrong answers?</li><li>RQ2: Do several agents beat one?</li><li>RQ3: Do a stated basis and explicit unknowns improve "I don't know"?</li><li>RQ4: Does it hold for a second model?</li></ul>
+ </div>
+</section></div>
+
+<!-- 11 -->
+<div class="wrap"><section class="slide" aria-label="Slide 11: test set">
+ <h2>Measure before improving: a repeatable test</h2>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>Ad hoc checks</b><span>No fixed questions, no automatic score, and every test put load on P-BEAST.</span></div>
+  <div class="after"><span class="lab">After</span><b>11 real incidents, recorded once and replayed</b><span>152 questions (106 development, 46 held-out). Answer keys from separate simple code; a script, not another AI, gives the score.</span></div>
+ </div>
+ <div class="res"><span class="k">Replay = live archive</span><span class="v">200/200</span><span class="k">Starting score</span><span class="v">94/106</span><span class="mute">10 "problem?" + 2 "taking data?" wrong</span></div>
+ <div class="foot"><span>Measuring honestly</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>Test set, replay and judge</h3>
+  <table><thead><tr><th>Case</th><th>What happened</th></tr></thead><tbody>
+  <tr><td>REF 20 Oct 2025</td><td>Reference example: RUNNING from 08:16:28.511 CEST</td></tr>
+  <tr><td>E1 15 May 2025</td><td>Hung stop: BeamDump, a stop step stuck 15.7 min, Calorimeters error</td></tr>
+  <tr><td>E2</td><td>A 55-minute CONFIGURE</td></tr>
+  <tr><td>E3</td><td>The root controller ABSENT, twice</td></tr>
+  <tr><td>E4 2 Jun 2025</td><td>RUNNING without triggers</td></tr>
+  <tr><td>E5 17 Sep 2025</td><td>NSW error with a rate dip</td></tr>
+  <tr><td>E6, E7</td><td>Slow stops</td></tr>
+  <tr><td>E9 20 Aug 2025</td><td>A 25-minute run with no triggers</td></tr>
+  <tr><td>E10</td><td>Ten runs in a day</td></tr>
+  </tbody></table>
+  <p>Each key is computed from raw points by separate code, not the server's code, so a server bug cannot hide in the key. The judge reads the first sentence and checks required facts. Recordings stay out of git (they contain hostnames).</p>
+  <p><b>Gaps against our own targets:</b> 28 clash questions (target ≥ 60), 12 unanswerable (target ≥ 30), no cross-service questions yet.</p>
+ </div>
+</section></div>
+
+<!-- 12 -->
+<div class="wrap"><section class="slide" aria-label="Slide 12: grounding">
+ <h2>Every number must come from the data</h2>
+ <p class="lead">Decision: one shared package for both halves, and an automatic grounding check on every answer.</p>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>Two drifting copies, no number check</b><span>DAQ-1 and DAQ-2 had their own bridge, loop and checks. An invented number or wrong zone label passed silently.</span></div>
+  <div class="after"><span class="lab">After</span><b>Shared package + [Check: …] line</b><span>A number or time no tool returned gets a warning. A time with a zone must match its source's zone.</span></div>
+ </div>
+ <div class="res"><span class="k">On 95 answers</span><span class="v">6 flagged, all real</span><span class="k">False alarms</span><span class="v">0</span><span class="k">Score after clean-up</span><span class="v">94/106</span><span class="mute">unchanged, as a refactor should be</span></div>
+ <div class="foot"><span>Measuring honestly</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>Stage 2: the shared foundation</h3>
+  <p><code>common/tdaq_common</code> holds: the tool bridge and key loading; answer checks (retry bad calls, answers without tool calls, "not in the archive" overclaims, invented causes); read-only tool registration (errors as data, long text cut, every call logged); the shared time format, the root-controller table, a 12-call step limit, and traces.</p>
+  <p>DAQ-1 was aligned with DAQ-2: unknown state = <code>running: null</code>, times in both zones, service partitions marked, control requests refused.</p>
+  <h4>Why an unchanged score is the success</h4>
+  <p>A refactor must not change behaviour. With the score fixed at 94, any later gain can only come from the new tools. The same 12 failures remained; 4 answers were flagged, all real zone errors in side statements.</p>
+ </div>
+</section></div>
+
+<!-- 13 -->
+<div class="wrap"><section class="slide" aria-label="Slide 13: meaning layer">
+ <h2>The meaning layer: small tools with agreed definitions</h2>
+ <div class="body">
+  <table style="font-size:.9em">
+   <thead><tr><th>Concept</th><th>Agreed rule</th><th>Tools</th></tr></thead>
+   <tbody>
+    <tr><td><b>Taking data</b></td><td>RUNNING and L1 rate above 0 (confirmed by you)</td><td><code>get_taking_data_at</code>, <code>_periods</code></td></tr>
+    <tr><td><b>Problem</b></td><td>Top controller's fault flag, with its reasons; a stopped state is not a problem</td><td><code>get_problem_at</code>, <code>_periods</code></td></tr>
+    <tr><td><b>Stable beams</b></td><td>LHC beam mode STABLE BEAMS; the flag only as fallback</td><td><code>get_stable_beams_at</code>, <code>_periods</code></td></tr>
+    <tr><td><b>Rate drop</b></td><td>Rate 0, or below 10 % of the median, while RUNNING</td><td><code>get_rate_anomalies</code></td></tr>
+    <tr><td><b>What happened</b></td><td>All recorded changes in time order, never causes</td><td><code>get_incident_timeline</code></td></tr>
+   </tbody>
+  </table>
+ </div>
+ <div class="res"><span class="k">Decision</span><span>Tools, not prompt rules: tool fixes held up in DAQ-1, and as tools the layer can be switched off to measure it.</span></div>
+ <div class="foot"><span>The meaning layer</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>Why a layer of tools</h3>
+  <p>The model often misread what words mean ("RUNNING", "problem", "stable beams"). Instead of adding prompt text, each small tool applies one agreed definition and returns its verdict, the basis for it, and what is unknown.</p>
+  <ul><li>The literature reports up to +10.8 points from a layer of shared meanings.</li><li>In DAQ-1, tool fixes held up where prompt fixes did not.</li><li>As tools, the layer can be switched off (<code>TDAQ_MEANING=off</code>) to measure exactly what it adds.</li></ul>
+  <h4>Each tool was checked on its own before the AI used it</h4>
+  <p>Taking data 28/28 against the answer key; problem 18/18; stable beams 9/9; rate drops 22/22; timeline 20/20.</p>
+ </div>
+</section></div>
+
+<!-- 14 -->
+<div class="wrap"><section class="slide" aria-label="Slide 14: score climb">
+ <h2>The score, step by step</h2>
+ <div class="body c2" style="align-items:end">
+  <div class="climb">
+   <div><b>94</b><i class="g" style="height:68%"></i><span>Start</span></div>
+   <div><b>94</b><i class="g" style="height:68%"></i><span>Shared code</span></div>
+   <div><b>101</b><i style="height:84%"></i><span>+ taking data</span></div>
+   <div><b>106</b><i style="height:100%"></i><span>+ problem</span></div>
+  </div>
+  <div style="display:grid;gap:.8em">
+   <div class="before"><span class="lab">Before</span><b>94/106</b><span>Every failure was a word: "problem" (10) or "taking data" (2).</span></div>
+   <div class="after"><span class="lab">After two definitions</span><b>106/106</b><span>Same AI, same questions. Honest note: a small rise in between was lucky guessing, and we reported it as guessing.</span></div>
+  </div>
+ </div>
+ <div class="foot"><span>The meaning layer · correct answers out of 106 development questions</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>Taking data, problem and time-zone labels</h3>
+  <h4>Taking data</h4>
+  <p>Rule: RUNNING and L1 rate above 0. <code>get_state_at</code> notes that RUNNING alone does not mean taking data. Result: 101/106; clash questions 18/20 → 20/20.</p>
+  <p><b>Honesty note:</b> "problem" questions went from 1/11 to 6/11. Not a real gain: the model guessed "no problem" from the run state and matched by chance.</p>
+  <h4>Problem present</h4>
+  <p>Rule: the top controller's fault flag with errorReasons and badChildren; a stopped or idle state is not a problem. Result: 106/106. The grounding check flagged 8 answers, all wrong zone labels.</p>
+  <h4>Time-zone labels</h4>
+  <p>A prompt rule (take the label from the tool, never convert) plus automatic repair fixed 7 of the 8. Flagged answers 8 → 0. A first 105/106 was a judge bug (it read a system note); the judge now skips system notes and re-judging gave 106/106.</p>
+ </div>
+</section></div>
+
+<!-- 15 -->
+<div class="wrap"><section class="slide" aria-label="Slide 15: stable beams">
+ <h2>A hidden test found a flag stuck for a month</h2>
+ <p class="lead q">"Stable beams at 09:02 on 20 Oct 2025?"</p>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>The model trusted the flag</b><span>The stable-beams flag said 1, but it was last published on 17 Sep, a month earlier. The beam mode was INJECTION PHYSICS BEAM.</span></div>
+  <div class="after"><span class="lab">After</span><b>Beam mode first, flag as fallback</b><span>The tool uses the LHC beam mode and warns when the flag disagrees or is older than 1 day.</span></div>
+ </div>
+ <div class="res"><span class="k">Held-out (46)</span><span class="v">44 → 45 → 46</span><span class="mute">+1 answer-key fix, +1 the new tool; marked not a clean test from then on</span></div>
+ <div class="foot"><span>The meaning layer</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>The first held-out run</h3>
+  <p><b>44/46</b> on the first and only unseen run.</p>
+  <h4>A bug in our answer key</h4>
+  <p>The questions showed HH:MM, but the key was computed at hidden seconds (09:02:30 for "09:02"). Fixed to whole minutes, which changed two expected L1 rates. Re-judged without asking the model again: 45/46.</p>
+  <h4>The real failure, and the fix</h4>
+  <p>Stable beams = LHC beam mode STABLE BEAMS; the flag only when the mode is unknown. Tool alone vs key: 9/9. Development 106/106, held-out 46/46, marked <b>not a clean test</b>: it had been seen once, and its failure led to this tool.</p>
+ </div>
+</section></div>
+
+<!-- 16 -->
+<div class="wrap"><section class="slide" aria-label="Slide 16: main result">
+ <h2>The proof: the same AI, with and without the layer</h2>
+ <div class="body">
+  <div class="bars">
+   <span class="h">Test (questions)</span><span class="key"><span><i style="background:var(--blue)"></i>with the layer</span><span><i style="background:#b7c6d6"></i>without</span></span><span class="h" style="text-align:right">with / without</span>
+   <span>Development (106)</span><span class="track"><i style="width:100%"></i><i class="o" style="width:90.6%"></i></span><span class="n">106 / 96</span>
+   <span>Held-out (46)</span><span class="track"><i style="width:97.8%"></i><i class="o" style="width:82.6%"></i></span><span class="n">45 / 38</span>
+   <span>Fresh, random times (135)</span><span class="track"><i style="width:100%"></i><i class="o" style="width:84.4%"></i></span><span class="n">135 / 114</span>
+   <span>Rate drops (22)</span><span class="track"><i style="width:95.5%"></i><i class="o" style="width:31.8%"></i></span><span class="n">21 / 7</span>
+   <span>"What happened?" (20)</span><span class="track"><i style="width:100%"></i><i class="o" style="width:30%"></i></span><span class="n">20 / 6</span>
+  </div>
+ </div>
+ <div class="res"><span class="k">Key finding</span><span>Every failure without the layer is on a question a layer tool covers; all other categories score the same. One model, one run each so far.</span></div>
+ <div class="foot"><span>The meaning layer</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>The on/off experiment</h3>
+  <p><code>TDAQ_MEANING=off</code> removes the rule tools, their hints in other tools and their prompt lines, giving back the Stage 2 agent. The time-zone rule stays, because it is not part of the layer. The "on" prompt is byte-identical to the previous one.</p>
+  <h4>Failures with the layer off</h4>
+  <ul><li><b>Development:</b> 8 problem, plus 2 taking data (RUNNING with rate 0 called taking data).</li><li><b>Held-out:</b> 7 of 7 problem questions (6 "could not find it", 1 "no problem" from RUNNING when there was one), plus the stale-flag stable-beams question.</li><li>The 3 problem questions that passed with the layer off were guesses from the run state; the same guess failed when there was a fault.</li></ul>
+  <h4>Caveat found later by the audit</h4>
+  <p>With the layer off, the AI also lost some raw data access (ATLAS controller lookup refused, series cut at 50 segments), which may have widened the gap. The code is fixed; the comparison will be re-run.</p>
+ </div>
+</section></div>
+
+<!-- 17 -->
+<div class="wrap"><section class="slide" aria-label="Slide 17: fresh test">
+ <h2>A fair test: times nobody chose</h2>
+ <p class="lead">Decision: the held-out set was no longer unseen, so we drew 10 random moments in 2025, fixed before looking at any data.</p>
+ <div class="body c3">
+  <div class="after"><div class="big">135<small> / 135</small></div><b>with the layer</b></div>
+  <div class="before"><div class="big" style="color:var(--mute)">114<small> / 135</small></div><b>without</b></div>
+  <div class="card"><b>Honest limit</b><span>Normal hours with no real faults. It shows the assistant does not invent problems, not that it finds them.</span></div>
+ </div>
+ <div class="foot"><span>The meaning layer</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>How the fresh test was built</h3>
+  <p>Times drawn with <code>random.Random(20261212)</code>: 10 draws of 2025-04-01 + 15 min × randrange(span), up to 2025-11-30; windows of 75 min.</p>
+  <p>Times (CERN): 4 May 21:45, 24 May 17:15, 2 Jul 04:45, 7 Jul 03:30, 13 Jul 19:45, 14 Sep 06:30, 2 Oct 19:15, 4 Nov 23:45, 7 Nov 16:00, 22 Nov 01:30.</p>
+  <p>Recording: 1454 read-only requests (about 145 per case). 135 questions in a new split; the other 152 were checked to be unchanged.</p>
+  <h4>Failures without the layer</h4>
+  <p>17 problem (mostly "could not find it"); 3 stable beams answered "no" from an unavailable flag where the answer is "unknown"; 1 run-number question answered with the state only.</p>
+  <h4>Limit</h4>
+  <p>All 20 "problem" answers are "no", 15 of 20 taking-data answers are "yes", 5 stable-beams answers are "unknown".</p>
+ </div>
+</section></div>
+
+<!-- 18 -->
+<div class="wrap"><section class="slide" aria-label="Slide 18: replay bug">
+ <h2>We found a bug in our own test, and fixed it openly</h2>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>The replay invented a value</b><span>It paired equal points across all files, joining recordings weeks apart: one key read "0 for four months", which was never recorded.</span></div>
+  <div class="after"><span class="lab">After</span><b>Held values found per file, then combined</b><span>A regression test fails on the old code. All old keys identical except the one that was wrong.</span></div>
+ </div>
+ <div class="res"><span class="k">Replay vs live archive</span><span class="v">199/200</span><span class="mute">the one difference is in a series the assistant never reads · development rerun 105/106, judge unchanged</span></div>
+ <div class="foot"><span>The meaning layer</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>The replay bug</h3>
+  <p><b>Symptom:</b> adding the fresh recordings changed one old key: the beam mode at 02:17 on 2 June 2025 became unknown.</p>
+  <p><b>Cause:</b> a held value is stored as its first and last publication. The replay paired equal points by position across all files, joining recordings weeks apart and shifting every later pair.</p>
+  <p><b>An older effect:</b> development question <code>8dfe4ddc</code> (stable beams, 20 Aug 2025) had the key "no" only because a flag of 0 on 15 May was paired with a flag of 0 on 17 Sep. The archive returned nothing there, so the correct answer is "unknown".</p>
+  <p><b>A first fix was undone:</b> pairing only inside one recorded span gave 90 unknown answers, because a held value's first point can lie before the recording.</p>
+  <p>The development rerun failure (<code>1cd9277a</code>) meant "unknown" but began "I'm not sure…". The judge was not changed.</p>
+ </div>
+</section></div>
+
+<!-- 19 -->
+<div class="wrap"><section class="slide" aria-label="Slide 19: rate drops">
+ <h2>Rate drops: a 25-second dip the AI could not see</h2>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>The dip never reached the model</b><span>601 raw points, cut to the first 50 segments ending at 18:44:05. Statistics gave min, max and mean, with no time or duration.</span></div>
+  <div class="after"><span class="lab">After: <code>get_rate_anomalies</code></span><b>3 dips, with when, how long, how low</b><span>18:54:40–18:55:05 (25 s, lowest 33 Hz) and two at 19:21 that nobody had noticed. "Cause: not recorded."</span></div>
+ </div>
+ <div class="res"><span class="k">With the tool</span><span class="v">21/22</span><span class="k">Without</span><span class="v">7/22</span><span class="mute">17 Sep 2025, 18:40–19:30 · median 92 529 Hz, threshold 10 %</span></div>
+ <div class="foot"><span>New abilities</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>The rate-drop detector</h3>
+  <table><thead><tr><th>Decision</th><th>Choice</th><th>Why</th></tr></thead><tbody>
+  <tr><td>Kinds</td><td>zero while running, dip, rate unknown</td><td>What shifters ask, plus an honest "no rate"</td></tr>
+  <tr><td>Only while RUNNING</td><td>yes</td><td>A zero rate after a stop is normal</td></tr>
+  <tr><td>Dip</td><td>below 10 % of the median while RUNNING</td><td>Simple and shown in every reply; our choice, to confirm with you</td></tr>
+  <tr><td>Median</td><td>weighted by how long each value held</td><td>A dip hardly moves it</td></tr>
+  <tr><td>Reply</td><td>rule, median, threshold, each anomaly in both zones</td><td>Every call can be checked by a person</td></tr>
+  </tbody></table>
+  <p>The answer key was built independently, checking every second. Its first version said "no drops" for the case with 25 minutes of zero rate; fixed. Tool alone vs key: 22/22.</p>
+  <p>The one failure with the tool came from our freshness prompt rule; after removing it, 22/22 (second run, no longer unseen). Without the tool: 5 invented drops, 6 real drops missed, 2 "yes" without a time, 1 step limit, 1 freshness confusion.</p>
+ </div>
+</section></div>
+
+<!-- 20 -->
+<div class="wrap"><section class="slide" aria-label="Slide 20: freshness">
+ <h2>"Not archived yet" is not "nothing happened"</h2>
+ <p class="lead">The archive copy lagged 49.9 hours on 12 Dec. A question about yesterday finds no data.</p>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>Risk: "not running" or "nothing happened"</b><span>A prompt rule ("call freshness first") backfired: the model does not know today's date and gave up on 2025 questions.</span></div>
+  <div class="after"><span class="lab">After: an automatic note in every tool</span><b>"Not archived yet: the newest archived data is from 2026-12-10 10:45:28 CET…"</b><span>Added when a time is recent and after the archive's newest point.</span></div>
+ </div>
+ <div class="res"><span class="k">Heartbeat</span><span>LHC beam energy, published every second all year, even in the shutdown: "no publication" means "not archived".</span></div>
+ <div class="foot"><span>New abilities</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>Data freshness</h3>
+  <h4>How the newest time is found</h4>
+  <p>A search over the last 60 days with 1-hour windows (within the 2 h rule), checking the last hour first. Cached for 10 minutes. Not part of the meaning layer: it is a fact about the archive, so it stays on with the layer off.</p>
+  <h4>Three attempts at "Was ATLAS running at 10:00 on 11 December 2026?"</h4>
+  <ol><li>Tool + prompt rule: the model called only <code>get_state_at</code>: "Unknown", true but without saying why.</li><li>Automatic note: a reply with <code>available: false</code> for a recent time after the newest archived point gets <code>reason: not_archived_yet</code> and the archive's newest time.</li><li>The prompt rule was replaced by: "If a reply says not_archived_yet, say so and give the newest time; never say nothing happened."</li></ol>
+  <p>A test found an exception: a future-time question was turned into "not archived yet". Errors about the question itself are now left as they are.</p>
+ </div>
+</section></div>
+
+<!-- 21 -->
+<div class="wrap"><section class="slide" aria-label="Slide 21: timeline">
+ <h2>"What happened?" in one timeline</h2>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>Only state changes</b><span>The model called one tool and missed rate drops (10 answers), fault flags (6), beam-mode changes (5) and the BeamDump reason. For E4 it said "no events" for hours with a zero rate and a fault.</span></div>
+  <div class="after"><span class="lab">After: <code>get_incident_timeline</code></span><b>Six kinds of events, in time order</b><span>States with time held, fault, error reasons, rate drops, beam mode, recorded stop reason. It never claims what caused what.</span></div>
+ </div>
+ <div class="res"><span class="k">With the tool</span><span class="v">20/20</span><span class="k">Without</span><span class="v">6/20</span><span class="k">Development, all Stage 3 tools</span><span class="v">121/122</span></div>
+ <div class="foot"><span>New abilities</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>The incident timeline</h3>
+  <h4>E1 (15 May 2025) as the tool reports it</h4>
+  <p>06:01:15 rate dip → 06:01:25–06:01:55 rate 0 while RUNNING → 06:02:15 stop reason BeamDump (caused by LHC) → 06:02:25 RUNNING → ROIBSTOPPED → 06:02:58 HLTSTOPPED (held 410.6 s) → 06:03:25 beam mode BEAM DUMP → RAMP DOWN → 06:10:01 GTHSTOPPED (held 944.7 s) → 06:10:02 fault set, Calorimeters error → 06:25:46 fault cleared → 06:28:09 NONE. This matches the expert description.</p>
+  <h4>Design decisions</h4>
+  <ul><li>At most 10 error reasons per change, then "N more" (E4 had 200+ at once).</li><li>First 60 events, with a count of the rest.</li><li>A missing source is listed as unavailable; the rest is still shown.</li><li>Stop reason quoted as recorded: the only cause the archive records.</li></ul>
+  <h4>Bugs found on real data while building</h4>
+  <ul><li>The error's own text overwrote the event text.</li><li>One missing source made the whole timeline fail.</li><li>The longest step named an idle state; now only the five stop steps count.</li></ul>
+ </div>
+</section></div>
+
+<!-- 22 -->
+<div class="wrap"><section class="slide" aria-label="Slide 22: Stage 4">
+ <h2>Stage 4: one server for now and the past</h2>
+ <p class="lead">Decision: mount both servers unchanged behind one MCP server, separated by prefix, so a shifter does not have to know which half to ask.</p>
+ <div class="body c2">
+  <div class="before"><span class="lab">Before</span><b>Two separate assistants</b><span>DAQ-1 for current values, DAQ-2 for the past; the user had to choose.</span></div>
+  <div class="after"><span class="lab">After (step 1, merged)</span><b>40 tools in one server</b><span><code>now_*</code> = DAQ-1 (12), <code>past_*</code> = DAQ-2 (28). Every tool stays read-only; the LLM key is never passed on.</span></div>
+ </div>
+ <div class="res"><span class="k">Checked</span><span>now_ calls reach IS, past_ calls the archive · layer off → 32 tools · the reference question end to end on the replay</span></div>
+ <div class="foot"><span>Stage 4</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>The combined server</h3>
+  <table><thead><tr><th>File</th><th>Purpose</th></tr></thead><tbody>
+  <tr><td><code>backends.py</code></td><td>Loads both <code>server.py</code> files side by side under their own module names</td></tr>
+  <tr><td><code>server.py</code></td><td>One FastMCP server: DAQ-1 as <code>now_*</code>, DAQ-2 as <code>past_*</code>; tools unchanged</td></tr>
+  <tr><td><code>transport.py</code></td><td>Starts it as a child process, forwarding only the settings both halves need, never the LLM key</td></tr>
+  </tbody></table>
+  <p>The two <code>list_partitions</code> tools are kept apart by the prefix. Tests: 40 tools, all read-only after mounting; an unreachable Webis gives <code>available: false</code>; <code>TDAQ_MEANING=off</code> still removes DAQ-2's 8 rule tools.</p>
+  <h4>Next steps of Stage 4</h4>
+  <ol><li>Rules for "now" vs "past" (the archive lags; current questions go to IS).</li><li>Recordings of IS replies from our own partition, so DAQ-1 can be replayed too.</li><li>Questions that need both halves, with answer keys.</li><li>Setups compared on the same questions: one agent with all tools, tool selection first, or a coordinator with two specialists.</li></ol>
+ </div>
+</section></div>
+
+<!-- 23 -->
+<div class="wrap"><section class="slide" aria-label="Slide 23: next steps">
+ <h2>Next steps</h2>
+ <div class="body c2">
+  <div class="after"><b>1. Make the numbers final</b><span>Fresh recordings, a frozen held-out set, the fair on/off comparison, repeated runs, statistics, and a second model.</span></div>
+  <div class="card"><b>2. Follow an error down (A2)</b><span>From the top controller to the failing program. The prototype reached E1's failing program in 13 requests.</span></div>
+  <div class="card"><b>3. One assistant (Stage 4)</b><span>Rules for now vs past, then questions that need both halves.</span></div>
+  <div class="card"><b>4. More services, after approval</b><span>Data quality, live error messages, configuration; Splunk and e-log later. Always read-only.</span></div>
+ </div>
+ <div class="foot"><span>Next</span><button class="rm">Read more</button></div>
+ <div class="more">
+  <h3>Next steps in detail</h3>
+  <table><thead><tr><th>Step</th><th>What</th><th>Why</th></tr></thead><tbody>
+  <tr><td>Final evaluation (Stage 5)</td><td>Repeats and statistics; a second model (qwen3.8-flash-next-int4, 20/20 in the model comparison); the overclaim rate, and precision and recall of "I don't know"</td><td>RQ1, RQ3 and RQ4 need more than one model and one run</td></tr>
+  <tr><td>A2: follow the error down</td><td>From the top controller to the failing program and its process record, with a warning when the record is stale</td><td>E4 fanned out to 200+ reasons, so it needs limits</td></tr>
+  <tr><td>Stage 4: one assistant</td><td>Current and past data behind one entry point</td><td>A shifter should not have to know which half to ask</td></tr>
+  <tr><td>Stage 6: more services</td><td>With our partition: data-quality results, live error messages, configuration. After approval: Splunk, e-log, production Webis, run database</td><td>New question types such as "is the data good?"</td></tr>
+  </tbody></table>
+  <h4>Where to show it (all need ATLAS approval first)</h4>
+  <ul><li>The next "Knowledge Bases and Agents for CERN" workshop.</li><li>An ACAT 2027 poster (Tokyo, 5–10 Mar 2027).</li><li>ICALEPCS 2027, the best fit for control rooms.</li></ul>
+ </div>
+</section></div>
+
+<!-- 24 -->
+<div class="wrap"><section class="slide" aria-label="Slide 24: questions">
+ <h2>Questions for you</h2>
+ <div class="body">
+  <ul style="font-size:1.12em">
+   <li>Can you point us to periods with <span class="blue">real faults</span> for an unseen test of problem detection?</li>
+   <li>Is "below 10 % of the median rate while RUNNING" a sensible rate-dip rule? Should the seconds of zero rate at the start and end of a run count?</li>
+   <li>Which counts as "the L1 rate": HLTSV.Rate or the CTP L1A rate?</li>
+   <li>Is the list of real shifter questions coming? We would keep some unseen for the final test.</li>
+   <li>Can we get read access to the live ATLAS partition?</li>
+  </ul>
+ </div>
+ <div class="foot"><span>Thank you</span><span>ATLAS TDAQ assistant</span></div>
+</section></div>
+
+</main>
+
+<div class="ov" id="ov" role="dialog" aria-modal="true" aria-labelledby="ovt">
+ <div class="box" id="box"><button class="x" id="x">Close</button><div id="ovc"></div></div>
+</div>
+
+<nav class="nav" aria-label="Slides">
+ <button id="prev" aria-label="Previous slide">←</button>
+ <output id="pos" aria-live="polite">1 / 24</output>
+ <button id="next" aria-label="Next slide">→</button>
+</nav>
+<script>
+{
+ const deck=document.getElementById("deck"),n=deck.children.length,pos=document.getElementById("pos");
+ const ov=document.getElementById("ov"),ovc=document.getElementById("ovc"),x=document.getElementById("x");
+ let opener=null;
+ const cur=()=>Math.round(deck.scrollLeft/deck.clientWidth);
+ const go=i=>deck.scrollTo({left:Math.max(0,Math.min(n-1,i))*deck.clientWidth,behavior:"smooth"});
+ const close=()=>{ov.classList.remove("on");if(opener)opener.focus()};
+ document.getElementById("prev").onclick=()=>go(cur()-1);
+ document.getElementById("next").onclick=()=>go(cur()+1);
+ deck.addEventListener("scroll",()=>{pos.textContent=(cur()+1)+" / "+n},{passive:true});
+ document.querySelectorAll(".rm").forEach(b=>b.addEventListener("click",()=>{
+  const more=b.closest(".slide").querySelector(".more");
+  ovc.innerHTML=more.innerHTML;
+  const h=ovc.querySelector("h3");if(h)h.id="ovt";
+  opener=b;ov.classList.add("on");document.getElementById("box").scrollTop=0;x.focus();
+ }));
+ x.onclick=close;
+ ov.addEventListener("click",e=>{if(e.target===ov)close()});
+ document.addEventListener("keydown",e=>{
+  if(ov.classList.contains("on")){if(e.key==="Escape")close();return}
+  if(["ArrowRight","PageDown"," "].includes(e.key)){e.preventDefault();go(cur()+1)}
+  if(["ArrowLeft","PageUp"].includes(e.key)){e.preventDefault();go(cur()-1)}
+  if(e.key==="Home")go(0);if(e.key==="End")go(n-1);
+ });
+}
+</script>
+</body>
+</html>
