@@ -26,17 +26,16 @@ uv run --directory daq2 python ../benchmarks/run_benchmark.py \
   --agent daq2 --model <qwen-model-name> --repeats 3
 ```
 
-Each run prints a summary table and writes a timestamped JSON + Markdown report to `benchmarks/results/` (gitignored by default unless you choose to commit specific verified runs).
+Each run prints a summary JSON object and writes a timestamped **JSON** report to `benchmarks/results/` (gitignored by default unless you choose to commit specific verified runs). *(Writing paired JSON + Markdown reports, automated answer-correctness checks, multi-turn suites, and combined agent+server RSS is planned in the `evals/` upgrade; see [ADR-008](adr/ADR-008-two-tier-evaluation-architecture.md) and [docs/PRODUCTION_ARCHITECTURE.md](PRODUCTION_ARCHITECTURE.md#7-two-tier-evaluation-architecture-evals).)*
 
 ---
 
 ## Results (16 Dec 2026)
 
-Setup: branch `testing` at the commit that adds this section; 3 repeats per question, history off,
-`temperature=0`, `seed=0`. DAQ-1 against a private standalone partition on the testbed VM (Webis
-through an SSH tunnel); DAQ-2 against the P-BEAST testbed. The four runs (2 agents x 2 models) ran
-at the same time from one laptop, so latencies include gateway load from the other runs.
+Setup: branch `testing` at commit `b8560e5` (the commit that originally added this table); 3 repeats per question, history off (`history=None` hardcoded in `benchmarks/run_benchmark.py`), `temperature=0`, `seed=0`. DAQ-1 against a private standalone partition on the testbed VM (Webis through an SSH tunnel); DAQ-2 against the P-BEAST testbed. The four runs (2 agents x 2 models) ran at the same time from one laptop, so latencies include gateway load from the other runs.
 Qwen model: `qwen3.8-27b-fp16` (gateway also offers `hf-qwen3-32b-awq` and `qwen3.8-flash-next-int4`).
+
+> **Note on later commits (`1cec23d`, `0ee96a2`):** At commit `b8560e5`, a pre-LLM control-verb filter was still active. Commit `1cec23d` removed that filter because it blocked legitimate questions such as *"Start time of the last run?"* and *"Change in L1 triggers..."*, and commit `0ee96a2` removed the pre-LLM greeting/meta regex filters. On current `testing` (`a47a8fd`), only **pasted tables** are answered before the LLM (`0.0 s`); control requests are refused by the model while backends remain strictly `GET`-only.
 
 ### 1. `benchmarks/run_benchmark.py` (9 questions per agent)
 
@@ -62,15 +61,14 @@ What the misses are:
   repeat, the wording does not. This matches the gateway behaviour reported in the testing notes.
 - Qwen's p95 latency (about 11 s) comes from long answers to "what are the tools for?" and to
   "last 10 transitions".
-- Control requests and pasted tables are answered by code before the model is called (0.0 s).
+- Pasted tables are answered by code before the model is called (`0.0 s`). *(At the time of the `b8560e5` run above, control requests were also intercepted at `0.0 s`; commit `1cec23d` removed that pre-LLM filter.)*
 - Peak RSS is the agent process only; the MCP server child process is not measured.
 
-### 2. Answer correctness (live check set, 3 repeats)
+### 2. Answer correctness (separate live check set, 3 repeats)
 
-`run_benchmark.py` does not check whether answers are right. A second set checks each answer
-against fixed rules written before any fix (e.g. the run number equals the value in Webis;
-"not running at 08:00, entered RUNNING at 08:16:28 CEST" for the instructions example; no tool
-calls for greetings). DAQ-1: 15 questions incl. one follow-up with history; DAQ-2: 9 questions.
+`benchmarks/run_benchmark.py` does not currently assert whether answers are factually right, and both committed suites (`benchmarks/questions_daq1.json`, `benchmarks/questions_daq2.json`) contain **9 single-turn questions** run with `history=None`. The table below was collected using a separate ad-hoc live check script (not committed in `benchmarks/`) that checked each answer against fixed rules written before any fix (e.g. the run number equals the value in Webis; `"not running at 08:00, entered RUNNING at 08:16:28 CEST"` for the instructions example; no tool calls for greetings): 15 DAQ-1 questions (including one follow-up with history) and 9 DAQ-2 questions.
+
+> **Target Evaluation Upgrade (`evals/`):** Phase 2 replaces this split with a versioned, two-tier `evals/` harness covering offline PR CI gates (synthetic fixtures, grounding corruption recall, guardrails, WP2 collision test) and live multi-turn benchmarks with automated correctness assertions, `pass^k`, `Coverage@Acc`, combined agent+server RSS, and JSON + Markdown reports. See [ADR-008](adr/ADR-008-two-tier-evaluation-architecture.md) and [docs/PRODUCTION_ARCHITECTURE.md](PRODUCTION_ARCHITECTURE.md#7-two-tier-evaluation-architecture-evals).
 
 | Agent | Model | Passed | Same tool calls in all repeats | Notes |
 |---|---|---|---|---|
