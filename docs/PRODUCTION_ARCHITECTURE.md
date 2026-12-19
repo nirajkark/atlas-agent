@@ -118,55 +118,53 @@ Only active packages exist in the repository — **no empty placeholder director
 
 ```text
 atlas-agent/
-├── pyproject.toml                           # uv workspace root + ruff + mypy + import-linter
-├── uv.lock                                  # Single unified lockfile across all workspace packages
-├── .env.example                             # Documented env vars (AIGW_API_KEY, WEBIS_URL, PBEAST_URL)
-├── CODEOWNERS                               # Per-package ownership (@platform, @is-live, @is-archive)
-├── README.md                                # Project overview + CERN deliverable naming map
-├── .github/
-│   └── workflows/
-│       ├── ci-contracts.yml                 # Triggers on packages/tdaq-contracts/** -> full offline suite
-│       ├── ci-runtime.yml                   # Triggers on packages/tdaq-runtime/** -> full offline suite
-│       ├── ci-is-live.yml                   # Path-scoped: services/is_live/** (~20s)
-│       └── ci-is-archive.yml                # Path-scoped: services/is_archive/** (~20s)
+├── pyproject.toml
+├── uv.lock
+├── .env.example
+├── CODEOWNERS
+├── README.md
+├── .github/workflows/
+│   ├── ci-contracts.yml
+│   ├── ci-runtime.yml
+│   ├── ci-is-live.yml
+│   └── ci-is-archive.yml
 │
 ├── packages/
-│   ├── tdaq-contracts/                      # Pure schemas & WP2 semantic layer (deps: pydantic, tzdata ONLY)
+│   ├── tdaq-contracts/
 │   │   ├── pyproject.toml
 │   │   ├── src/tdaq_contracts/
 │   │   │   ├── __init__.py
-│   │   │   ├── effects.py                   # EffectClass: read | read-heavy | subscribe | mutate
-│   │   │   ├── vocabularies.py              # VocabularyId, StateToken, 3 RC/PMG + ERS/IS/OKS vocabularies
-│   │   │   └── provenance.py                # Instant, Caveat, UnansweredItem, ProvenanceEnvelope (v1.0)
+│   │   │   ├── effects.py
+│   │   │   ├── vocabularies.py
+│   │   │   └── provenance.py
 │   │   └── tests/
-│   │       ├── test_collision.py            # WP2 CI Collision Test (hard build gate)
+│   │       ├── test_collision.py
 │   │       ├── test_effects.py
 │   │       └── test_provenance.py
 │   │
-│   └── tdaq-runtime/                        # Shared server core + optional [agent] runtime
-│       ├── pyproject.toml                   # Base: tdaq-contracts ONLY (NO LLM, NO fastmcp, NO readline)
-│       │                                    # Extra [agent]: fastmcp, langchain, langchain-openai, langgraph, openai
+│   └── tdaq-runtime/
+│       ├── pyproject.toml
 │       ├── src/tdaq_runtime/
 │       │   ├── __init__.py
-│       │   ├── core/                        # Server-safe (used by ALL MCP servers)
+│       │   ├── core/
 │       │   │   ├── __init__.py
-│       │   │   ├── tooling.py               # @read_only_tool(effect=...), 64KB cap, parallel_map, _debug_queries, audit log
-│       │   │   ├── validation.py            # Placeholder checks, case-insensitive list matching
-│       │   │   ├── normalization.py         # Unicode cleanup, possessive strip, Levenshtein <=2 typo suggestions
-│       │   │   ├── formatting.py            # Dual-zone CERN/UTC describe(), sanitize_text()
-│       │   │   └── config.py                # Lazy env helpers, URL scheme validation & userinfo redaction
-│       │   ├── guardrails/                  # [agent] extra
+│       │   │   ├── tooling.py
+│       │   │   ├── validation.py
+│       │   │   ├── normalization.py
+│       │   │   ├── formatting.py
+│       │   │   └── config.py
+│       │   ├── guardrails/
 │       │   │   ├── __init__.py
-│       │   │   ├── input_gates.py           # Pasted-table detector + pluggable service pre-checks (is_archive TZ)
-│       │   │   ├── freshness.py             # Expanded telemetry-claim detector + [Live snapshot] history tagging
-│       │   │   └── grounding.py             # Typed Grounding v2 (exact IDs, bounded tol, states/booleans, archive history)
-│       │   └── agent/                       # [agent] extra
+│       │   │   ├── input_gates.py
+│       │   │   ├── freshness.py
+│       │   │   └── grounding.py
+│       │   └── agent/
 │       │       ├── __init__.py
-│       │       ├── bridge.py                # FastMCP Client -> StructuredTool (+ optional <svc>__ prefix)
-│       │       ├── loop.py                  # Answer loop (fixed 5xx/slice offset, _retry_messages, VerboseLLMCallback)
-│       │       ├── cli.py                   # Shared CLI flags, REPL, history window, readline/paste input
-│       │       ├── keys.py                  # AIGW_API_KEY loader (env -> repo root .env -> service .env)
-│       │       └── trace.py                 # Context-var JSONL execution trace (TDAQ_TRACE)
+│       │       ├── bridge.py
+│       │       ├── loop.py
+│       │       ├── cli.py
+│       │       ├── keys.py
+│       │       └── trace.py
 │       └── tests/
 │           ├── test_tooling.py
 │           ├── test_validation.py
@@ -175,62 +173,59 @@ atlas-agent/
 │           ├── test_input_gates.py
 │           ├── test_freshness.py
 │           ├── test_grounding.py
-│           ├── test_bridge.py               # NEW (previously 0 tests)
+│           ├── test_bridge.py
 │           ├── test_loop.py
 │           ├── test_keys.py
 │           └── test_trace.py
 │
 ├── services/
-│   ├── is_live/                             # Formerly daq1/ (DAQ-WP3 — Live IS via Webis, Tier 3)
-│   │   ├── pyproject.toml                   # Base: tdaq-contracts, tdaq-runtime, fastmcp, httpx (NO LLM)
-│   │   │                                    # Extra [cli]: tdaq-runtime[agent]
+│   ├── is_live/                       # formerly daq1/
+│   │   ├── pyproject.toml
 │   │   ├── README.md
 │   │   ├── src/tdaq_is_live/
 │   │   │   ├── __init__.py
-│   │   │   ├── config.py                    # Lazy WEBIS_URL, WEBIS_TZ, WEBIS_TIMEOUT, ROOT_CONTROLLER
-│   │   │   ├── webis.py                     # Read-only Webis HTTP GET client (lazy URL, fixed object_url)
-│   │   │   ├── aliases.py                   # Live IS shorthand (RunCntrl/RC -> RunCtrl, LB -> LumiBlock)
-│   │   │   ├── validation.py                # Strict available=False + typo suggestions + optional TTL cache (A6)
+│   │   │   ├── config.py
+│   │   │   ├── webis.py
+│   │   │   ├── aliases.py
+│   │   │   ├── validation.py
 │   │   │   ├── tools/
 │   │   │   │   ├── __init__.py
-│   │   │   │   ├── discovery.py             # list_partitions, list_is_servers, list_is_objects, read_is_object
-│   │   │   │   ├── run_control.py           # get_run_state, get_controllers, get_run_info, get_run_timing, get_partition_overview
-│   │   │   │   └── counters.py              # get_event_counters
-│   │   │   ├── server.py                    # Thin FastMCP entrypoint (--transport stdio|http, --profile)
-│   │   │   ├── prompt.py                    # IS-Live prompt + scoped vocabulary
-│   │   │   └── agent.py                     # Thin CLI entrypoint (~40 LOC) -> tdaq_runtime.agent.cli
+│   │   │   │   ├── discovery.py
+│   │   │   │   ├── run_control.py
+│   │   │   │   └── counters.py
+│   │   │   ├── server.py
+│   │   │   ├── prompt.py
+│   │   │   └── agent.py
 │   │   └── tests/
-│   │       ├── conftest.py                  # No sys.path.insert needed
+│   │       ├── conftest.py
 │   │       ├── test_webis.py
 │   │       ├── test_validation.py
 │   │       ├── test_tools.py
 │   │       └── test_agent.py
 │   │
-│   └── is_archive/                          # Formerly daq2/ (DAQ-WP4 — Archived IS via P-BEAST, Tier 2)
-│       ├── pyproject.toml                   # Base: tdaq-contracts, tdaq-runtime, fastmcp, httpx (NO LLM)
-│       │                                    # Extra [cli]: tdaq-runtime[agent]
+│   └── is_archive/                    # formerly daq2/
+│       ├── pyproject.toml
 │       ├── README.md
-│       ├── certs/
-│       │   └── cern-ca.pem
+│       ├── certs/cern-ca.pem
 │       ├── src/tdaq_is_archive/
 │       │   ├── __init__.py
-│       │   ├── config.py                    # Lazy PBEAST_URL, PBEAST_CA_BUNDLE, ROOT_CONTROLLER
-│       │   ├── errors.py                    # Pruned ErrorCode Literal + PBeastError
-│       │   ├── pbeast.py                    # Read-only P-BEAST HTTPS GET client (+ whitespace check in series_id)
-│       │   ├── timeutil.py                  # Strict ISO/TZ/DST/2h-window parser
-│       │   ├── validation.py                # 300s cached partition & class validation
-│       │   ├── catalog.py                   # Verified P-BEAST named series, rates, LHC conditions
-│       │   ├── series.py                    # Pure P-BEAST segment/transition/duration/statistics math
+│       │   ├── config.py
+│       │   ├── errors.py
+│       │   ├── pbeast.py
+│       │   ├── timeutil.py
+│       │   ├── validation.py
+│       │   ├── catalog.py
+│       │   ├── series.py
 │       │   ├── tools/
 │       │   │   ├── __init__.py
-│       │   │   ├── discovery.py             # pbeast_health, list_partitions/classes/attributes/objects/known_series, get_series
-│       │   │   ├── run_control.py           # get_state_at, get_state_transitions, get_rc_commands, get_state_durations, get_run_at, get_controllers_at
-│       │   │   └── metrics.py               # get_counter_change, get_rates_at, get_rate_statistics, get_stream_rates_at, get_lhc_at
-│       │   ├── server.py                    # Thin FastMCP entrypoint (--transport stdio|http, --profile)
-│       │   ├── prompt.py                    # IS-Archive prompt + scoped vocabulary
-│       │   └── agent.py                     # Thin CLI entrypoint (~40 LOC) + missing-timezone pre-check hook
+│       │   │   ├── discovery.py
+│       │   │   ├── run_control.py
+│       │   │   └── metrics.py
+│       │   ├── server.py
+│       │   ├── prompt.py
+│       │   └── agent.py
 │       └── tests/
-│           ├── conftest.py                  # No sys.path.insert needed
+│           ├── conftest.py
 │           ├── test_pbeast.py
 │           ├── test_timeutil.py
 │           ├── test_series.py
@@ -240,35 +235,165 @@ atlas-agent/
 │
 ├── evals/
 │   ├── README.md
-│   ├── datasets/
-│   │   └── v1/
-│   │       ├── common/
-│   │       │   ├── guardrails.yaml          # Table pastes, freshness phrases, negative controls ("Start time...")
-│   │       │   └── grounding.yaml           # Synthetic (tool_json, corrupted_answer, expected_flags)
-│   │       ├── is_live/
-│   │       │   ├── single_turn.yaml         # Reliability, typos, aliases, strict available=False, dynamic oracle checks
-│   │       │   └── multi_turn.yaml          # Live freshness ("Is it still running?"), follow-ups, history on/off
-│   │       └── is_archive/
-│   │           ├── single_turn.yaml         # Exact expected archive facts, missing TZ, >100 ctls, 2h cap
-│   │           └── multi_turn.yaml          # Clarification carry-over ("CERN time"), topic pivots, history on/off
-│   ├── fixtures/                            # Strictly synthetic/redacted JSONs (safe to commit per .gitignore)
+│   ├── datasets/v1/
+│   │   ├── common/
+│   │   │   ├── guardrails.yaml
+│   │   │   └── grounding.yaml
+│   │   ├── is_live/
+│   │   │   ├── single_turn.yaml
+│   │   │   └── multi_turn.yaml
+│   │   └── is_archive/
+│   │       ├── single_turn.yaml
+│   │       └── multi_turn.yaml
+│   ├── fixtures/
 │   │   ├── is_live/
 │   │   └── is_archive/
 │   ├── runners/
-│   │   ├── offline.py                       # PR CI runner (0 network, 0 LLM cost, <10s)
-│   │   └── live.py                          # CERN VPN/SSH benchmark (pass^k, correctness, Coverage@Acc, RSS -> JSON + MD)
-│   └── results/                             # Gitignored raw runs
+│   │   ├── offline.py
+│   │   └── live.py
+│   └── results/
 │
 └── docs/
-    ├── ARCHITECTURE.md                      # Current testing baseline (Deliverable 1)
-    ├── PRODUCTION_ARCHITECTURE.md           # This document (Target Production Blueprint)
-    ├── ADDING_A_SERVICE.md                  # Step-by-step onboarding runbook for pmg, config_oks, ers
-    ├── BENCHMARKING.md                      # Deliverable 2 metrics & historical results
-    ├── ASSUMPTIONS_FOR_SUPERVISOR.md        # Reconciled A1–A8 + D1–D5 sign-off register
-    ├── adr/                                 # ADR-001 through ADR-008 + index
-    ├── wp1/                                 # WP1 service studies
-    └── wp2/                                 # WP2 literature review
+    ├── ARCHITECTURE.md
+    ├── PRODUCTION_ARCHITECTURE.md
+    ├── ADDING_A_SERVICE.md
+    ├── BENCHMARKING.md
+    ├── ASSUMPTIONS_FOR_SUPERVISOR.md
+    ├── adr/
+    ├── wp1/
+    └── wp2/
 ```
+
+### Directory & Module Responsibilities
+
+<details>
+<summary><strong>Root &amp; CI Workflows</strong></summary>
+
+| Path | Responsibility |
+|---|---|
+| `pyproject.toml` | `uv` workspace root + `ruff` + `mypy` + `import-linter` |
+| `uv.lock` | Single unified lockfile across all workspace packages |
+| `.env.example` | Documented env vars (`AIGW_API_KEY`, `WEBIS_URL`, `PBEAST_URL`) |
+| `CODEOWNERS` | Per-package ownership (`@platform`, `@is-live`, `@is-archive`) |
+| `README.md` | Project overview + CERN deliverable naming map |
+| `.github/workflows/ci-contracts.yml` | Triggers on `packages/tdaq-contracts/**` → full offline suite |
+| `.github/workflows/ci-runtime.yml` | Triggers on `packages/tdaq-runtime/**` → full offline suite |
+| `.github/workflows/ci-is-live.yml` | Path-scoped: `services/is_live/**` (~20s) |
+| `.github/workflows/ci-is-archive.yml` | Path-scoped: `services/is_archive/**` (~20s) |
+
+</details>
+
+<details>
+<summary><strong><code>packages/tdaq-contracts/</code></strong> — Pure schemas &amp; WP2 semantic layer</summary>
+
+Deps: `pydantic`, `tzdata` **ONLY**.
+
+| Path | Responsibility |
+|---|---|
+| `effects.py` | `EffectClass`: `read \| read-heavy \| subscribe \| mutate` |
+| `vocabularies.py` | `VocabularyId`, `StateToken`, 3 RC/PMG + ERS/IS/OKS vocabularies |
+| `provenance.py` | `Instant`, `Caveat`, `UnansweredItem`, `ProvenanceEnvelope` (v1.0) |
+| `tests/test_collision.py` | WP2 CI Collision Test (hard build gate) |
+
+</details>
+
+<details>
+<summary><strong><code>packages/tdaq-runtime/</code></strong> — Shared server core + optional <code>[agent]</code> runtime</summary>
+
+- **Base deps:** `tdaq-contracts` ONLY (NO LLM, NO `fastmcp`, NO `readline`).
+- **Extra `[agent]`:** `fastmcp`, `langchain`, `langchain-openai`, `langgraph`, `openai`.
+
+| Path | Responsibility |
+|---|---|
+| `core/tooling.py` | `@read_only_tool(effect=...)`, 64KB cap, `parallel_map`, `_debug_queries`, audit log |
+| `core/validation.py` | Placeholder checks, case-insensitive list matching |
+| `core/normalization.py` | Unicode cleanup, possessive strip, Levenshtein `<= 2` typo suggestions |
+| `core/formatting.py` | Dual-zone CERN/UTC `describe()`, `sanitize_text()` |
+| `core/config.py` | Lazy env helpers, URL scheme validation & userinfo redaction |
+| `guardrails/input_gates.py` | `[agent]` Pasted-table detector + pluggable service pre-checks (`is_archive` TZ) |
+| `guardrails/freshness.py` | `[agent]` Expanded telemetry-claim detector + `[Live snapshot]` history tagging |
+| `guardrails/grounding.py` | `[agent]` Typed Grounding v2 (exact IDs, bounded tol, states/booleans, archive history) |
+| `agent/bridge.py` | `[agent]` FastMCP `Client` → `StructuredTool` (+ optional `<svc>__` prefix) |
+| `agent/loop.py` | `[agent]` Answer loop (fixed 5xx/slice offset, `_retry_messages`, `VerboseLLMCallback`) |
+| `agent/cli.py` | `[agent]` Shared CLI flags, REPL, history window, readline/paste input |
+| `agent/keys.py` | `[agent]` `AIGW_API_KEY` loader (env → repo root `.env` → service `.env`) |
+| `agent/trace.py` | `[agent]` Context-var JSONL execution trace (`TDAQ_TRACE`) |
+| `tests/test_bridge.py` | NEW (previously 0 tests) |
+
+</details>
+
+<details>
+<summary><strong><code>services/is_live/</code></strong> — Formerly <code>daq1/</code> (DAQ-WP3, Live IS via Webis, Tier 3)</summary>
+
+- **Base deps:** `tdaq-contracts`, `tdaq-runtime`, `fastmcp`, `httpx` (NO LLM).
+- **Extra `[cli]`:** `tdaq-runtime[agent]`.
+
+| Path | Responsibility |
+|---|---|
+| `config.py` | Lazy `WEBIS_URL`, `WEBIS_TZ`, `WEBIS_TIMEOUT`, `ROOT_CONTROLLER` |
+| `webis.py` | Read-only Webis HTTP GET client (lazy URL, fixed `object_url`) |
+| `aliases.py` | Live IS shorthand (`RunCntrl`/`RC` → `RunCtrl`, `LB` → `LumiBlock`) |
+| `validation.py` | Strict `available=False` + typo suggestions + optional TTL cache (A6) |
+| `tools/discovery.py` | `list_partitions`, `list_is_servers`, `list_is_objects`, `read_is_object` |
+| `tools/run_control.py` | `get_run_state`, `get_controllers`, `get_run_info`, `get_run_timing`, `get_partition_overview` |
+| `tools/counters.py` | `get_event_counters` |
+| `server.py` | Thin FastMCP entrypoint (`--transport stdio\|http`, `--profile`) |
+| `prompt.py` | IS-Live prompt + scoped vocabulary |
+| `agent.py` | Thin CLI entrypoint (~40 LOC) → `tdaq_runtime.agent.cli` |
+| `tests/conftest.py` | No `sys.path.insert` needed |
+
+</details>
+
+<details>
+<summary><strong><code>services/is_archive/</code></strong> — Formerly <code>daq2/</code> (DAQ-WP4, Archived IS via P-BEAST, Tier 2)</summary>
+
+- **Base deps:** `tdaq-contracts`, `tdaq-runtime`, `fastmcp`, `httpx` (NO LLM).
+- **Extra `[cli]`:** `tdaq-runtime[agent]`.
+
+| Path | Responsibility |
+|---|---|
+| `config.py` | Lazy `PBEAST_URL`, `PBEAST_CA_BUNDLE`, `ROOT_CONTROLLER` |
+| `errors.py` | Pruned `ErrorCode` Literal + `PBeastError` |
+| `pbeast.py` | Read-only P-BEAST HTTPS GET client (+ whitespace check in `series_id`) |
+| `timeutil.py` | Strict ISO/TZ/DST/2h-window parser |
+| `validation.py` | 300s cached partition & class validation |
+| `catalog.py` | Verified P-BEAST named series, rates, LHC conditions |
+| `series.py` | Pure P-BEAST segment/transition/duration/statistics math |
+| `tools/discovery.py` | `pbeast_health`, `list_partitions`/`classes`/`attributes`/`objects`/`known_series`, `get_series` |
+| `tools/run_control.py` | `get_state_at`, `get_state_transitions`, `get_rc_commands`, `get_state_durations`, `get_run_at`, `get_controllers_at` |
+| `tools/metrics.py` | `get_counter_change`, `get_rates_at`, `get_rate_statistics`, `get_stream_rates_at`, `get_lhc_at` |
+| `server.py` | Thin FastMCP entrypoint (`--transport stdio\|http`, `--profile`) |
+| `prompt.py` | IS-Archive prompt + scoped vocabulary |
+| `agent.py` | Thin CLI entrypoint (~40 LOC) + missing-timezone pre-check hook |
+| `tests/conftest.py` | No `sys.path.insert` needed |
+
+</details>
+
+<details>
+<summary><strong><code>evals/</code> &amp; <code>docs/</code></strong> — Evaluations and documentation</summary>
+
+| Path | Responsibility |
+|---|---|
+| `evals/datasets/v1/common/guardrails.yaml` | Table pastes, freshness phrases, negative controls (`"Start time..."`) |
+| `evals/datasets/v1/common/grounding.yaml` | Synthetic (`tool_json`, `corrupted_answer`, `expected_flags`) |
+| `evals/datasets/v1/is_live/single_turn.yaml` | Reliability, typos, aliases, strict `available=False`, dynamic oracle checks |
+| `evals/datasets/v1/is_live/multi_turn.yaml` | Live freshness (`"Is it still running?"`), follow-ups, history on/off |
+| `evals/datasets/v1/is_archive/single_turn.yaml` | Exact expected archive facts, missing TZ, `>100` ctls, 2h cap |
+| `evals/datasets/v1/is_archive/multi_turn.yaml` | Clarification carry-over (`"CERN time"`), topic pivots, history on/off |
+| `evals/fixtures/` | Strictly synthetic/redacted JSONs (safe to commit per `.gitignore`) |
+| `evals/runners/offline.py` | PR CI runner (0 network, 0 LLM cost, `<10s`) |
+| `evals/runners/live.py` | CERN VPN/SSH benchmark (`pass^k`, correctness, `Coverage@Acc`, RSS → JSON + MD) |
+| `evals/results/` | Gitignored raw runs |
+| `docs/ARCHITECTURE.md` | Current `testing` baseline (Deliverable 1) |
+| `docs/PRODUCTION_ARCHITECTURE.md` | This document (Target Production Blueprint) |
+| `docs/ADDING_A_SERVICE.md` | Step-by-step onboarding runbook for `pmg`, `config_oks`, `ers` |
+| `docs/BENCHMARKING.md` | Deliverable 2 metrics & historical results |
+| `docs/ASSUMPTIONS_FOR_SUPERVISOR.md` | Reconciled A1–A8 + D1–D5 sign-off register |
+| `docs/adr/` | ADR-001 through ADR-008 + index |
+| `docs/wp1/` | WP1 service studies |
+| `docs/wp2/` | WP2 literature review |
+
+</details>
 
 ### Complete Old-to-New File Migration Map
 
