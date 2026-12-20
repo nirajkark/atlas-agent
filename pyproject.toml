@@ -10,13 +10,15 @@ dev = [
 members = [
     "packages/tdaq-contracts",
     "packages/tdaq-runtime",
-    "daq1",
-    "daq2",
+    "services/is_live",
+    "services/is_archive",
 ]
 
 [tool.uv.sources]
 tdaq-contracts = { workspace = true }
 tdaq-runtime = { workspace = true }
+tdaq-is-live = { workspace = true }
+tdaq-is-archive = { workspace = true }
 
 [tool.ruff]
 target-version = "py313"
@@ -27,15 +29,33 @@ select = ["E4", "E7", "E9", "F", "I", "UP", "B", "PIE", "FURB"]
 ignore = ["UP042"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["tdaq_contracts", "tdaq_runtime"]
+known-first-party = [
+    "tdaq_contracts",
+    "tdaq_runtime",
+    "tdaq_is_live",
+    "tdaq_is_archive",
+]
 
 [tool.mypy]
 python_version = "3.13"
+ignore_missing_imports = true
+explicit_package_bases = true
+mypy_path = [
+    "packages/tdaq-contracts/src",
+    "packages/tdaq-runtime/src",
+    "services/is_live/src",
+    "services/is_archive/src",
+]
+
+[tool.pytest.ini_options]
+addopts = ["--import-mode=importlib"]
 
 [tool.importlinter]
 root_packages = [
     "tdaq_contracts",
     "tdaq_runtime",
+    "tdaq_is_live",
+    "tdaq_is_archive",
 ]
 include_external_packages = true
 
@@ -43,7 +63,7 @@ include_external_packages = true
 name = "tdaq_contracts cannot import tdaq_runtime or services"
 type = "forbidden"
 source_modules = ["tdaq_contracts"]
-forbidden_modules = ["tdaq_runtime", "daq1", "daq2"]
+forbidden_modules = ["tdaq_runtime", "tdaq_is_live", "tdaq_is_archive"]
 
 [[tool.importlinter.contracts]]
 name = "tdaq_runtime.core cannot import guardrails, agent, LLM SDKs, fastmcp, or readline"
@@ -66,3 +86,42 @@ name = "tdaq_runtime.guardrails cannot import tdaq_runtime.agent"
 type = "forbidden"
 source_modules = ["tdaq_runtime.guardrails"]
 forbidden_modules = ["tdaq_runtime.agent"]
+
+[[tool.importlinter.contracts]]
+name = "services/is_live and services/is_archive cannot import each other"
+type = "independence"
+modules = [
+    "tdaq_is_live",
+    "tdaq_is_archive",
+]
+
+[[tool.importlinter.contracts]]
+name = "Service MCP servers and backends cannot import agent, guardrails, LLM SDKs, or readline"
+type = "forbidden"
+source_modules = [
+    "tdaq_is_live.server",
+    "tdaq_is_live.tools",
+    "tdaq_is_live.webis",
+    "tdaq_is_live.validation",
+    "tdaq_is_live.aliases",
+    "tdaq_is_live.config",
+    "tdaq_is_archive.server",
+    "tdaq_is_archive.tools",
+    "tdaq_is_archive.pbeast",
+    "tdaq_is_archive.timeutil",
+    "tdaq_is_archive.series",
+    "tdaq_is_archive.catalog",
+    "tdaq_is_archive.validation",
+    "tdaq_is_archive.errors",
+    "tdaq_is_archive.config",
+]
+forbidden_modules = [
+    "tdaq_runtime.agent",
+    "tdaq_runtime.guardrails",
+    "langchain",
+    "langchain_core",
+    "langchain_openai",
+    "langgraph",
+    "openai",
+    "readline",
+]

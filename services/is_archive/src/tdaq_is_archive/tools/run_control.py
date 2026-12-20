@@ -56,6 +56,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="rc.fsm")
+        assert part is not None
         t = _parse_past_instant(time, timezone)
         if look_ahead_minutes < 0:
             raise PBeastError("bad_window", "look_ahead_minutes must not be negative")
@@ -92,6 +93,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="rc.fsm")
+        assert part is not None
 
         if last_n is not None:
             if (
@@ -237,6 +239,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
             return envelope(
                 err, vocabulary="rc.fsm", not_answered=_COMMAND_SENDER_NOT_ANSWERED
             )
+        assert part is not None
 
         if last_n is not None:
             if (
@@ -437,6 +440,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="rc.fsm")
+        assert part is not None
         a, b = _window(start, end, timezone)
         segs, src = _load(part, *catalog.run_control(part), a, b)
         total = series.durations(segs, a, b)
@@ -456,6 +460,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert part is not None
         t = _parse_past_instant(time, timezone)
         a, b = t - LOOK_BACK, t + timedelta(seconds=1)
         timeutil.check_window(a, b)
@@ -529,6 +534,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="rc.fsm")
+        assert part is not None
         t = _parse_past_instant(time, timezone)
         a, b = t - LOOK_BACK, t + timedelta(seconds=1)
         timeutil.check_window(a, b)
@@ -547,6 +553,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
             name, err = validation.validate_required_arg(controller, "controller")
             if err is not None:
                 return envelope(err, vocabulary="rc.fsm")
+            assert name is not None
             short = name.removeprefix("RunCtrl.")
 
             def _read_one(attr: str):

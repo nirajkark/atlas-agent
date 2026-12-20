@@ -10,9 +10,9 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "daq1",
-    "daq2",
     "tdaq-contracts",
+    "tdaq-is-archive",
+    "tdaq-is-live",
     "tdaq-runtime",
 ]
 
@@ -482,72 +482,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/c1/b2/302560af7a43af5d4
 wheels = [
     { url = "https://files.pythonhosted.org/packages/9d/dc/dd0cba31b9dd3e28321152bb5099ee33b3c45aded4ae10f4a8318b306ed7/cyclopts-5.8.1-py3-none-any.whl", hash = "sha256:04fc8b9c62d0972a484dda2c0d185fec7bc3130cc499e13384019ab4c705b402", size = 311163, upload-time = "2026-12-18T21:30:06.021Z" },
 ]
-
-[[package]]
-name = "daq1"
-version = "0.1.0"
-source = { virtual = "daq1" }
-dependencies = [
-    { name = "fastmcp" },
-    { name = "httpx" },
-    { name = "langchain" },
-    { name = "langchain-openai" },
-    { name = "langgraph" },
-    { name = "tdaq-common" },
-    { name = "tzdata" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastmcp", specifier = ">=4.2.3" },
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "langchain", specifier = ">=1.5.2" },
-    { name = "langchain-openai", specifier = ">=1.8.5" },
-    { name = "langgraph", specifier = ">=1.2.24" },
-    { name = "tdaq-common", editable = "common" },
-    { name = "tzdata", specifier = ">=2025.1" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=9.2.0" }]
-
-[[package]]
-name = "daq2"
-version = "0.1.0"
-source = { virtual = "daq2" }
-dependencies = [
-    { name = "fastmcp" },
-    { name = "httpx" },
-    { name = "langchain" },
-    { name = "langchain-openai" },
-    { name = "langgraph" },
-    { name = "tdaq-common" },
-    { name = "tzdata" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastmcp", specifier = ">=4.2.6" },
-    { name = "httpx", specifier = ">=0.29.0" },
-    { name = "langchain", specifier = ">=1.5.2" },
-    { name = "langchain-openai", specifier = ">=1.8.5" },
-    { name = "langgraph", specifier = ">=1.2.24" },
-    { name = "tdaq-common", editable = "common" },
-    { name = "tzdata", specifier = ">=2025.1" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=9.2.0" }]
 
 [[package]]
 name = "distro"
@@ -2118,29 +2052,6 @@ wheels = [
 ]
 
 [[package]]
-name = "tdaq-common"
-version = "0.1.0"
-source = { editable = "common" }
-dependencies = [
-    { name = "fastmcp" },
-    { name = "langchain-core" },
-    { name = "langgraph" },
-    { name = "openai" },
-    { name = "pydantic" },
-    { name = "tzdata" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastmcp", specifier = ">=4.2.3" },
-    { name = "langchain-core", specifier = ">=1.0" },
-    { name = "langgraph", specifier = ">=1.2.0" },
-    { name = "openai", specifier = ">=1.0" },
-    { name = "pydantic", specifier = ">=2.0" },
-    { name = "tzdata", specifier = ">=2025.1" },
-]
-
-[[package]]
 name = "tdaq-contracts"
 version = "0.1.0"
 source = { editable = "packages/tdaq-contracts" }
@@ -2162,6 +2073,58 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8.0" }]
+
+[[package]]
+name = "tdaq-is-archive"
+version = "0.1.0"
+source = { editable = "services/is_archive" }
+dependencies = [
+    { name = "fastmcp" },
+    { name = "httpx" },
+    { name = "tdaq-contracts" },
+    { name = "tdaq-runtime" },
+]
+
+[package.optional-dependencies]
+cli = [
+    { name = "tdaq-runtime", extra = ["agent"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastmcp", specifier = ">=4.2.6" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "tdaq-contracts", editable = "packages/tdaq-contracts" },
+    { name = "tdaq-runtime", editable = "packages/tdaq-runtime" },
+    { name = "tdaq-runtime", extras = ["agent"], marker = "extra == 'cli'", editable = "packages/tdaq-runtime" },
+]
+provides-extras = ["cli"]
+
+[[package]]
+name = "tdaq-is-live"
+version = "0.1.0"
+source = { editable = "services/is_live" }
+dependencies = [
+    { name = "fastmcp" },
+    { name = "httpx" },
+    { name = "tdaq-contracts" },
+    { name = "tdaq-runtime" },
+]
+
+[package.optional-dependencies]
+cli = [
+    { name = "tdaq-runtime", extra = ["agent"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastmcp", specifier = ">=4.2.6" },
+    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "tdaq-contracts", editable = "packages/tdaq-contracts" },
+    { name = "tdaq-runtime", editable = "packages/tdaq-runtime" },
+    { name = "tdaq-runtime", extras = ["agent"], marker = "extra == 'cli'", editable = "packages/tdaq-runtime" },
+]
+provides-extras = ["cli"]
 
 [[package]]
 name = "tdaq-runtime"

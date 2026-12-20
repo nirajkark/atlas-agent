@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+
 from tdaq_is_archive import timeutil
 from tdaq_is_archive.errors import PBeastError
 

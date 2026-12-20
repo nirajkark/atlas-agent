@@ -19,7 +19,7 @@ def resolve_partition(partition: str) -> tuple[str | None, dict | None]:
     """
     normalized = strip_possessive(partition) if isinstance(partition, str) else partition
     cleaned, err = validate_required_arg(normalized, "partition")
-    if err is not None:
+    if err is not None or cleaned is None:
         try:
             real = webis.list_partitions()
             return match_against_list(normalized, real, "partition")
@@ -76,7 +76,7 @@ def resolve_server(partition: str, server: str) -> tuple[str | None, dict | None
 def validate_object_name(object_name: str, server: str) -> tuple[str | None, dict | None]:
     """Validate non-empty, non-placeholder object name, strip `<server>.` prefix, and resolve aliases."""
     cleaned, err = validate_required_arg(object_name, "object_name")
-    if err is not None:
+    if err is not None or cleaned is None:
         return None, err
     prefix = server + "."
     if cleaned.lower().startswith(prefix.lower()):

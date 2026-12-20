@@ -1,68 +1,78 @@
-# ATLAS TDAQ AI Agents (Read-Only MCP Framework)
+# ATLAS TDAQ AI Agents (Read-Only MCP Platform)
 
-Modular, read-only **Model Context Protocol (MCP)** agents for ATLAS DAQ online services, built strictly around the DAQ deliverables in `Technical Project Description and Deliverables.pdf` (DAQ-WP1 through DAQ-WP4):
+Modular, read-only **Model Context Protocol (MCP)** platform for ATLAS TDAQ online services, structured as a unified `uv` workspace aligned with the CERN DAQ deliverables (`DAQ-WP1` through `DAQ-WP4`).
 
-- **`common/` (DAQ-WP2):** Reusable read-only MCP framework (`read_only_tool`, case-insensitive input validation, table-paste / greeting / meta-question guards, LLM request timestamp logging, backend HTTP query debugging, and grounding verification).
-- **`daq1/` (DAQ-WP3):** Standalone MCP server & CLI agent for **current Information Service (IS)** data via **Webis** (TDAQ-release agnostic; no PMG).
-- **`daq2/` (DAQ-WP4):** Standalone MCP server & CLI agent for **archived IS data** via **P-BEAST** (strictly factual; no unverified heuristics or meaning-layer rules).
-- **`benchmarks/`:** Reproducibility, robustness, latency, and RSS memory benchmark runner across CERN AI Gateway models.
-- **`docs/`:**
-  - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Deliverable 1: agent-to-service protocols, shared MCP framework, LLM orchestration.
-  - [docs/BENCHMARKING.md](docs/BENCHMARKING.md) — Deliverable 2: benchmarking protocol and results table.
-  - [docs/ASSUMPTIONS_FOR_SUPERVISOR.md](docs/ASSUMPTIONS_FOR_SUPERVISOR.md) — explicit register of every remaining parameter/mapping awaiting supervisor verification.
+## CERN Deliverable & Workspace Map
+
+| Deliverable / Legacy Path | Workspace Path | Python Package | Role & Data Tier |
+|---|---|---|---|
+| `DAQ-WP2` *(was `common/`)* | `packages/tdaq-contracts/` | `tdaq_contracts` | Zero-I/O schemas (`ProvenanceEnvelope`, 4-value `EffectClass`, WP2 semantic vocabularies & collision gate) |
+| `DAQ-WP2` *(was `common/`)* | `packages/tdaq-runtime/` | `tdaq_runtime` | Shared server `core/` (zero LLM deps) + `[agent]` extra (`guardrails/` + `agent/` loop, bridge, CLI, trace) |
+| `DAQ-WP3` *(was `daq1/`)* | `services/is_live/` | `tdaq_is_live` | **Tier 3:** Live IS via Webis (`HTTP GET`), 10 read-only MCP tools + CLI (`tdaq-is-live`) |
+| `DAQ-WP4` *(was `daq2/`)* | `services/is_archive/` | `tdaq_is_archive` | **Tier 2:** Archived IS via P-BEAST (`HTTPS GET` + CERN CA), 18 read-only MCP tools + CLI (`tdaq-is-archive`) |
+| Evaluations *(was `benchmarks/`)* | `evals/` | — | Tier 1 offline PR gate (`evals/runners/offline.py`) + Tier 2 live multi-model benchmark (`evals/runners/live.py`) |
 
 ---
 
 ## Directory Structure
 
-```
+```text
 atlas-agent/
-├── common/                 # Reusable read-only MCP framework (DAQ-WP2)
-│   ├── tdaq_common/        # servers, validation, bridge, checks, grounding, tdaq, keys, trace
-│   └── tests/
-├── daq1/                   # Standalone Live IS (Webis) MCP server & CLI agent
-│   ├── webis.py
-│   ├── validation.py
-│   ├── server.py
-│   ├── agent.py
-│   └── tests/
-├── daq2/                   # Standalone Archived IS (P-BEAST) MCP server & CLI agent
-│   ├── pbeast.py
-│   ├── timeutil.py
-│   ├── validation.py
-│   ├── catalog.py
-│   ├── series.py
-│   ├── server.py
-│   ├── agent.py
-│   └── tests/
-├── benchmarks/             # Multi-repeat consistency, robustness & performance benchmarks
-└── docs/                   # Architecture, benchmarking protocol, and supervisor assumptions list
+├── pyproject.toml                  # Unified uv workspace + ruff + mypy + import-linter
+├── uv.lock                         # Single workspace lockfile
+├── .env.example                    # Documented environment variables
+├── CODEOWNERS                      # Per-package ownership
+├── .github/workflows/              # Path-scoped CI (contracts, runtime, is_live, is_archive)
+├── packages/
+│   ├── tdaq-contracts/             # Pure Pydantic contracts & WP2 vocabulary collision gate
+│   └── tdaq-runtime/               # core/ (zero LLM) + guardrails/ + agent/ ([agent] extra)
+├── services/
+│   ├── is_live/                    # Live IS MCP server & CLI (Webis)
+│   └── is_archive/                 # Archived IS MCP server & CLI (P-BEAST)
+├── evals/                          # Versioned datasets/v1, synthetic fixtures, offline & live runners
+└── docs/                           # Architecture, benchmarking, ADRs, WP1/WP2 studies
 ```
 
 ---
 
 ## Quick Start
 
-Both agents require Python >= 3.13 (`uv`) and `AIGW_API_KEY` (via environment variable or `daq1/.env` / `daq2/.env`).
+Requires Python `>= 3.13`, `uv`, and `AIGW_API_KEY` (via environment variable or root `.env` — see `.env.example`).
 
-### 1. DAQ-1 — Live IS via Webis
+```bash
+# Install all workspace packages and extras
+uv sync --all-packages --all-extras
+```
+
+### 1. Live IS (`services/is_live` — formerly DAQ-1)
 Open an SSH tunnel to Webis (e.g. port `8080`), then run:
 ```bash
-uv run --directory daq1 python agent.py -v -w http://127.0.0.1:8080
-# Reproducibility mode (history OFF, custom gateway model):
-uv run --directory daq1 python agent.py --no-history -v -m <model-name>
+uv run tdaq-is-live -v -w http://127.0.0.1:8080
+# Reproducibility mode (history OFF):
+uv run tdaq-is-live --no-history -v -m gpt-oss-20b
+# Standalone MCP server (stdio or Streamable HTTP):
+uv run tdaq-is-live-server --transport http --host 127.0.0.1 --port 8001
 ```
 
-### 2. DAQ-2 — Archived IS via P-BEAST
+### 2. Archived IS (`services/is_archive` — formerly DAQ-2)
 With CERN network / eduVPN active:
 ```bash
-uv run --directory daq2 python agent.py -v
-# Reproducibility mode (history OFF, custom gateway model):
-uv run --directory daq2 python agent.py --no-history -v -m <model-name>
+uv run tdaq-is-archive -v
+# Reproducibility mode (history OFF):
+uv run tdaq-is-archive --no-history -v -m qwen3.8-27b-fp16
+# Standalone MCP server (stdio or Streamable HTTP):
+uv run tdaq-is-archive-server --transport http --host 127.0.0.1 --port 8002
 ```
 
-### 3. Run Offline Unit Tests
+### 3. Run Offline Tests, Lint & Governance Checks
 ```bash
-uv run --directory daq1 pytest ../common/tests tests
-uv run --directory daq2 pytest tests
+# Architecture & lint gates
+uv run lint-imports
+uv run ruff check packages/ services/ evals/
+
+# Full offline unit, collision & protocol-surface tests
+uv run pytest packages/tdaq-contracts/tests packages/tdaq-runtime/tests services/is_live/tests services/is_archive/tests evals/tests
+
+# Tier 1 offline eval suite (<10s, 0 LLM calls)
+uv run python -m evals.runners.offline --scope all
 ```

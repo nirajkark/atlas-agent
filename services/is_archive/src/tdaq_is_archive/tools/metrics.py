@@ -42,11 +42,13 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         cname, err = validation.validate_required_arg(counter, "counter")
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert cname is not None
         if cname not in valid:
             raise PBeastError("unknown_counter", f"counter must be one of {valid}")
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert part is not None
         a, b = _window(start, end, timezone)
         segs, src = _load(part, *catalog.SERIES[cname], a, b)
         at_a, at_b = series.value_at(segs, a), series.value_at(segs, b)
@@ -102,6 +104,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert part is not None
         t = _parse_past_instant(time, timezone)
         a, b = t - RATE_LOOK_BACK, t + timedelta(seconds=1)
         timeutil.check_window(a, b)
@@ -145,11 +148,13 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         rname, err = validation.validate_required_arg(rate, "rate")
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert rname is not None
         if rname not in catalog.RATES:
             raise PBeastError("unknown_rate", f"rate must be one of {sorted(catalog.RATES)}")
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert part is not None
         a, b = _window(start, end, timezone)
         segs, src = _load(part, *catalog.SERIES[rname], a, b)
         stats = series.statistics(segs, a, b)
@@ -171,6 +176,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert part is not None
         t = _parse_past_instant(time, timezone)
         a, b = t - RATE_LOOK_BACK, t + timedelta(seconds=1)
         timeutil.check_window(a, b)

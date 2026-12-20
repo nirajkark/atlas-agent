@@ -1,0 +1,16 @@
+# Package & service ownership (update handles when CERN GitLab/GitHub teams are provisioned)
+/pyproject.toml                 @platform
+/uv.lock                        @platform
+/.github/workflows/             @platform
+/packages/tdaq-contracts/       @platform
+/packages/tdaq-runtime/         @platform
+/evals/datasets/v1/common/      @platform
+/evals/runners/                 @platform
+
+/services/is_live/              @is-live
+/evals/datasets/v1/is_live/     @is-live
+/evals/fixtures/is_live/        @is-live
+
+/services/is_archive/           @is-archive
+/evals/datasets/v1/is_archive/  @is-archive
+/evals/fixtures/is_archive/     @is-archive

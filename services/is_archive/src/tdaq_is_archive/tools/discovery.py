@@ -35,6 +35,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert part is not None
         return envelope(
             {"partition": part, **_filtered(pbeast.classes(part), name_contains)},
             vocabulary="is.generic",
@@ -46,9 +47,11 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert part is not None
         cls, err = validation.resolve_class(part, is_class)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert cls is not None
         return envelope(
             {
                 "partition": part,
@@ -72,12 +75,15 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert part is not None
         cls, err = validation.resolve_class(part, is_class)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert cls is not None
         attr, err = validation.validate_required_arg(attribute, "attribute")
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert attr is not None
         a, b = _window(start, end, timezone)
         names = pbeast.objects(part, cls, attr, timeutil.to_seconds(a), timeutil.to_seconds(b))
         return envelope(
@@ -152,20 +158,25 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
             part, err = validation.resolve_partition(partition)
             if err is not None:
                 return envelope(err, vocabulary="is.generic")
+            assert part is not None
             return _series_reply(part, *catalog.series(sname, part), start, end, timezone, limit)
 
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert part is not None
         cls, err = validation.resolve_class(part, is_class)
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert cls is not None
         attr, err = validation.validate_required_arg(attribute, "attribute")
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert attr is not None
         obj, err = validation.validate_required_arg(object_name, "object_name")
         if err is not None:
             return envelope(err, vocabulary="is.generic")
+        assert obj is not None
         return _series_reply(part, cls, attr, obj, start, end, timezone, limit)
 
     return {

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from tdaq_is_live import config, webis
 
+from tdaq_is_live import config, webis
 from tdaq_runtime.core import tooling
 
 

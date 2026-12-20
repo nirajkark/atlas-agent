@@ -9,10 +9,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastmcp import Client
-from tdaq_is_archive import pbeast, server
-from tdaq_is_archive.tools import LAST_N_LOOKBACK_DAYS, LAST_N_MAX_CHUNKS, MAX_SHOWN_NAMES
 
 from tdaq_contracts import EffectClass
+from tdaq_is_archive import pbeast, server
+from tdaq_is_archive.tools import LAST_N_LOOKBACK_DAYS, LAST_N_MAX_CHUNKS, MAX_SHOWN_NAMES
 from tdaq_runtime.core import tooling
 
 EXPECTED_DISCOVERY = {

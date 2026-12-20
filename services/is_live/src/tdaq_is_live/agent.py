@@ -13,6 +13,7 @@ import os
 import pathlib
 import sys
 from collections.abc import Sequence
+from typing import Any
 
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
@@ -102,7 +103,7 @@ def build(
     system_prompt: str = SYSTEM_PROMPT,
 ):
     TRACE.model = model
-    kwargs = {
+    kwargs: dict[str, Any] = {
         "model": model,
         "base_url": AIGW_URL,
         "api_key": load_key(),
