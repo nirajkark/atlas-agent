@@ -252,8 +252,11 @@ def series_id(partition: str, cls: str, attribute: str, obj: str) -> str:
             raise PBeastError("bad_name", f"{what} must be a plain identifier, got {v!r}")
     if not isinstance(obj, str) or not obj:
         raise PBeastError("bad_name", "object name is required")
-    if any(ch in obj for ch in (";", "\x00", "\r", "\n")):
-        raise PBeastError("bad_name", "object name must not contain ';' or control characters")
+    if any(ch in obj for ch in (";", "\x00", "\r", "\n")) or any(ch.isspace() for ch in obj):
+        raise PBeastError(
+            "bad_name",
+            "object name must not contain ';', whitespace, or control characters",
+        )
     return f"{partition}.{cls}.{attribute}.{obj}"
 
 

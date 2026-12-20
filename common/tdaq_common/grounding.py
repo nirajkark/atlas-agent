@@ -18,8 +18,8 @@ _URL = re.compile(r"https?://\S+", re.I)
 
 # Metadata keys in tool JSON that must not pollute telemetry numbers/dates (ISS-009).
 _META_KEYS = frozenset({
-    "source", "url", "series", "rule", "note", "cause", "is_updated_tz",
-    "description", "descriptions", "trigger_tool_url", "warning",
+    "source", "series", "note", "cause", "is_updated_tz",
+    "descriptions", "warning",
 })
 
 # The lookbehinds exclude ISO-8601 UTC offsets like +01:00 or -02:00. After a dash, a time with

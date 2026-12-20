@@ -172,9 +172,8 @@ def test_unset_is_time_is_not_reported_as_1970(monkeypatch):
     assert r["end_of_run"] is None and r["end_of_run_time"] is None
 
 
-def test_partition_absent_from_is_is_reported_as_not_running(monkeypatch):
-    """Reference example from CERN's instructions: when ATLAS is not in IS, the answer is
-    "The ATLAS partition is currently not running", not "unknown partition"."""
+def test_partition_absent_from_is_is_reported_as_unavailable(monkeypatch):
+    """Absent partitions must return available=False (never synthesized as running=False)."""
     monkeypatch.setattr(webis, "list_partitions", lambda: ["initial"])
 
     def no_object(*a):
@@ -183,12 +182,11 @@ def test_partition_absent_from_is_is_reported_as_not_running(monkeypatch):
     monkeypatch.setattr(webis, "get_object", no_object)
     for tool_name in ("get_run_state", "get_partition_overview"):
         r = call(tool_name, partition="ATLAS")
-        assert r["available"] is True and r["present_in_is"] is False
-        assert r["running"] is False and r["state"] is None
-        assert r["partition"] == "ATLAS"
+        assert r["available"] is False and r["reason"] == "partition_not_in_is"
+        assert "running" not in r and r["requested"] == "ATLAS"
         assert r["available_partitions"] == ["initial"]
 
-    # Other tools still refuse, with the partitions that are present.
+    # Other tools also refuse with partition_not_in_is and available_partitions.
     r = call("list_is_servers", partition="ATLAS")
     assert r["available"] is False and r["reason"] == "partition_not_in_is"
 
@@ -196,6 +194,28 @@ def test_partition_absent_from_is_is_reported_as_not_running(monkeypatch):
     for bad in ("", "example", "<partition>"):
         r = call("get_run_state", partition=bad)
         assert r["available"] is False and "running" not in r
+
+
+def test_get_run_state_and_overview_handle_possessives_typos_and_gibberish(monkeypatch):
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "ATLAS", "OLC"])
+    monkeypatch.setattr(webis, "get_object", lambda p, s, o: _state_obj("RUNNING"))
+
+    # Possessive wrapper normalizes cleanly to ATLAS
+    r_pos = call("get_run_state", partition="ATLAS's")
+    assert r_pos["available"] is True and r_pos["partition"] == "ATLAS"
+
+    # Close typos return possible_typo with suggestions and never synthesize running=False
+    for typo in ("ATLASs", "ATLS"):
+        for tool_name in ("get_run_state", "get_partition_overview"):
+            r = call(tool_name, partition=typo)
+            assert r["available"] is False and r["reason"] == "possible_typo"
+            assert r["suggestions"] == ["ATLAS"] and "running" not in r
+
+    # Short non-matching inputs return partition_not_in_is with no running key
+    for tool_name in ("get_run_state", "get_partition_overview"):
+        r = call(tool_name, partition="4")
+        assert r["available"] is False and r["reason"] == "partition_not_in_is"
+        assert "running" not in r and "suggestions" not in r
 
 
 def _state_obj(state):
@@ -236,7 +256,7 @@ def test_run_state_header_and_physics_standby_mode_follow_atlas_js(monkeypatch):
 
     monkeypatch.setattr(webis, "list_partitions", lambda: ["initial"])
     r = call("get_run_state", partition="ATLAS")
-    assert r["header"] == "ATLAS is not running (RC state=NONE)"
+    assert r["available"] is False and r["reason"] == "partition_not_in_is" and "running" not in r
 
 
 def test_controller_counts_are_not_totals_when_only_some_controllers_were_read(monkeypatch):
@@ -259,3 +279,32 @@ def test_controller_counts_are_not_totals_when_only_some_controllers_were_read(m
 
     r = call("get_controllers", partition="ATLAS", name_contains=names[-1])
     assert r["complete"] is True and r["faulted_count"] == 1
+
+
+def test_parallel_daq1_tools_record_worker_webis_queries(monkeypatch):
+    from tdaq_common import servers as common_servers
+
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "ATLAS"])
+
+    def fake_obj(p, s, o):
+        common_servers.record_query("webis", f"http://127.0.0.1:8080/info/current/{p}/is/{s}/{s}.{o}?format=json")
+        return _state_obj("RUNNING")
+
+    monkeypatch.setattr(webis, "get_object", fake_obj)
+    r_parts = call("list_partitions", include_states=True)
+    part_urls = sorted(q["url"] for q in r_parts.get("_debug_queries", []))
+    assert len(part_urls) == 2
+    assert any("/ATLAS/" in u for u in part_urls) and any("/initial/" in u for u in part_urls)
+
+    monkeypatch.setattr(
+        webis,
+        "list_objects",
+        lambda p, s: [
+            {"name": "RunCtrl.RootController", "type": "RCStateInfo", "time": "20/11/26 10:00:00"},
+            {"name": "RunCtrl.HLT", "type": "RCStateInfo", "time": "20/11/26 10:00:00"},
+        ],
+    )
+    r_ctls = call("get_controllers", partition="ATLAS")
+    ctl_urls = sorted(q["url"] for q in r_ctls.get("_debug_queries", []))
+    assert len(ctl_urls) == 2
+    assert any("RunCtrl.HLT" in u for u in ctl_urls) and any("RunCtrl.RootController" in u for u in ctl_urls)

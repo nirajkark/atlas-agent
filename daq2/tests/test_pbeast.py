@@ -25,3 +25,7 @@ def test_series_id_rejects_semicolon_and_whitespace():
     )
     with pytest.raises(PBeastError):
         pbeast.series_id("ATLAS", "RCStateInfo", "state", "a;b")
+    for bad_obj in ("RunCtrl.Root Controller", "a\tb", "a\nb", "a\r\nb", " leading"):
+        with pytest.raises(PBeastError) as exc:
+            pbeast.series_id("ATLAS", "RCStateInfo", "state", bad_obj)
+        assert exc.value.code == "bad_name"

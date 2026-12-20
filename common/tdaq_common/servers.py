@@ -11,6 +11,7 @@ Every tool registered with `read_only_tool`:
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import functools
 import inspect
 import json
@@ -27,6 +28,7 @@ MAX_KEYS = 100          # keys per dict
 MAX_BYTES = 65536       # total serialized JSON byte cap per tool reply
 
 _LOG_LOCK = threading.Lock()
+_QUERY_LOCK = threading.Lock()
 _QUERY_TLS = threading.local()
 
 
@@ -38,7 +40,8 @@ def record_query(service: str, url: str) -> None:
     """Record a backend HTTP GET URL executed during the current tool call (for `-v` debug)."""
     buf = getattr(_QUERY_TLS, "items", None)
     if buf is not None:
-        buf.append({"service": service, "url": url})
+        with _QUERY_LOCK:
+            buf.append({"service": service, "url": url})
 
 
 def query_buffer():
@@ -49,6 +52,24 @@ def query_buffer():
 def bind_query_buffer(buf) -> None:
     """Make queries recorded in this worker thread go to `buf` (the calling tool's list)."""
     _QUERY_TLS.items = buf
+
+
+def parallel_map(keys, fn, max_workers: int = 6) -> dict:
+    """Apply `fn` to each key in parallel, preserving input order and `-v` query recording."""
+    keys = list(keys)
+    if len(keys) <= 1:
+        return {k: fn(k) for k in keys}
+    buf = query_buffer()
+
+    def _run(k):
+        bind_query_buffer(buf)
+        try:
+            return fn(k)
+        finally:
+            bind_query_buffer(None)
+
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(keys))) as pool:
+        return dict(zip(keys, pool.map(_run, keys)))
 
 
 def _pop_queries() -> list[dict]:
@@ -95,7 +116,6 @@ def _enforce_byte_cap(v, max_bytes: int = MAX_BYTES):
     return {
         "available": v.get("available", True),
         "reason": v.get("reason"),
-        "conclusion": v.get("conclusion"),
         "source": v.get("source"),
         "_truncated_bytes": len(raw.encode("utf-8")),
         "note": f"reply exceeded {max_bytes} bytes and was truncated; narrow your query.",

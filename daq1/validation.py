@@ -7,6 +7,7 @@ from tdaq_common import validation as common_val
 import webis
 
 NOT_IN_IS = "partition_not_in_is"
+POSSIBLE_TYPO = "possible_typo"
 
 
 def resolve_partition(partition: str) -> tuple[str | None, dict | None]:
@@ -14,27 +15,43 @@ def resolve_partition(partition: str) -> tuple[str | None, dict | None]:
 
     Returns `(canonical_partition, None)` on match, or `(None, error_dict)` listing real partitions.
     """
-    cleaned, err = common_val.validate_required_arg(partition, "partition")
+    normalized = common_val.normalize_name(partition) if isinstance(partition, str) else partition
+    cleaned, err = common_val.validate_required_arg(normalized, "partition")
     if err is not None:
         try:
             real = webis.list_partitions()
-            return common_val.match_against_list(partition, real, "partition")
+            return common_val.match_against_list(normalized, real, "partition")
         except webis.WebisError:
             return None, err
 
     real = webis.list_partitions()
     part, err = common_val.match_against_list(cleaned, real, "partition")
     if err is not None and err["reason"] == "invalid_partition":
-        # A real-looking name that Webis does not list: the partition is not present in IS now.
-        # That is a valid answer for status questions (the Run Status page shows "not running"),
-        # so it gets its own reason instead of "invalid".
-        err = {
-            **err,
-            "reason": NOT_IN_IS,
-            "requested": cleaned,
-            "detail": (f"Partition {cleaned!r} is not present in IS (Webis) now. If the name looks "
-                       "misspelled, ask the user which of available_partitions they mean."),
-        }
+        suggestions = common_val.closest_matches(cleaned, real, max_distance=2)
+        if suggestions:
+            err = {
+                "available": False,
+                "reason": POSSIBLE_TYPO,
+                "requested": cleaned,
+                "suggestions": suggestions,
+                "available_partitions": real[:50],
+                "total_available": len(real),
+                "truncated": len(real) > 50,
+                "detail": (
+                    f"Partition {cleaned!r} was not found in IS. "
+                    f"Did you mean {', '.join(suggestions)}?"
+                ),
+            }
+        else:
+            err = {
+                "available": False,
+                "reason": NOT_IN_IS,
+                "requested": cleaned,
+                "available_partitions": real[:50],
+                "total_available": len(real),
+                "truncated": len(real) > 50,
+                "detail": f"Partition {cleaned!r} is not currently present in IS (Webis).",
+            }
     return part, err
 
 

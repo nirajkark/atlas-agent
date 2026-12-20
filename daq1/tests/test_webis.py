@@ -45,3 +45,21 @@ def test_get_json_handles_http_error_and_records_query(monkeypatch):
     with pytest.raises(webis.WebisError) as exc:
         webis.list_servers("NOPE")
     assert exc.value.code == "invalid_partition"
+
+
+def test_webis_url_is_lazy_and_object_url_reports_real_invalid_object(monkeypatch):
+    monkeypatch.setenv("WEBIS_URL", "http://webis-env.cern.ch:9090/")
+    assert webis.webis_url() == "http://webis-env.cern.ch:9090"
+    assert webis.object_url("ATLAS", "RunCtrl", "RootController").startswith(
+        "http://webis-env.cern.ch:9090/info/current/ATLAS/"
+    )
+
+    # Monkeypatching webis.WEBIS_URL continues to work cleanly too
+    monkeypatch.setattr(webis, "WEBIS_URL", "http://webis-patched.cern.ch:8081/")
+    assert webis.webis_url() == "http://webis-patched.cern.ch:8081"
+
+    for bad_obj in ("bad/obj", "..", "a?x=1"):
+        with pytest.raises(webis.WebisError) as exc:
+            webis.object_url("ATLAS", "RunCtrl", bad_obj)
+        assert exc.value.code == "invalid_name"
+        assert repr(bad_obj) in exc.value.description

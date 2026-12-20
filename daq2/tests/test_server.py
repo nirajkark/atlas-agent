@@ -133,11 +133,11 @@ def test_get_rc_commands_merges_transitions_and_commands(monkeypatch):
 
 
 def test_queries_made_in_worker_threads_reach_the_verbose_log():
-    """`-v` must print every P-BEAST query, also those made by `_parallel_map` worker threads."""
+    """`-v` must print every P-BEAST query, also those made by `parallel_map` worker threads."""
     from tdaq_common import servers as cs
 
     cs._reset_queries()
-    server._parallel_map(["a", "b", "c"], lambda k: cs.record_query("pbeast", f"q-{k}"))
+    cs.parallel_map(["a", "b", "c"], lambda k: cs.record_query("pbeast", f"q-{k}"))
     got = sorted(q["url"] for q in cs._pop_queries())
     assert got == ["q-a", "q-b", "q-c"]
 

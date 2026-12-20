@@ -52,3 +52,50 @@ def test_prompt_counts_a_bare_partition_name_as_naming_it():
 def test_prompt_includes_the_tdaq_vocabulary():
     from tdaq_common.vocabulary import VOCABULARY
     assert agent.SYSTEM_PROMPT.endswith(VOCABULARY)
+
+
+def test_missing_timezone_gate_and_history_followup_in_daq2():
+    fake = FakeAgent("Should not run on Turn 1")
+    history = []
+    q1 = "Was ATLAS running at 08:00 on 20 October 2025?"
+    r1 = asyncio.run(agent.answer(fake, q1, history=history))
+    assert fake.calls == 0
+    assert "CERN local time" in r1 and "UTC" in r1
+    assert agent.record_history_turn(history, q1, r1) is True
+    assert len(history) == 2
+
+    # Turn 2: user specifies timezone; gate passes through to the LLM with Turn-1 history
+    class FollowUpAgent:
+        def __init__(self):
+            self.calls = 0
+            self.seen_messages = None
+
+        async def ainvoke(self, state):
+            self.calls += 1
+            self.seen_messages = state["messages"]
+            return {"messages": [*state["messages"], AIMessage("Checking ATLAS at 08:00 CERN time.")]}
+
+    f2 = FollowUpAgent()
+    r2 = asyncio.run(agent.answer(f2, "CERN time", history=history))
+    assert f2.calls == 1 and "08:00 CERN time" in r2
+    assert f2.seen_messages[0]["content"] == q1
+    assert f2.seen_messages[-1]["content"] == "CERN time"
+
+    # Explicit timezone on Turn 1 passes through immediately
+    f3 = FakeAgent("Which partition?")
+    r3 = asyncio.run(agent.answer(f3, "Was it running at 08:00 UTC on 20 October 2025?"))
+    assert f3.calls == 1 and r3 == "Which partition?"
+
+
+def test_daq2_record_history_turn_filters_bad_replies_without_live_stamp():
+    hist = []
+    assert agent.record_history_turn(hist, "q1", "[No answer: timeout]") is False
+    assert agent.record_history_turn(hist, "q2", "[Unverified: no P-BEAST data was queried]\nATLAS was RUNNING.") is False
+    assert agent.record_history_turn(hist, "q3", "ATLAS was RUNNING.\n\n[Check: not found: 999]") is False
+    assert hist == []
+
+    assert agent.record_history_turn(hist, "q4", "ATLAS was RUNNING at 2025-10-20 08:00:00 CEST.") is True
+    assert hist == [
+        {"role": "user", "content": "q4"},
+        {"role": "assistant", "content": "ATLAS was RUNNING at 2025-10-20 08:00:00 CEST."},
+    ]

@@ -89,6 +89,7 @@ POLICY = checks.Policy(
     ),
     malformed_hint="Use exact tool names and valid JSON arguments.",
     grounding=os.environ.get("TDAQ_GROUNDING", "mark"),
+    pre_check=validation.missing_timezone_gate,
 )
 
 TRACE = Trace(model="")
@@ -116,6 +117,19 @@ async def answer(agent, question: str, trace: Trace | None = None,
     res = await checks.run(agent, question, POLICY, history=history)
     trace.write(question, res)
     return res.text
+
+
+def record_history_turn(history: list[dict], question: str, reply: str) -> bool:
+    """Append `(question, reply)` to `history` if the reply is safe to retain."""
+    if not checks.should_save_to_history(reply):
+        return False
+    history.extend([
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": reply},
+    ])
+    if len(history) > 2 * MAX_HISTORY_TURNS:
+        history[:] = history[-2 * MAX_HISTORY_TURNS:]
+    return True
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -166,13 +180,8 @@ async def main():
             if q:
                 reply = await answer(agent, q, history=history if use_history else None)
                 print(reply)
-                if use_history and not reply.startswith("[No answer"):
-                    history.extend([
-                        {"role": "user", "content": q},
-                        {"role": "assistant", "content": reply},
-                    ])
-                    if len(history) > 2 * MAX_HISTORY_TURNS:
-                        history[:] = history[-2 * MAX_HISTORY_TURNS:]
+                if use_history:
+                    record_history_turn(history, q, reply)
 
 
 if __name__ == "__main__":

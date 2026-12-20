@@ -17,7 +17,31 @@ def test_resolve_partition_is_case_insensitive_and_rejects_unknown(monkeypatch):
 
     part, err = validation.resolve_partition("4")
     assert part is None and err["reason"] == "partition_not_in_is"
+    assert err["available"] is False
     assert err["available_partitions"] == ["initial", "ATLAS"]
+    assert "suggestions" not in err
+
+
+def test_resolve_partition_normalizes_possessives_and_guards_typos(monkeypatch):
+    monkeypatch.setattr(webis, "list_partitions", lambda: ["initial", "ATLAS", "OLC"])
+
+    for possessive in ("ATLAS's", "ATLAS\u2019s", "  atlas's  "):
+        part, err = validation.resolve_partition(possessive)
+        assert part == "ATLAS" and err is None
+
+    for typo in ("ATLASs", "ATLS", "atls"):
+        part, err = validation.resolve_partition(typo)
+        assert part is None and err["available"] is False
+        assert err["reason"] == "possible_typo"
+        assert err["suggestions"] == ["ATLAS"]
+        assert "Did you mean ATLAS?" in err["detail"]
+        assert err["available_partitions"] == ["initial", "ATLAS", "OLC"]
+
+    # Tiny inputs must not falsely suggest short partition names like OLC
+    part, err = validation.resolve_partition("4")
+    assert part is None and err["available"] is False
+    assert err["reason"] == "partition_not_in_is"
+    assert "suggestions" not in err
 
 
 def test_resolve_server_requires_explicit_server_and_matches_case_insensitively(monkeypatch):

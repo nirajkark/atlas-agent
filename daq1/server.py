@@ -9,7 +9,6 @@ Webis listings ignoring case, and refuses empty or placeholder arguments before 
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import os
 import re
@@ -194,11 +193,7 @@ def list_partitions(name_contains: str = "", include_states: bool = False) -> di
         return {"available": True, "partitions": matched, "total": len(matched), "note": note}
 
     checked = matched[:MAX_PARTITIONS_CHECKED]
-    if len(checked) <= 1:
-        summaries = [_partition_state_summary(p) for p in checked]
-    else:
-        with ThreadPoolExecutor(max_workers=min(6, len(checked))) as pool:
-            summaries = list(pool.map(_partition_state_summary, checked))
+    summaries = list(common_servers.parallel_map(checked, _partition_state_summary).values())
 
     running = [s for s in summaries if s["running"] is True]
     not_running = [s for s in summaries if s["running"] is False]
@@ -356,36 +351,17 @@ def _run_state_for(part: str) -> dict:
     }
 
 
-def _not_in_is(err: dict) -> dict:
-    """Status of a partition that Webis does not list: it has no Run Control state, so it is not
-    running. `ATLAS.js` shows an empty state as NONE: "ATLAS is not running (RC state=NONE)"."""
-    name = str(err.get("requested") or "")
-    return {
-        "partition": name,
-        "available": True,
-        "present_in_is": False,
-        "header": _header(name, None),
-        "state": None,
-        "running": False,
-        "detail": (f"Partition {name!r} is not present in IS (Webis) now, so it has no Run Control "
-                   "state and is not running. If the name looks misspelled, ask the user which of "
-                   "available_partitions they mean."),
-        "available_partitions": err.get("available_partitions", []),
-        "total_available": err.get("total_available"),
-    }
-
-
 @tool
 def get_run_state(partition: str) -> dict:
     """Current Run Control state of a partition, with the Run Status page `header` sentence and,
     when RUNNING, the Physics/StandBy `mode` (`state`, `busy`, `fault`, `current_transition`,
     `last_transition`, `last_cmd`, `transition_time`, `error_reasons`, `bad_children`, `is_updated`).
-    `partition` is required and matched case-insensitively. A partition not present in IS is
-    reported as not running.
+    `partition` is required and matched case-insensitively. Returns `available=false` when the
+    partition is missing, possibly misspelled, or not currently present in IS.
     """
     part, err = validation.resolve_partition(partition)
     if err is not None:
-        return _not_in_is(err) if err["reason"] == validation.NOT_IN_IS else err
+        return err
     return _run_state_for(part)
 
 
@@ -442,11 +418,7 @@ def get_controllers(partition: str, name_contains: str = "",
             "is_updated_time": is_instant(o["updated"]),
         }
 
-    if len(checked) <= 1:
-        rows = [_read_one(n) for n in checked]
-    else:
-        with ThreadPoolExecutor(max_workers=min(6, len(checked))) as pool:
-            rows = list(pool.map(_read_one, checked))
+    rows = list(common_servers.parallel_map(checked, _read_one).values())
 
     faulted = [r for r in rows if r.get("fault") is True]
     busy_rows = [r for r in rows if r.get("busy") is True]
@@ -638,10 +610,11 @@ def get_event_counters(partition: str) -> dict:
 @tool
 def get_partition_overview(partition: str) -> dict:
     """Combined snapshot of a partition: Run Control state, RunParams, and run timing.
-    A partition not present in IS is reported as not running."""
+    Returns `available=false` when the partition is missing, possibly misspelled, or not present in IS.
+    """
     part, err = validation.resolve_partition(partition)
     if err is not None:
-        return _not_in_is(err) if err["reason"] == validation.NOT_IN_IS else err
+        return err
     try:
         state = _run_state_for(part)
     except webis.WebisError as e:

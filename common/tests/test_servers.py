@@ -76,3 +76,29 @@ def test_trace_isolates_concurrent_async_tasks():
 
     a, b = asyncio.run(go())
     assert a == ["tool_A_1", "tool_A_2"] and b == ["tool_B_1", "tool_B_2"]
+
+
+def test_parallel_map_preserves_order_and_records_worker_debug_queries():
+    tool = servers.read_only_tool(FastMCP("t3"), Boom, lambda e: {"available": False, "reason": str(e)})
+
+    @tool
+    def fetch_many() -> dict:
+        out = servers.parallel_map(["c", "a", "b"], lambda k: (
+            servers.record_query("webis", f"http://webis/{k}"),
+            k.upper(),
+        )[1])
+        return {"available": True, "order": list(out.keys()), "values": out}
+
+    res = fetch_many()
+    assert res["order"] == ["c", "a", "b"]
+    assert res["values"] == {"c": "C", "a": "A", "b": "B"}
+    urls = sorted(q["url"] for q in res["_debug_queries"])
+    assert urls == ["http://webis/a", "http://webis/b", "http://webis/c"]
+    assert servers.query_buffer() is None
+
+
+def test_enforce_byte_cap_has_no_dead_conclusion_key():
+    huge = {"available": True, "reason": "ok", "source": "http://x", "payload": {"k": "x" * 1000}}
+    capped = servers._enforce_byte_cap(huge, max_bytes=50)
+    assert "conclusion" not in capped
+    assert capped["available"] is True and capped["source"] == "http://x"

@@ -14,9 +14,6 @@ _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 # DefaultRootController, the only RCStateInfo object there (P-BEAST, 2026-12-10).
 ROOT_CONTROLLER = {"initial": "DefaultRootController"}
 
-# Partitions where RUNNING means "the services run", not "ATLAS takes data".
-SERVICE_PARTITIONS = ("initial", "initialL1CT", "OLC")
-
 
 def root_controller(partition: str) -> str:
     """Name of the top run controller, without the RunCtrl. prefix."""

@@ -39,6 +39,110 @@ _QUESTION_LINE = re.compile(
     re.I,
 )
 
+_WEIRD_SPACES = re.compile(r"[\u00a0\u2007\u2009\u202f\u200b\ufeff]+")
+_UNICODE_APOSTROPHES = re.compile(r"[\u2018\u2019\u02bc\u2032]")
+_TRAILING_POSSESSIVE = re.compile(r"'[sS]$")
+
+TIMEZONE_GATE_REPLY = (
+    "Please specify whether that time is in CERN local time (Europe/Zurich) or UTC."
+)
+_CLOCK_COLON = re.compile(
+    r"(?:(?<=\d[Tt])|(?<![A-Za-z0-9_.+-]))(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])"
+)
+_CLOCK_AMPM = re.compile(
+    r"\b(?:1[0-2]|0?[1-9])(?:[:.][0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)\b",
+    re.I,
+)
+_CLOCK_DOT = re.compile(
+    r"\b(?:at|from|to|until|since|around|after|before|between)\s+"
+    r"(?:[01]?\d|2[0-3])\.[0-5]\d\b"
+    r"(?!\s*(?:%|hz|khz|mhz|gb/s|mb/s|b/s|gev|ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)\b)",
+    re.I,
+)
+_EXPLICIT_TZ = re.compile(
+    r"\b(?:UTC|GMT|CEST|CET|CERN|Geneva|Zurich|Europe/Zurich)\b"
+    r"|\d:[0-5]\d(?::[0-5]\d)?(?:\.\d+)?\s*[Zz]\b"
+    r"|\+(?:[01]\d|2[0-3]):?[0-5]\d\b"
+    r"|(?:\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?|\s|^)-(?:[01]\d|2[0-3]):?[0-5]\d\b",
+    re.I,
+)
+
+def normalize_name(value: str) -> str:
+    """Clean Unicode spaces/apostrophes and trailing possessive suffixes (e.g. "ATLAS's" -> "ATLAS")."""
+    s = _WEIRD_SPACES.sub(" ", value)
+    s = _UNICODE_APOSTROPHES.sub("'", s).strip()
+    s = _TRAILING_POSSESSIVE.sub("", s).strip("'").strip()
+    return s
+
+
+def edit_distance(a: str, b: str) -> int:
+    """Pure-Python Levenshtein edit distance between two strings."""
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        curr = [i]
+        for j, cb in enumerate(b, 1):
+            cost = 0 if ca == cb else 1
+            curr.append(min(curr[-1] + 1, prev[j] + 1, prev[j - 1] + cost))
+        prev = curr
+    return prev[-1]
+
+
+def closest_matches(name: str, candidates: Sequence[str], max_distance: int = 2) -> list[str]:
+    """Return candidate names within Levenshtein `max_distance` (case-insensitive).
+
+    Guards against noisy suggestions on very short inputs (length < 3).
+    """
+    target = normalize_name(name).lower()
+    if len(target) < 3:
+        return []
+    scored: list[tuple[int, str]] = []
+    for cand in candidates:
+        clow = cand.lower()
+        limit = min(max_distance, 1 if min(len(target), len(clow)) <= 3 else max_distance)
+        if abs(len(target) - len(clow)) > limit:
+            continue
+        dist = edit_distance(target, clow)
+        if 0 < dist <= limit:
+            scored.append((dist, cand))
+    scored.sort(key=lambda item: (item[0], item[1].lower()))
+    return [cand for _, cand in scored]
+
+
+def _msg_text(msg) -> str:
+    if isinstance(msg, dict):
+        return str(msg.get("content") or "")
+    return str(getattr(msg, "content", "") or "")
+
+
+def _has_clock_time(text: str) -> bool:
+    return bool(_CLOCK_COLON.search(text) or _CLOCK_AMPM.search(text) or _CLOCK_DOT.search(text))
+
+
+def _has_explicit_timezone(text: str) -> bool:
+    return bool(_EXPLICIT_TZ.search(text))
+
+
+def missing_timezone_gate(question: str, history: Sequence[dict]) -> tuple[str, str] | None:
+    """Ask for a timezone before invoking the LLM when `question` gives a bare clock time."""
+    if not _has_clock_time(question):
+        return None
+    if _has_explicit_timezone(question):
+        return None
+    for msg in list(history)[-4:]:
+        text = _msg_text(msg)
+        if text == TIMEZONE_GATE_REPLY:
+            continue
+        if _has_explicit_timezone(text):
+            return None
+    return ("timezone_gate", TIMEZONE_GATE_REPLY)
+
+
 def is_placeholder(value: str) -> bool:
     """True when `value` looks like an empty or dummy placeholder argument."""
     s = value.strip()

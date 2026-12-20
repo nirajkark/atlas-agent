@@ -67,3 +67,29 @@ def test_known_partitions_reads_the_list_partitions_tool():
 def test_prompt_includes_the_tdaq_vocabulary():
     from tdaq_common.vocabulary import VOCABULARY
     assert agent.SYSTEM_PROMPT.endswith(VOCABULARY)
+
+
+def test_prompt_rule_7_covers_typos_and_absent_partitions():
+    assert "possible_typo" in agent.SYSTEM_PROMPT
+    assert "partition_not_in_is" in agent.SYSTEM_PROMPT
+
+
+def test_record_history_turn_filters_bad_replies_and_stamps_live_snapshots():
+    from datetime import datetime, timezone
+
+    hist = []
+    now = datetime(2026, 12, 20, 9, 15, 0, tzinfo=timezone.utc)
+
+    assert agent.record_history_turn(hist, "q1", "[No answer: timeout]", now=now) is False
+    assert agent.record_history_turn(hist, "q2", "[Unverified: no IS data was queried]\nATLAS is RUNNING.", now=now) is False
+    assert agent.record_history_turn(hist, "q3", "ATLAS is RUNNING.\n\n[Check: not found: 999]", now=now) is False
+    assert hist == []
+
+    clean_reply = "ATLAS is running in Physics mode."
+    assert agent.record_history_turn(hist, "Is ATLAS running?", clean_reply, now=now) is True
+    assert len(hist) == 2
+    assert hist[0] == {"role": "user", "content": "Is ATLAS running?"}
+    assert hist[1]["role"] == "assistant"
+    assert hist[1]["content"].startswith(clean_reply)
+    assert "[Live snapshot at 2026-12-20 10:15:00 CET" in hist[1]["content"]
+    assert "call a tool to re-check current status]" in hist[1]["content"]

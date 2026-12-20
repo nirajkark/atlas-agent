@@ -7,7 +7,6 @@ default to ATLAS) and validates partition and IS class names case-insensitively 
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from fastmcp import FastMCP
@@ -24,63 +23,23 @@ import validation
 mcp = FastMCP("ATLAS TDAQ DAQ-2 (Archived IS via P-BEAST)")
 
 MAX_LIST = 100
-MAX_LISTED = 100
 MAX_SEGMENTS = 50
 MAX_SEGMENTS_HARD = 500
 MAX_CONTROLLERS = 100           # no regex query over more run controllers than this
 MAX_SHOWN_NAMES = 30            # real controller names offered when asking the user to pick one
 MAX_STREAMS = 50
 LAST_N_MAX_CHUNKS = 6           # at most 6 readSeries calls of <= 2 h each for last_n
-# prevInterval of the newest-point lookup for last_n: ONE call that returns only the last point, so
-# a long reach costs one request. 30 days found nothing for ATLAS on the testbed archive, whose
-# newest ATLAS data was 5 months old ("last 10 transitions" answered "no data").
-LAST_N_LOOKBACK_DAYS = 365
-VALUE_LOOKBACK_DAYS = 30        # value in force for run/LHC values (a run or a fill is far shorter)
+LAST_N_LOOKBACK_DAYS = 30       # prevInterval of the newest-point lookup (one call)
 
 LOOK_BACK = timedelta(minutes=15)
 RATE_LOOK_BACK = timedelta(minutes=2)
-# Run and LHC values (run number, stable-beams flag, beam energy) are archived when they change, so
-# the value in force can be hours old (a run or a beam fill lasts many hours). Find it with one
-# prevInterval call.
-RUN_PREV = VALUE_LOOKBACK_DAYS * 86400
+RUN_PREV = int(timeutil.MAX_WINDOW.total_seconds())
 NO_RUN_STATES = ("NONE", "INITIAL", "CONFIGURED", "CONNECTED")
 
 tool = common_servers.read_only_tool(mcp, PBeastError, lambda e: e.as_dict())
 
 
 # ---------------------------------------------------------------- helpers
-
-def _parallel_map(keys, fn, max_workers: int = 6) -> dict:
-    keys = list(keys)
-    if len(keys) <= 1:
-        return {k: fn(k) for k in keys}
-    buf = common_servers.query_buffer()
-
-    def run(k):
-        # Worker threads have their own thread-local query list; point it at the tool's list
-        # so `-v` shows every P-BEAST query, not only those made on the calling thread.
-        common_servers.bind_query_buffer(buf)
-        try:
-            return fn(k)
-        finally:
-            common_servers.bind_query_buffer(None)
-
-    with ThreadPoolExecutor(max_workers=min(max_workers, len(keys))) as pool:
-        return dict(zip(keys, pool.map(run, keys)))
-
-
-def _object_name(item: dict) -> str:
-    """IS object name of one series in a `readSeries` reply.
-
-    P-BEAST names each series in `tags.object` and `label` (e.g. "RunCtrl.RootController");
-    there is no `target` field. Reading `target` crashed every regexp query (KeyError).
-    """
-    tags = item.get("tags") if isinstance(item.get("tags"), dict) else {}
-    name = tags.get("object") or item.get("label")
-    if isinstance(name, str) and name:
-        return name
-    raise PBeastError("bad_response", "readSeries returned a series without an object name")
-
 
 def _filtered(names: list[str], needle: str) -> dict:
     q = (needle or "").strip().lower()
@@ -263,9 +222,9 @@ def _series_reply(partition: str, cls: str, attr: str, obj: str,
 def get_series(partition: str, start: str, end: str, timezone: str = "", name: str = "",
                is_class: str = "", attribute: str = "", object_name: str = "",
                limit: int = MAX_SEGMENTS) -> dict:
-    """Raw archived values of one series in `[start, end]` (at most 2 h, up to `limit` = 500
-    points): either a named series from `list_known_series` (`name`) or any IS attribute
-    (`is_class`, `attribute`, `object_name`)."""
+    """Raw archived values in `[start, end]` (max 2h; limit up to 500) of either a named series
+    from `list_known_series` (`name`) or any IS attribute (`is_class`, `attribute`, `object_name`).
+    """
     sname = (name or "").strip()
     if sname:
         if sname in catalog.CONDITIONS:
@@ -302,42 +261,23 @@ def get_series(partition: str, start: str, end: str, timezone: str = "", name: s
 
 # ---------------------------------------------------------------- Run Control state & transitions
 
-def _state_at_summary(part: str, t: datetime, at, nxt: datetime | None, look_ahead_minutes: int,
-                      mode: str | None = None) -> str:
+def _state_at_summary(part: str, t: datetime, at, nxt: datetime | None, look_ahead_minutes: int) -> str:
     """One plain sentence that answers "was it running at T?", including the next RUNNING entry."""
     when = timeutil.describe(t)["cern_local"]
     if not at.known:
         return f"The Run Control state of {part} at {when} is not known from the archive ({at.reason})."
     if at.value == "RUNNING":
-        return (f"{part} was RUNNING in {mode} mode at {when}." if mode
-                else f"{part} was RUNNING at {when} (Physics/StandBy mode unknown).")
+        return f"{part} was RUNNING at {when}."
     head = f"{part} was not running at {when} (state {at.value})"
     if nxt is not None:
         return f"{head}; it entered RUNNING at {timeutil.describe(nxt)['cern_local']}."
     return f"{head}; no change to RUNNING is archived in the following {look_ahead_minutes} minutes."
 
 
-def _mode_at(part: str, t: datetime) -> dict:
-    """Physics/StandBy mode of a RUNNING partition, as the Run Status page header gives it
-    (`ATLAS.js` printHeader: `RunParams.Ready4Physics.ready4physics` true -> Physics, else StandBy)."""
-    try:
-        segs, src = _load(part, *catalog.series("ready4physics", part), t - LOOK_BACK,
-                          t + timedelta(seconds=1), prev=RUN_PREV)
-    except PBeastError as e:
-        return {"mode": None, "mode_note": f"Ready4Physics not read ({e.code}): mode unknown"}
-    at = series.value_at(segs, t)
-    if not at.known:
-        return {"mode": None, "mode_note": f"Ready4Physics: {at.reason}; mode unknown"}
-    physics = at.value in (1, True) or str(at.value).strip().lower() in ("1", "true")
-    return {"mode": "Physics" if physics else "StandBy", "ready4physics": at.value,
-            "ready4physics_published": _published(at), "ready4physics_series": src["series"]}
-
-
 @tool
 def get_state_at(partition: str, time: str, timezone: str = "",
                  look_ahead_minutes: int = 60) -> dict:
-    """Archived Run Control state of `partition` at a point in time, plus next RUNNING entry and,
-    when RUNNING, the Physics/StandBy mode."""
+    """Archived Run Control state of `partition` at a point in time, plus next RUNNING entry."""
     part, err = validation.resolve_partition(partition)
     if err is not None:
         return err
@@ -346,15 +286,13 @@ def get_state_at(partition: str, time: str, timezone: str = "",
         raise PBeastError("bad_window", "look_ahead_minutes must not be negative")
     at, segs, src = _state_at(part, t, timedelta(minutes=look_ahead_minutes))
     nxt = series.next_entry(segs, t, "RUNNING")
-    mode = _mode_at(part, t) if at.known and at.value == "RUNNING" else {}
     return {
-        "summary": _state_at_summary(part, t, at, nxt, look_ahead_minutes, mode.get("mode")),
+        "summary": _state_at_summary(part, t, at, nxt, look_ahead_minutes),
         "partition": part,
         "available": at.known,
         "time": timeutil.describe(t),
         "state": at.value,
         "running": (at.value == "RUNNING") if at.known else None,
-        **mode,
         "basis": at.reason,
         **_published(at),
         "next_running": timeutil.describe(nxt) if nxt else None,
@@ -422,17 +360,17 @@ def _collect_last_n_changes(part: str, cls: str, attr: str, obj: str,
 @tool
 def get_state_transitions(partition: str, start: str = "", end: str = "",
                           timezone: str = "", last_n: int | None = None) -> dict:
-    """Run Control state transitions of `partition`: either all in a time window (`start`, `end`, at
-    most 2 h), or the last N (`last_n`), counted within `[start, end]` if given, otherwise back from
-    `end` or from the partition's newest archived state.
+    """Run Control state transitions for `partition`: supports BOTH a time interval (`start`, `end`,
+    max 2h) AND the last N transitions (`last_n`, either within `[start, end]` or searching back
+    from `end` or the partition's own newest archived RC state).
     """
     part, err = validation.resolve_partition(partition)
     if err is not None:
         return err
 
     if last_n is not None:
-        if isinstance(last_n, bool) or not isinstance(last_n, int) or last_n < 1 or last_n > MAX_LISTED:
-            raise PBeastError("bad_request", f"last_n must be an integer between 1 and {MAX_LISTED}")
+        if isinstance(last_n, bool) or not isinstance(last_n, int) or last_n < 1 or last_n > MAX_LIST:
+            raise PBeastError("bad_request", f"last_n must be an integer between 1 and {MAX_LIST}")
 
     has_start = bool((start or "").strip())
     has_end = bool((end or "").strip())
@@ -446,8 +384,8 @@ def get_state_transitions(partition: str, start: str = "", end: str = "",
             selected = ch[-last_n:]
             truncated = False
         else:
-            selected = ch[:MAX_LISTED]
-            truncated = len(ch) > MAX_LISTED
+            selected = ch[:MAX_LIST]
+            truncated = len(ch) > MAX_LIST
         return {
             "partition": part,
             "available": bool(segs),
@@ -523,16 +461,15 @@ def get_rc_commands(partition: str, start: str = "", end: str = "",
     recorded on `partition`'s top controller (`RCStateInfo`), with timestamps.
 
     Supports both an interval (`start`, `end`, max 2h) and the last N commands (`last_n`).
-    `RCStateInfo` does not record who sent a command; the Run Control logs, ERS or the Access
-    Manager may.
+    Note: `RCStateInfo` does NOT record who sent a command (requires Run Control logs / ERS).
     """
     part, err = validation.resolve_partition(partition)
     if err is not None:
         return err
 
     if last_n is not None:
-        if isinstance(last_n, bool) or not isinstance(last_n, int) or last_n < 1 or last_n > MAX_LISTED:
-            raise PBeastError("bad_request", f"last_n must be an integer between 1 and {MAX_LISTED}")
+        if isinstance(last_n, bool) or not isinstance(last_n, int) or last_n < 1 or last_n > MAX_LIST:
+            raise PBeastError("bad_request", f"last_n must be an integer between 1 and {MAX_LIST}")
 
     has_start = bool((start or "").strip())
     has_end = bool((end or "").strip())
@@ -556,7 +493,7 @@ def get_rc_commands(partition: str, start: str = "", end: str = "",
                 if new_val:
                     events.append((t, kind, str(new_val), str(prev_val) if prev_val else None))
         events.sort(key=lambda x: x[0])
-        selected = events[-last_n:] if last_n is not None else events[:MAX_LISTED]
+        selected = events[-last_n:] if last_n is not None else events[:MAX_LIST]
         return {
             "partition": part,
             "controller": ctl_obj,
@@ -579,7 +516,7 @@ def get_rc_commands(partition: str, start: str = "", end: str = "",
         if has_end:
             anchor = _parse_past_instant(end, timezone)
         else:
-            newest_map = _parallel_map(
+            newest_map = common_servers.parallel_map(
                 ("lastTransitionName", "lastCmdName"),
                 lambda attr: _newest_point_before(
                     pbeast.series_id(part, "RCStateInfo", attr, ctl_obj), timeutil.now()
@@ -607,7 +544,7 @@ def get_rc_commands(partition: str, start: str = "", end: str = "",
             )
 
         # Fetch transitions (up to LAST_N_MAX_CHUNKS) and rare non-transition commands (up to 3 chunks) in parallel.
-        fetched = _parallel_map(
+        fetched = common_servers.parallel_map(
             (("transition", "lastTransitionName", LAST_N_MAX_CHUNKS),
              ("command", "lastCmdName", min(3, LAST_N_MAX_CHUNKS))),
             _fetch_kind,
@@ -706,7 +643,7 @@ def get_run_at(partition: str, time: str, timezone: str = "") -> dict:
         except PBeastError as e:
             return e.as_dict()
 
-    items = _parallel_map(
+    items = common_servers.parallel_map(
         ("run_number", "run_type", "recording_enabled", "lumiblock"), _read_run_field
     )
     return {
@@ -785,7 +722,7 @@ def get_rates_at(partition: str, time: str, timezone: str = "") -> dict:
         except PBeastError as e:
             return e.as_dict()
 
-    items = _parallel_map(catalog.RATES, _one)
+    items = common_servers.parallel_map(catalog.RATES, _one)
     return {
         "partition": part,
         "time": timeutil.describe(t),
@@ -835,13 +772,13 @@ def get_stream_rates_at(partition: str, time: str, timezone: str = "") -> dict:
         sid = pbeast.series_id(part, "SFOngCounters", attr, r"DF\.TopMIG-IS:HLT\.Counters\..*")
         out = {}
         for item in pbeast.read_series(sid, read_s, read_e, prev_seconds=60, regexp=True):
-            name = _object_name(item).removeprefix(prefix)
+            name = item["target"].split(".", 3)[-1].removeprefix(prefix)
             at = series.value_at(series.segments(series.points([item])), t)
             if at.known:
                 out[name] = at.value
         return out
 
-    fetched = _parallel_map(("WritingEventRate", "WritingDataRate"), _read_attr)
+    fetched = common_servers.parallel_map(("WritingEventRate", "WritingDataRate"), _read_attr)
     ev, bw = fetched["WritingEventRate"], fetched["WritingDataRate"]
     rows = [
         {"stream": name, "rate_hz": ev.get(name), "bandwidth_b_s": bw.get(name)}
@@ -865,7 +802,7 @@ def get_controllers_at(partition: str, time: str, timezone: str = "", controller
     `transition_time`, `last_transition`, `current_transition`).
 
     Pass `controller` (an object name such as 'RootController') to read one controller. Without
-    it, all controllers are read in one query; this assistant reads at most 100 controllers at once.
+    it, all controllers are read in one query, which this assistant refuses above 100 controllers.
     """
     part, err = validation.resolve_partition(partition)
     if err is not None:
@@ -888,7 +825,7 @@ def get_controllers_at(partition: str, time: str, timezone: str = "", controller
             at = series.value_at(segs, t)
             return {short: at.value} if at.known else {}
 
-        fetched = _parallel_map(attrs, _read_one)
+        fetched = common_servers.parallel_map(attrs, _read_one)
     else:
         # Count first (one cheap name lookup) and refuse a regex query over a big partition.
         names = pbeast.objects(part, "RCStateInfo", "state", read_s, read_e)
@@ -919,13 +856,13 @@ def get_controllers_at(partition: str, time: str, timezone: str = "", controller
             sid = pbeast.series_id(part, "RCStateInfo", attr, r"RunCtrl\..*")
             out = {}
             for item in pbeast.read_series(sid, read_s, read_e, prev_seconds=60, regexp=True):
-                name = _object_name(item).removeprefix("RunCtrl.")
+                name = item["target"].split(".", 3)[-1].removeprefix("RunCtrl.")
                 at = series.value_at(series.segments(series.points([item])), t)
                 if at.known:
                     out[name] = at.value
             return out
 
-        fetched = _parallel_map(attrs, _read_rc)
+        fetched = common_servers.parallel_map(attrs, _read_rc)
 
     all_names = sorted(set().union(*(d.keys() for d in fetched.values())))
     rows = [
@@ -1009,7 +946,7 @@ def get_lhc_at(time: str, timezone: str = "") -> dict:
         except PBeastError as e:
             return e.as_dict()
 
-    items = _parallel_map(catalog.CONDITIONS, _one)
+    items = common_servers.parallel_map(catalog.CONDITIONS, _one)
     return {
         "time": timeutil.describe(t),
         "available": any(v.get("available") for v in items.values()),

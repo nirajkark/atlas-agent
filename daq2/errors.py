@@ -6,9 +6,9 @@ ErrorCode = Literal[
     "bad_request", "auth_required", "forbidden", "not_found", "server_error", "unavailable",
     "timeout", "unreachable", "bad_ca_bundle", "bad_response", "bad_name", "ambiguous_series",
     "bad_time", "timezone_required", "bad_timezone", "ambiguous_time", "conflicting_timezone",
-    "bad_window", "future_time", "window_too_large", "not_recorded", "no_data",
-    "not_archived_yet", "too_many_objects", "unknown_series", "unknown_counter", "unknown_rate",
-    "unknown_metric", "no_active_run", "no_active_channels",
+    "bad_window", "future_time", "window_too_large", "no_data",
+    "too_many_objects", "unknown_series", "unknown_counter", "unknown_rate",
+    "no_active_run",
 ]
 
 

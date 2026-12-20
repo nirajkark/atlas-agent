@@ -19,9 +19,18 @@ from urllib.parse import quote
 import httpx
 from tdaq_common import servers as common_servers
 
-WEBIS_URL = os.environ.get("WEBIS_URL", "http://127.0.0.1:8080")
+DEFAULT_WEBIS_URL = "http://127.0.0.1:8080"
+_INITIAL_WEBIS_URL = os.environ.get("WEBIS_URL", DEFAULT_WEBIS_URL)
+WEBIS_URL = _INITIAL_WEBIS_URL
 DEFAULT_TIMEOUT = float(os.environ.get("WEBIS_TIMEOUT", "15.0"))
 LIST_OBJECTS_TIMEOUT = max(20.0, DEFAULT_TIMEOUT)
+
+
+def webis_url() -> str:
+    """Resolve the Webis base URL lazily from `$WEBIS_URL` (honoring `webis.WEBIS_URL` overrides)."""
+    if WEBIS_URL != _INITIAL_WEBIS_URL:
+        return WEBIS_URL.rstrip("/")
+    return os.environ.get("WEBIS_URL", DEFAULT_WEBIS_URL).rstrip("/")
 
 _ORIG_HTTPX_GET = httpx.get
 _POOL_LOCK = threading.Lock()
@@ -52,24 +61,21 @@ class WebisError(Exception):
 def _seg(value: str, what: str) -> str:
     """Validate and URL-encode a single Webis path segment (no path traversal or control chars)."""
     if not isinstance(value, str) or not value or value in (".", ".."):
-        raise WebisError("invalid_name", f"invalid {what}: {value!r}", WEBIS_URL)
+        raise WebisError("invalid_name", f"invalid {what}: {value!r}", webis_url())
     if any(ch in value for ch in ("/", "\\", "\x00", "\r", "\n", "?", "#")):
         raise WebisError(
             "invalid_name",
             f"{what} must not contain path separators or control chars: {value!r}",
-            WEBIS_URL,
+            webis_url(),
         )
     return quote(value, safe=":.-_")
 
 
 def object_url(partition: str, server: str, obj: str) -> str:
     p, s = _seg(partition, "partition"), _seg(server, "server")
-    if not isinstance(obj, str) or not obj or obj in (".", "..") or any(
-        ch in obj for ch in ("/", "\\", "\x00", "\r", "\n", "?", "#")
-    ):
-        _seg("", "object")
+    _seg(obj, "object")
     o = _seg(f"{server}.{obj}", "object")
-    return f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is/{s}/{o}"
+    return f"{webis_url()}/info/current/{p}/is/{s}/{o}"
 
 
 def parse_object(raw: list) -> dict:
@@ -131,21 +137,21 @@ def _list_of(raw, kind: type, url: str) -> list:
 
 def list_partitions(timeout: float | None = None) -> list[str]:
     """Names of all partitions currently known to IS/IPC."""
-    url = f"{WEBIS_URL.rstrip('/')}/info/current"
+    url = f"{webis_url()}/info/current"
     return _list_of(_get_json(url, DEFAULT_TIMEOUT if timeout is None else timeout), str, url)
 
 
 def list_servers(partition: str, timeout: float | None = None) -> list[dict]:
     """IS servers of a partition: [{name, owner, host, pid, time, ctime}, ...]."""
     p = _seg(partition, "partition")
-    url = f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is"
+    url = f"{webis_url()}/info/current/{p}/is"
     return _list_of(_get_json(url, DEFAULT_TIMEOUT if timeout is None else timeout), dict, url)
 
 
 def list_objects(partition: str, server: str, timeout: float | None = None) -> list[dict]:
     """Objects published in one IS server: [{name, type, time}, ...]."""
     p, s = _seg(partition, "partition"), _seg(server, "server")
-    url = f"{WEBIS_URL.rstrip('/')}/info/current/{p}/is/{s}"
+    url = f"{webis_url()}/info/current/{p}/is/{s}"
     return _list_of(_get_json(url, LIST_OBJECTS_TIMEOUT if timeout is None else timeout), dict, url)
 
 

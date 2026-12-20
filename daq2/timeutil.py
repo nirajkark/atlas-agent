@@ -132,14 +132,6 @@ def to_seconds(t: datetime) -> int:
     return int(t.timestamp())
 
 
-def to_seconds_ceil(t: datetime) -> int:
-    """Inclusive ceiling seconds for window ends with sub-second timestamps."""
-    import math
-    if t.tzinfo is None:
-        raise PBeastError("timezone_required", "to_seconds_ceil() requires a timezone-aware datetime")
-    return math.ceil(t.timestamp())
-
-
 def from_millis(ms: int) -> datetime:
     if isinstance(ms, bool) or not isinstance(ms, (int, float)):
         raise TypeError(f"milliseconds must be numeric, got {ms!r}")

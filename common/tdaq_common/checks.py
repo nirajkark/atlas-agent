@@ -13,6 +13,7 @@ Responsibilities:
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import re
@@ -33,13 +34,40 @@ TABLE_PASTE_REPLY = (
 CHECK_PREFIX = "[Check:"
 
 # A statement of TDAQ telemetry: a reply that makes one must rest on a tool call.
+_RC_STATES = (
+    r"RUNNING|INITIAL|CONFIGURED|CONNECTED|NONE|ABSENT|STOPPED|"
+    r"ROIBSTOPPED|DCSTOPPED|HLTSTOPPED|SFOSTOPPED|GTHSTOPPED"
+)
+_MD = r"[*`]*"
+_STATE_VERB = (
+    r"(?:\b(?:is|are|was|were|remains|remained|stayed|stays|"
+    r"(?:isn|aren|wasn|weren)['’]t)|['’]s)\b"
+)
+_OPT_MOD = rf"(?:\s+{_MD}(?:still|currently|now|already|not|no\s+longer)\b{_MD})*"
+_STATE_TARGET = (
+    rf"(?:{_MD}(?:{_RC_STATES})\b"
+    rf"|in\s+(?:the\s+)?{_MD}(?:{_RC_STATES})\b"
+    rf"|in\s+(?:{_MD}(?:a|an)\b{_MD}\s+)?{_MD}(?:fault|error)\b{_MD}(?:\s+state\b)?)"
+)
 _TELEMETRY_CLAIM = re.compile(
-    r"\b(?:is|are|was|were)\s+(?:currently\s+)?(?:not\s+)?(?:\*+)?(?:running|configured|"
-    r"connected|initial|stopped|in\s+(?:RUNNING|INITIAL|CONFIGURED|CONNECTED|NONE|fault))\b"
-    r"|\brun\s*(?:number|#)\s*\d+\b"
-    r"|\b\d+(?:\.\d+)?\s*(?:hz|khz|mhz|gb/s|mb/s|b/s|gev)\b",
+    rf"{_STATE_VERB}{_OPT_MOD}\s+{_STATE_TARGET}"
+    r"|\b(?:fault|busy)\s*=\s*(?:true|false)\b"
+    r"|\b(?:no|has)\s+faults?\b"
+    rf"|\brun\s*(?:number|#)\s*{_MD}\d+\b"
+    rf"|\blumiblock\s*{_MD}#?\s*\d+\b"
+    r"|\b\d[\d,]*\s+events\b"
+    r"|\b\d[\d,]*(?:\.\d+)?\s*(?:hz|khz|mhz|gb/s|mb/s|b/s|gev)\b",
     re.I,
 )
+
+
+def should_save_to_history(reply: str) -> bool:
+    """True when an assistant reply is safe to store in conversation history."""
+    if not reply or not reply.strip():
+        return False
+    if reply.startswith("[No answer") or reply.startswith("[Unverified"):
+        return False
+    return CHECK_PREFIX not in reply
 
 
 class VerboseLLMCallback(BaseCallbackHandler):
@@ -63,6 +91,7 @@ class Policy:
     malformed_hint: str = "Call the right tool with valid JSON arguments, then answer."
     grounding: str = "mark"                       # "off" or "mark"
     max_retries: int = MAX_RETRIES
+    pre_check: Callable[[str, Sequence[dict]], tuple[str, str] | None] | None = None
 
 
 @dataclass
@@ -99,10 +128,29 @@ def _ground(text: str, question: str, messages, policy: Policy, res: Result) -> 
             f"{', '.join(dict.fromkeys(bad))}]")
 
 
-def _retry_messages(msgs, note: str) -> list:
-    trimmed = list(msgs[:-1])
-    while trimmed and getattr(trimmed[-1], "type", None) == "tool":
-        trimmed.pop()
+def _is_tool_msg(msg) -> bool:
+    if isinstance(msg, dict):
+        return msg.get("role") == "tool"
+    return getattr(msg, "type", None) == "tool"
+
+
+def _is_ai_with_tool_calls(msg) -> bool:
+    if isinstance(msg, dict):
+        return msg.get("role") == "assistant" and bool(
+            msg.get("tool_calls") or msg.get("invalid_tool_calls")
+        )
+    return getattr(msg, "type", None) == "ai" and bool(
+        getattr(msg, "tool_calls", None) or getattr(msg, "invalid_tool_calls", None)
+    )
+
+
+def _retry_messages(msgs, note: str, min_len: int = 0) -> list:
+    trimmed = list(msgs[:-1]) if len(msgs) > min_len else list(msgs[:min_len])
+    while len(trimmed) > min_len:
+        if _is_tool_msg(trimmed[-1]) or _is_ai_with_tool_calls(trimmed[-1]):
+            trimmed.pop()
+        else:
+            break
     return trimmed + [{"role": "user", "content": note}]
 
 
@@ -115,6 +163,14 @@ async def run(agent, question: str, policy: Policy,
         return res
 
     prior = list(history or [])
+    if policy.pre_check is not None:
+        hit = policy.pre_check(question, prior)
+        if hit is not None:
+            check_name, reply_text = hit
+            res.checks.append(check_name)
+            res.text = reply_text
+            return res
+
     messages = [*prior, {"role": "user", "content": question}]
     problem = "empty reply"
     last_kind = "failed"         # "failed" | "unverified"
@@ -141,7 +197,7 @@ async def run(agent, question: str, policy: Policy,
             res.checks.append("gateway_error")
             problem = "the model's reply could not be read (gateway error)"
             last_kind = "failed"
-            messages = [{"role": "user", "content": (
+            messages = [*prior, {"role": "user", "content": (
                 "(System note: your previous reply could not be read. Call one tool at a time "
                 f"with valid JSON arguments. Question: {question})"
             )}]
@@ -175,7 +231,10 @@ async def run(agent, question: str, policy: Policy,
             hint = policy.malformed_hint
 
         messages = _retry_messages(
-            msgs, f"(System note: {problem}. {hint} Original question: {question})")
+            msgs,
+            f"(System note: {problem}. {hint} Original question: {question})",
+            min_len=len(prior),
+        )
 
     if last_kind == "unverified":
         res.text = f"[Unverified: no {policy.source} data was queried]\n{last_unverified}"

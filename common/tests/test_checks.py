@@ -132,3 +132,152 @@ def test_verbose_llm_callback_prints_timestamp_and_model(capsys):
     cb.on_chat_model_start({}, [])
     out = capsys.readouterr().out
     assert "[llm]" in out and "qwen3-32b" in out and "Z (" in out
+
+
+def test_gateway_5xx_retry_preserves_prior_history():
+    import httpx
+    import openai
+
+    prior = [
+        {"role": "user", "content": "Is ATLAS running?"},
+        {"role": "assistant", "content": "ATLAS is RUNNING."},
+    ]
+    seen = []
+
+    class FlakyGateway:
+        def __init__(self):
+            self.i = 0
+
+        async def ainvoke(self, state):
+            seen.append(state["messages"])
+            self.i += 1
+            if self.i == 1:
+                resp = httpx.Response(502, request=httpx.Request("POST", "http://x"))
+                raise openai.InternalServerError("bad gateway", response=resp, body=None)
+            return {
+                "messages": [
+                    *state["messages"],
+                    ToolMessage(content='{"state": "RUNNING"}', tool_call_id="t1"),
+                    AIMessage("ATLAS is RUNNING."),
+                ]
+            }
+
+    r = asyncio.run(checks.run(FlakyGateway(), "Still running?", POLICY, history=prior))
+    assert r.text == "ATLAS is RUNNING."
+    assert r.checks == ["gateway_error"]
+    assert seen[1][:2] == prior
+    assert seen[1][2]["role"] == "user" and "Still running?" in seen[1][2]["content"]
+
+
+def test_retry_messages_pops_orphan_ai_tool_calls_and_preserves_prior():
+    prior = [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "Hi!"},
+    ]
+    seen = []
+
+    class OrphanToolFake:
+        def __init__(self):
+            self.i = 0
+
+        async def ainvoke(self, state):
+            seen.append(state["messages"])
+            self.i += 1
+            if self.i == 1:
+                ai_call = AIMessage(
+                    content="",
+                    tool_calls=[{"name": "get_run_state", "args": {"partition": "ATLAS"}, "id": "c1"}],
+                )
+                return {
+                    "messages": [
+                        *state["messages"],
+                        ai_call,
+                        ToolMessage(content='{"state": "RUNNING"}', tool_call_id="c1"),
+                        AIMessage(""),
+                    ]
+                }
+            return {
+                "messages": [
+                    *state["messages"],
+                    ToolMessage(content='{"state": "RUNNING"}', tool_call_id="c2"),
+                    AIMessage("ATLAS is RUNNING."),
+                ]
+            }
+
+    r = asyncio.run(checks.run(OrphanToolFake(), "Is ATLAS running?", POLICY, history=prior))
+    assert r.text == "ATLAS is RUNNING."
+    assert r.checks == ["empty"]
+    # Retry input must keep prior + user question + retry note, with NO orphan tool or tool_calls AI msg
+    retry_msgs = seen[1]
+    assert retry_msgs[:2] == prior
+    assert not any(getattr(m, "type", None) == "tool" for m in retry_msgs)
+    assert not any(getattr(m, "tool_calls", None) for m in retry_msgs)
+
+
+def test_expanded_telemetry_claim_catches_live_followups_and_allows_non_telemetry():
+    claims = [
+        "ATLAS's still RUNNING.",
+        "It's currently CONFIGURED.",
+        "ATLAS isn't running.",
+        "ATLAS remains in INITIAL.",
+        "ATLAS stayed in `HLTSTOPPED`.",
+        "ATLAS is **RUNNING**.",
+        "ATLAS is no longer running.",
+        "ATLAS is already STOPPED.",
+        "ATLAS is in ROIBSTOPPED.",
+        "ATLAS is DCSTOPPED.",
+        "ATLAS is SFOSTOPPED.",
+        "ATLAS is GTHSTOPPED.",
+        "ATLAS is ABSENT.",
+        "ATLAS is in a fault state.",
+        "ATLAS is in error state.",
+        "ATLAS is in fault.",
+        "Controller shows fault=false and busy=true.",
+        "There are no faults reported.",
+        "ATLAS has faults right now.",
+        "Currently at lumiblock #42.",
+        "Run #497727 is active.",
+        "Recorded 12,345 events.",
+        "Rate is 1.8 kHz and 500 MB/s at 6800 GeV.",
+    ]
+    for text in claims:
+        r = run(Fake(*[(AIMessage(text), False)] * 3))
+        assert r.text.startswith("[Unverified: no IS data was queried]"), f"missed claim: {text!r}"
+
+    non_claims = [
+        "Hello! How can I help you?",
+        "I am read-only and cannot restart anything.",
+        "Which partition would you like me to check?",
+        "I can inspect partitions, IS servers, and Run Control states.",
+        "Start time is required.",
+        "Please specify whether that time is in CERN local time (Europe/Zurich) or UTC.",
+    ]
+    for text in non_claims:
+        fake = Fake((AIMessage(text), False))
+        r = run(fake)
+        assert r.text == text and fake.calls == 1 and "no_tool" not in r.checks, f"false positive: {text!r}"
+
+
+def test_should_save_to_history_filters_error_unverified_and_check_replies():
+    assert checks.should_save_to_history("ATLAS is RUNNING.") is True
+    assert checks.should_save_to_history("Please specify CERN time or UTC.") is True
+    assert checks.should_save_to_history("") is False
+    assert checks.should_save_to_history("[No answer: timed out]") is False
+    assert checks.should_save_to_history("[Unverified: no IS data was queried]\nATLAS is RUNNING.") is False
+    assert checks.should_save_to_history("ATLAS is RUNNING.\n\n[Check: not found: 4711]") is False
+
+
+def test_policy_pre_check_runs_before_llm():
+    def gate(question, history):
+        if "08:00" in question:
+            return ("timezone_gate", "Need timezone.")
+        return None
+
+    pol = checks.Policy(source="P-BEAST", no_tool_hint="Use a tool.", pre_check=gate)
+    fake = Fake((AIMessage("Should not run"), False))
+    r = asyncio.run(checks.run(fake, "Was ATLAS running at 08:00?", pol))
+    assert r.text == "Need timezone." and r.checks == ["timezone_gate"] and fake.calls == 0
+
+    fake2 = Fake((AIMessage("Which partition?"), False))
+    r2 = asyncio.run(checks.run(fake2, "List partitions", pol))
+    assert r2.text == "Which partition?" and fake2.calls == 1

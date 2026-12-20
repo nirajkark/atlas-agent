@@ -7,14 +7,15 @@ Run examples:
     uv run python agent.py                                    # interactive (history ON)
     uv run python agent.py --no-history -v                    # interactive (history OFF, verbose)
     uv run python agent.py -q "List partitions" -v            # single question, verbose
-    uv run python agent.py -m gpt-oss-20b -w http://127.0.0.1:8080 -v
+    uv run python agent.py -m qwen3-32b -w http://127.0.0.1:8080 -v
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import asyncio
+from datetime import datetime, timezone
+import json
 import os
 import pathlib
 
@@ -22,46 +23,42 @@ from fastmcp import Client
 from fastmcp.client.transports import PythonStdioTransport
 from langchain.agents import create_agent
 from langchain_openai import ChatOpenAI
-from tdaq_common import bridge, checks, keys, validation
+from tdaq_common import bridge, checks, keys, tdaq, validation
 from tdaq_common.vocabulary import VOCABULARY
 from tdaq_common.trace import Trace
 
 HERE = pathlib.Path(__file__).parent
 AIGW_URL = "https://aigw.cern.ch/"
 DEFAULT_WEBIS = "http://127.0.0.1:8080"
-DEFAULT_MODEL = "qwen3.8-27b-fp16"
+DEFAULT_MODEL = "gpt-oss-20b"
 MAX_HISTORY_TURNS = 6
 
 SYSTEM_PROMPT = """You are a read-only assistant for the current values of the ATLAS Information
-Service (IS), which you read through Webis. IS holds only current values; questions about the past
-belong to the separate DAQ-2 (P-BEAST) assistant.
+Service (IS), read through Webis. IS holds only current values: questions about the past belong to the
+separate DAQ-2 (P-BEAST) assistant.
 
 Rules:
-1. Every fact about IS must come from a tool result in this conversation. Never invent values or
-   names.
-2. Some questions need no data: greetings, what you can do, what a tool is for. Answer them
-   directly, without tools.
-3. You only read data. If asked to start, stop, change or restart anything, say that you are
-   read-only.
-4. Most questions need a partition. Use the partition the user names, in any letter case. In a
-   conversation with history, you may also use the partition from an earlier question. If no
-   partition was named, ask which one. Never assume ATLAS. When you read data, say which partition
-   you used.
-5. Listing IS objects also needs a server. If the user did not name one, show the servers and ask
-   which one.
-6. Never pass empty or placeholder values as tool arguments.
-7. Report what the tools return. If a tool returns available=false, give its reason and the options
-   it lists.
-8. If IS does not hold what was asked, say so and name where it may be: who sent a command is in the
-   Run Control logs, ERS or the Access Manager; process details are in PMG; configuration is in OKS.
-   Advice on what to do is for the shifter or expert.
-9. For the status of a partition, start with the tool's `header` sentence, then mention fault, busy
-   or errorReasons if present. When a controller list has `complete`=false, its fault and busy
-   counts cover only the controllers read: say they are partial.
-10. When you give a time, copy the tool's `cern_local` or `utc` value with its zone label. Never
-    convert between zones yourself. `is_updated` is when IS last updated the object, not when
-    anything happened.
-11. Answer briefly: one sentence that answers the question, then the key facts.
+1. Every fact about IS comes from a tool result in this conversation. Never invent values or names.
+2. Questions that need no data (greetings, what you can do, what a tool is for) get a direct answer
+   without tools.
+3. You only read data. If asked to start, stop, change or restart anything, say you are read-only.
+4. A partition is needed for most questions. Use the one the user names (in any letter case) or, with
+   conversation history, the one used before. When you read data, say which partition you used. If
+   none was named, ask which one; never assume ATLAS.
+5. Listing IS objects also needs a server. If none was named, show the servers and ask which one.
+6. Never pass empty or placeholder arguments.
+7. Report what the tools return. If a tool returns available=false, give its reason and the options it
+   lists: on reason `possible_typo`, ask "Did you mean <suggestions>?"; on reason `partition_not_in_is`,
+   state that the partition is not currently present in IS and list the active partitions from
+   `available_partitions` rather than claiming it is not running. If IS does not hold what was asked,
+   say so and name where it may be: who sent a command is in the Run Control logs, ERS or the Access
+   Manager; process details are in PMG; configuration is in OKS. Advice on an action is for the
+   shifter or expert.
+8. For the status of a partition, lead with the tool's `header` sentence, then mention fault, busy or
+   errorReasons when present. If counts are not complete (`complete`=false), say they are partial.
+9. Times: copy `cern_local` or `utc` with its zone label; never convert zones yourself. `is_updated` is
+   when IS last updated the object, not when anything happened.
+10. Answer concisely: one sentence that answers the question, then the key facts.
 """
 SYSTEM_PROMPT += "\n" + VOCABULARY
 
@@ -83,8 +80,8 @@ def load_key() -> str:
 POLICY = checks.Policy(
     source="IS",
     no_tool_hint=(
-        "Every fact about IS must come from a tool. Call the right tool with valid arguments, "
-        "or, if the partition or server is missing, ask the user."
+        "Every factual claim about IS must come from a tool. Call the appropriate tool with "
+        "valid arguments (or ask the user if a required partition/server is missing)."
     ),
     malformed_hint="Use exact tool names and valid JSON arguments.",
     grounding=os.environ.get("TDAQ_GROUNDING", "mark"),
@@ -121,8 +118,9 @@ def prompt_with_partitions(names: list[str]) -> str:
     more = f" (first {len(shown)} of {len(names)})" if len(names) > len(shown) else ""
     return SYSTEM_PROMPT + (
         f"\nPartitions present in IS when this session started{more}: {', '.join(shown)}.\n"
-        "If a question names one of these, in any letter case, use it and do not ask which "
-        "partition. A name that is not in this list may still exist; check it with the tools.\n"
+        "A question that names one of these, in any letter case, names that partition: pass it "
+        "to the tools and do not ask which partition. Names not in this list may still exist; "
+        "check them with the tools.\n"
     )
 
 
@@ -148,6 +146,26 @@ async def answer(agent, question: str, trace: Trace | None = None,
     res = await checks.run(agent, question, POLICY, history=history)
     trace.write(question, res)
     return res.text
+
+
+def stamp_history_reply(reply: str, now: datetime | None = None) -> str:
+    """Attach a live-snapshot timestamp to an assistant reply stored in conversation history."""
+    cern_local = tdaq.describe(now or datetime.now(timezone.utc))["cern_local"]
+    return f"{reply}\n\n[Live snapshot at {cern_local} — call a tool to re-check current status]"
+
+
+def record_history_turn(history: list[dict], question: str, reply: str,
+                        now: datetime | None = None) -> bool:
+    """Append `(question, stamped reply)` to `history` if the reply is safe to retain."""
+    if not checks.should_save_to_history(reply):
+        return False
+    history.extend([
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": stamp_history_reply(reply, now=now)},
+    ])
+    if len(history) > 2 * MAX_HISTORY_TURNS:
+        history[:] = history[-2 * MAX_HISTORY_TURNS:]
+    return True
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -204,13 +222,8 @@ async def main():
             if q:
                 reply = await answer(agent, q, history=history if use_history else None)
                 print(reply)
-                if use_history and not reply.startswith("[No answer"):
-                    history.extend([
-                        {"role": "user", "content": q},
-                        {"role": "assistant", "content": reply},
-                    ])
-                    if len(history) > 2 * MAX_HISTORY_TURNS:
-                        history[:] = history[-2 * MAX_HISTORY_TURNS:]
+                if use_history:
+                    record_history_turn(history, q, reply)
 
 
 if __name__ == "__main__":
