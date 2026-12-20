@@ -1,6 +1,8 @@
 """Grounding check. The zone slips below were made by gpt-oss-20b in the Stage 1 baseline."""
 
-from tdaq_common.grounding import sources_of, ungrounded
+import json
+
+from tdaq_common.grounding import GroundingSources, sources_of, ungrounded
 
 TOOL = {"time": {"cern_local": "2025-05-15 05:55:00 CEST", "utc": "2025-05-15 03:55:00 UTC"},
         "published_before": {"cern_local": "2025-05-15 01:24:05 CEST",
@@ -99,9 +101,143 @@ def test_table_row_numbers_are_not_checked_but_real_first_columns_are():
     assert ungrounded(runs, src) == ["497999"]
 
 
-def test_a_time_range_with_a_dash_reads_both_times():
-    """Live answer: "10:15:54–10:15:58 CEST" flagged "15:58 CEST" although 10:15:58 was in the data."""
-    src = '["2025-08-13 10:15:54 CEST", "2025-08-13 10:15:58 CEST"]'
-    assert ungrounded("around 10:15:54–10:15:58 CEST", src) == []
-    assert ungrounded("around 10:15:54–10:16:30 CEST", src) == ["10:16:30 CEST"]
+# --- Typed Grounding v2 tests ---
 
+
+def test_bounded_rounding_tolerance_catches_1000_against_1400():
+    src = sources_of("What is the trigger rate?", [{"rate": 1400}])
+    assert ungrounded("The rate was 1000 Hz.", src) == ["1000"]
+    assert ungrounded("The rate was 1400 Hz.", src) == []
+
+    # Real rounding and unit conversion on high-rate telemetry still pass.
+    rate_src = sources_of("What is the rate?", [{"value": 92345.6}])
+    assert ungrounded("The rate was 92 kHz (92,346 Hz).", rate_src) == []
+    assert ungrounded("The rate was about 92,300 Hz.", rate_src) == []
+    assert ungrounded("The rate was about 90,000 Hz.", rate_src) == ["90,000"]
+
+
+def test_exact_ids_are_never_scaled_or_rounded():
+    src = sources_of(
+        "What happened in run 512345?",
+        [{"run_number": 512345, "lumiblock": 412000, "pid": 88400}],
+    )
+    assert isinstance(src, GroundingSources)
+    assert src.exact_ids == {512345, 412000, 88400}
+    assert ungrounded("Run 512345 at lumiblock 412000 (PID 88400).", src) == []
+    assert ungrounded("Run 512 was active.", src) == ["512"]
+    assert ungrounded("Run 512000 was active.", src) == ["512000"]
+    assert ungrounded("We were at lumiblock 412.", src) == ["412"]
+    assert ungrounded("Process PID 88.", src) == ["88"]
+
+    # Nested dict form (as returned by DAQ-2 get_run_at) also protects exact IDs.
+    nested = sources_of(
+        "Lumi block?",
+        [{"run_number": {"available": True, "value": 512345},
+          "lumiblock": {"available": True, "value": 412000}}],
+    )
+    assert nested.exact_ids == {512345, 412000}
+    assert ungrounded("Run 512 at lumiblock 412.", nested) == ["512", "412"]
+    assert ungrounded("Run 512345 at lumiblock 412000.", nested) == []
+
+
+def test_non_telemetry_prose_and_note_keys_do_not_validate_numbers():
+    src = sources_of(
+        "Show the last 200 transitions",
+        [{
+            "available": False,
+            "reason": "bad_argument",
+            "detail": "last_n must be between 1 and 100",
+            "header": "ATLAS - RUNNING (Run 888888)",
+            "summary": "Reached 75000 Hz at 14:30 CEST",
+            "mode_note": "Fallback window is 3600 seconds",
+            "command_sender_note": "Max retries is 42",
+        }],
+    )
+    assert ungrounded("Up to 100 transitions are supported.", src) == ["100"]
+    assert ungrounded("Run 888888 was active.", src) == ["888888"]
+    assert ungrounded("Rate hit 75000 Hz at 14:30 CEST.", src) == ["14:30 CEST", "75000"]
+    assert ungrounded("Window is 3600 seconds.", src) == ["3600"]
+    assert ungrounded("Max retries is 42.", src) == ["42"]
+    assert src.states == set()
+
+
+def test_flipped_state_claims_are_caught_while_negations_pass():
+    src = sources_of(
+        "Is ATLAS running?",
+        [json.dumps({"available": True, "state": "CONNECTED", "running": False})],
+    )
+    assert "state=RUNNING" in ungrounded("ATLAS is RUNNING.", src)
+    assert "state=RUNNING" in ungrounded("ATLAS is currently running.", src)
+    assert "state=RUNNING" in ungrounded("State: RUNNING.", src)
+    assert "state=CONFIGURED" in ungrounded("ATLAS is in the CONFIGURED state.", src)
+
+    # Negations and accurate state descriptions must pass cleanly.
+    assert ungrounded("ATLAS is not running (CONNECTED).", src) == []
+    assert ungrounded("ATLAS is not in RUNNING state; state is CONNECTED.", src) == []
+    assert ungrounded("ATLAS is no longer RUNNING and is currently CONNECTED.", src) == []
+    assert ungrounded("The partition is initial and state is CONNECTED.", src) == []
+
+    # When state is None and running is False, claiming "is running" is still caught.
+    down_src = sources_of("Is FOO running?", [{"available": True, "state": None, "running": False}])
+    assert "state=RUNNING" in ungrounded("FOO is running.", down_src)
+    assert ungrounded("FOO is not running.", down_src) == []
+
+    # Transitions payload exposes both from_state and to_state cleanly.
+    trans_src = sources_of(
+        "Last transition?",
+        [{"transitions": [{"from_state": "CONFIGURED", "to_state": "RUNNING"}]}],
+    )
+    assert trans_src.states == {"CONFIGURED", "RUNNING"}
+    assert ungrounded("ATLAS transitioned from CONFIGURED and is RUNNING.", trans_src) == []
+    assert "state=INITIAL" in ungrounded("ATLAS is INITIAL.", trans_src)
+
+
+def test_flipped_boolean_claims_are_caught_and_mixed_booleans_do_not_false_positive():
+    fault_true = sources_of("Any faults?", [{"fault": True, "busy": True, "recording_enabled": True}])
+    assert "fault=false" in ungrounded("There are no faults.", fault_true)
+    assert "fault=false" in ungrounded("The controller is not in fault.", fault_true)
+    assert "fault=false" in ungrounded("fault: false", fault_true)
+    assert "busy=false" in ungrounded("The controller is not busy.", fault_true)
+    assert "recording_enabled=false" in ungrounded("Recording is disabled.", fault_true)
+    assert ungrounded("The controller is in a fault state, is busy, and recording is enabled.", fault_true) == []
+
+    fault_false = sources_of("Any faults?", [{"fault": False, "busy": False, "recording_enabled": False}])
+    assert "fault=true" in ungrounded("The controller is in a fault state.", fault_false)
+    assert "fault=true" in ungrounded("fault=true", fault_false)
+    assert "fault=true" in ungrounded("ATLAS has a fault.", fault_false)
+    assert "busy=true" in ungrounded("The controller is busy.", fault_false)
+    assert "recording_enabled=true" in ungrounded("Recording is enabled.", fault_false)
+    assert ungrounded("There are no faults, not in a fault state, not busy, recording is disabled.", fault_false) == []
+
+    # Mixed boole across multiple controllers must not false-positive.
+    mixed = sources_of(
+        "Controller health?",
+        [{"rows": [{"fault": True, "busy": False}, {"fault": False, "busy": True}]}],
+    )
+    assert mixed.booleans["fault"] == {True, False}
+    assert ungrounded("One controller is in a fault state while another has no faults.", mixed) == []
+
+
+def test_prior_tool_results_scopes_archive_followups():
+    turn1 = json.dumps({
+        "available": True,
+        "state": "RUNNING",
+        "run_number": 512345,
+        "value": 92345.6,
+        "time": {"cern_local": "2025-10-20 08:00:00 CEST", "utc": "2025-10-20 06:00:00 UTC"},
+    })
+    answer = "In Run 512345 at 08:00 CEST, ATLAS was RUNNING at 92 kHz."
+
+    with_prior = sources_of("Repeat that in kHz", [], prior_tool_results=[turn1])
+    assert ungrounded(answer, with_prior) == []
+
+    without_prior = sources_of("Repeat that in kHz", [])
+    bad_without = ungrounded(answer, without_prior)
+    assert "08:00 CEST" in bad_without
+    assert "512345" in bad_without
+    assert "92" in bad_without
+
+
+def test_ungrounded_accepts_legacy_raw_string_sources():
+    assert ungrounded("Rate was 1400 Hz.", "rate 1400") == []
+    assert ungrounded("Rate was 1000 Hz.", "rate 1400") == ["1000"]

@@ -1,0 +1,21 @@
+[project]
+name = "tdaq-contracts"
+version = "0.1.0"
+description = "Pure TDAQ semantic contracts, effect taxonomy, vocabulary registry, and provenance envelope schemas."
+requires-python = ">=3.13"
+dependencies = [
+    "pydantic>=2.0",
+    "tzdata",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tdaq_contracts"]
