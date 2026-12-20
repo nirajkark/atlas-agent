@@ -1,8 +1,8 @@
 """WP2 CI Collision Gate & zero-dependency purity tests for tdaq_contracts (ADR-004)."""
 
-from itertools import combinations
 import subprocess
 import sys
+from itertools import combinations
 
 import pytest
 from pydantic import ValidationError

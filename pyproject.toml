@@ -1,0 +1,68 @@
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.9",
+    "mypy>=1.14",
+    "import-linter>=2.1",
+]
+
+[tool.uv.workspace]
+members = [
+    "packages/tdaq-contracts",
+    "packages/tdaq-runtime",
+    "daq1",
+    "daq2",
+]
+
+[tool.uv.sources]
+tdaq-contracts = { workspace = true }
+tdaq-runtime = { workspace = true }
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "PIE", "FURB"]
+ignore = ["UP042"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["tdaq_contracts", "tdaq_runtime"]
+
+[tool.mypy]
+python_version = "3.13"
+
+[tool.importlinter]
+root_packages = [
+    "tdaq_contracts",
+    "tdaq_runtime",
+]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "tdaq_contracts cannot import tdaq_runtime or services"
+type = "forbidden"
+source_modules = ["tdaq_contracts"]
+forbidden_modules = ["tdaq_runtime", "daq1", "daq2"]
+
+[[tool.importlinter.contracts]]
+name = "tdaq_runtime.core cannot import guardrails, agent, LLM SDKs, fastmcp, or readline"
+type = "forbidden"
+source_modules = ["tdaq_runtime.core"]
+forbidden_modules = [
+    "tdaq_runtime.guardrails",
+    "tdaq_runtime.agent",
+    "fastmcp",
+    "langchain",
+    "langchain_core",
+    "langchain_openai",
+    "langgraph",
+    "openai",
+    "readline",
+]
+
+[[tool.importlinter.contracts]]
+name = "tdaq_runtime.guardrails cannot import tdaq_runtime.agent"
+type = "forbidden"
+source_modules = ["tdaq_runtime.guardrails"]
+forbidden_modules = ["tdaq_runtime.agent"]

@@ -32,6 +32,8 @@ __pycache__/
 .venv/
 .env
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
 # CERN-internal reference material (shared via Mattermost) - keep local, never publish
 ref/
