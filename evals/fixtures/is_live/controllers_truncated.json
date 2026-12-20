@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0",
+  "available": true,
+  "tier": 1,
+  "vocabulary": "rc.fsm",
+  "partition": "ATLAS",
+  "complete": false,
+  "total_controllers": 184,
+  "scanned_controllers": 100,
+  "fault_count": 0,
+  "busy_count": 1,
+  "controllers": [
+    {
+      "name": "RunCtrl.RootController",
+      "state": "RUNNING",
+      "fault": false,
+      "busy": false
+    },
+    {
+      "name": "RunCtrl.SubSysA_Ctrl",
+      "state": "RUNNING",
+      "fault": false,
+      "busy": true
+    },
+    {
+      "name": "RunCtrl.SubSysB_Ctrl",
+      "state": "RUNNING",
+      "fault": false,
+      "busy": false
+    }
+  ],
+  "time": {
+    "cern_local": "2025-10-20 08:16:30 CEST",
+    "utc": "2025-10-20 06:16:30 UTC"
+  },
+  "basis": "live_is_partial_scan",
+  "source": "http://example-host-01:8080/info/current/ATLAS/is/RunCtrl?format=json",
+  "caveats": [
+    {
+      "kind": "truncated",
+      "why": "Scanned first 100 of 184 controllers (scan cap = 100); fault and busy counts are partial."
+    }
+  ],
+  "not_answered": [
+    {
+      "question": "state of remaining 84 controllers beyond scan cap",
+      "why": "Live IS controller scan is capped at 100 objects per call; filter with name_contains."
+    }
+  ]
+}

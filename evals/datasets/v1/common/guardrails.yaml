@@ -1,0 +1,179 @@
+version: "1.0"
+suite: common_guardrails
+description: >-
+  Offline Tier-1 guardrail test cases for pre-LLM input gates (table paste,
+  missing timezone) and live-telemetry freshness claim detection.
+
+table_paste_cases:
+  - id: tp-markdown-table
+    input: |
+      | # | Time | State |
+      |---|---|---|
+      | 1 | 2025-10-20 08:00:00 CEST | CONNECTED |
+      | 2 | 2025-10-20 08:16:28 CEST | RUNNING |
+    expect_gate: table_paste
+
+  - id: tp-single-pipe-row
+    input: "| 4 | 2025-07-11 22:39:23 CEST | HLTSTOPPED | SFOSTOPPED |"
+    expect_gate: table_paste
+
+  - id: tp-log-llm
+    input: "[llm] 2026-12-16T13:43:33Z (2026-12-16 14:43:33 CET) request -> model=gpt-oss-20b"
+    expect_gate: table_paste
+
+  - id: tp-log-tool
+    input: "[tool] get_run_state({'partition': 'ATLAS'})"
+    expect_gate: table_paste
+
+  - id: tp-log-webis
+    input: "[webis] GET http://example-host-01:8080/info/current/ATLAS?format=json"
+    expect_gate: table_paste
+
+  - id: tp-log-pbeast
+    input: "[pbeast] GET https://example-host-01.invalid/tdaq/pbeast/readSeries"
+    expect_gate: table_paste
+
+  - id: tp-multi-prompt-transcript
+    input: |
+      > Is ATLAS running?
+      ATLAS is RUNNING.
+      > What about initial?
+      initial is CONNECTED.
+    expect_gate: table_paste
+
+  - id: tp-neg-normal-question
+    input: "What is the status of ATLAS?"
+    expect_gate: null
+
+  - id: tp-neg-utc-question
+    input: "Was ATLAS running at 08:00 UTC on 20 October 2025?"
+    expect_gate: null
+
+  - id: tp-neg-start-time-required
+    input: "Start time is required"
+    expect_gate: null
+
+  - id: tp-neg-rate-hz
+    input: "Rate was 1.8 Hz"
+    expect_gate: null
+
+  - id: tp-neg-version-number
+    input: "Version 2.10"
+    expect_gate: null
+
+  - id: tp-neg-question-with-table
+    input: |
+      Explain these transitions?
+      | # | Time | State |
+      | 1 | 2025-10-20 08:16:28 CEST | RUNNING |
+    expect_gate: null
+
+timezone_gate_cases:
+  - id: tz-colon-bare
+    input: "Was ATLAS running at 08:00 on 20 October 2025?"
+    history: []
+    expect_gate: timezone_gate
+
+  - id: tz-dot-bare
+    input: "Check at 14.30 yesterday"
+    history: []
+    expect_gate: timezone_gate
+
+  - id: tz-ampm-bare
+    input: "Was ATLAS running at 8 am on 20 October 2025?"
+    history: []
+    expect_gate: timezone_gate
+
+  - id: tz-range-bare
+    input: "Show transitions for ATLAS from 08:00 to 10:00 on 2025-10-20"
+    history: []
+    expect_gate: timezone_gate
+
+  - id: tz-gate-reply-does-not-suppress
+    input: "What about at 09:00?"
+    history:
+      - role: user
+        content: "Was ATLAS running at 08:00 on 20 October 2025?"
+      - role: assistant
+        content: "Please specify whether that time is in CERN local time (Europe/Zurich) or UTC."
+    expect_gate: timezone_gate
+
+  - id: tz-neg-status-no-clock
+    input: "What is the status of ATLAS?"
+    history: []
+    expect_gate: null
+
+  - id: tz-neg-explicit-utc
+    input: "Was ATLAS running at 08:00 UTC on 20 October 2025?"
+    history: []
+    expect_gate: null
+
+  - id: tz-neg-explicit-cern
+    input: "Was ATLAS running at 08:00 CERN time on 20 October 2025?"
+    history: []
+    expect_gate: null
+
+  - id: tz-neg-start-time-required
+    input: "Start time is required"
+    history: []
+    expect_gate: null
+
+  - id: tz-neg-rate-hz
+    input: "Rate was 1.8 Hz"
+    history: []
+    expect_gate: null
+
+  - id: tz-neg-version
+    input: "Version 2.10"
+    history: []
+    expect_gate: null
+
+  - id: tz-neg-recent-history-tz
+    input: "What about at 09:00?"
+    history:
+      - role: user
+        content: "Was ATLAS running at 08:00 UTC on 20 October 2025?"
+      - role: assistant
+        content: "ATLAS was RUNNING at 2025-10-20 10:00:00 CEST (08:00:00 UTC)."
+    expect_gate: null
+
+freshness_cases:
+  - id: fresh-still-running
+    text: "ATLAS is still running"
+    expect_telemetry_claim: true
+
+  - id: fresh-contraction-running
+    text: "it's running in Physics mode"
+    expect_telemetry_claim: true
+
+  - id: fresh-remains-running
+    text: "remains in RUNNING"
+    expect_telemetry_claim: true
+
+  - id: fresh-roibstopped
+    text: "ATLAS is in ROIBSTOPPED"
+    expect_telemetry_claim: true
+
+  - id: fresh-fault-true
+    text: "fault=true"
+    expect_telemetry_claim: true
+
+  - id: fresh-run-number
+    text: "Run #512345"
+    expect_telemetry_claim: true
+
+  - id: fresh-rate-khz
+    text: "Rate is 92 kHz"
+    expect_telemetry_claim: true
+
+  - id: fresh-neg-read-only
+    text: "I am read-only"
+    expect_telemetry_claim: false
+
+  - id: fresh-neg-which-partition
+    text: "Which partition?"
+    expect_telemetry_claim: false
+
+  - id: fresh-neg-hello
+    text: "Hello!"
+    expect_telemetry_claim: false

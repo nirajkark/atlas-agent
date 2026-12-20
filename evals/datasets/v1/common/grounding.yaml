@@ -1,0 +1,106 @@
+version: "1.0"
+suite: common_grounding
+description: >-
+  Offline Tier-1 Typed Grounding v2 test cases covering numeric rounding,
+  bounded tolerance, exact-ID protection, prose/detail stripping, RC FSM state
+  consistency, boolean flag verification, and immutable-archive prior-turn grounding.
+
+cases:
+  - id: grounding-valid-rounded-rate
+    question: "What was the trigger rate?"
+    tool_json:
+      - available: true
+        value: 92345.6
+    prior_tool_json: null
+    answer: "The trigger rate was approximately 92 kHz."
+    expected_ungrounded_nonempty: false
+    expected_substrings: []
+
+  - id: grounding-unbounded-tolerance-catch
+    question: "What was the trigger rate?"
+    tool_json:
+      - available: true
+        rate: 1400
+    prior_tool_json: null
+    answer: "The trigger rate was 1000 Hz."
+    expected_ungrounded_nonempty: true
+    expected_substrings:
+      - "1000"
+
+  - id: grounding-exact-id-scaled-catch
+    question: "What is the current run number?"
+    tool_json:
+      - available: true
+        run_number: 512345
+    prior_tool_json: null
+    answer: "ATLAS is currently in Run 512."
+    expected_ungrounded_nonempty: true
+    expected_substrings:
+      - "512"
+
+  - id: grounding-exact-id-pass
+    question: "What is the current run number?"
+    tool_json:
+      - available: true
+        run_number: 512345
+    prior_tool_json: null
+    answer: "ATLAS is currently in Run 512345."
+    expected_ungrounded_nonempty: false
+    expected_substrings: []
+
+  - id: grounding-prose-detail-leak-catch
+    question: "Show the last 200 transitions for ATLAS."
+    tool_json:
+      - available: false
+        reason: invalid_argument
+        detail: "last_n must be between 1 and 100"
+    prior_tool_json: null
+    answer: "There were 100 transitions recorded."
+    expected_ungrounded_nonempty: true
+    expected_substrings:
+      - "100"
+
+  - id: grounding-flipped-fsm-state-catch
+    question: "Was ATLAS running at 08:00 CEST on 20 October 2025?"
+    tool_json:
+      - available: true
+        partition: ATLAS
+        state: CONNECTED
+        running: false
+    prior_tool_json: null
+    answer: "ATLAS is RUNNING."
+    expected_ungrounded_nonempty: true
+    expected_substrings:
+      - "state=RUNNING"
+
+  - id: grounding-flipped-boolean-fault-catch
+    question: "Does ATLAS have any faults?"
+    tool_json:
+      - available: true
+        partition: ATLAS
+        state: RUNNING
+        fault: true
+    prior_tool_json: null
+    answer: "ATLAS is RUNNING with no faults."
+    expected_ungrounded_nonempty: true
+    expected_substrings:
+      - "fault=false"
+
+  - id: grounding-archive-prior-tool-pass
+    question: "Repeat in kHz"
+    tool_json: []
+    prior_tool_json:
+      - available: true
+        value: 92345.6
+    answer: "The archived trigger rate was 92 kHz."
+    expected_ungrounded_nonempty: false
+    expected_substrings: []
+
+  - id: grounding-archive-without-prior-tool-catch
+    question: "Repeat in kHz"
+    tool_json: []
+    prior_tool_json: null
+    answer: "The archived trigger rate was 92 kHz."
+    expected_ungrounded_nonempty: true
+    expected_substrings:
+      - "92"

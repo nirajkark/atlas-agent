@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0",
+  "available": false,
+  "tier": 2,
+  "vocabulary": "rc.fsm",
+  "reason": "too_many_controllers",
+  "detail": "Partition ATLAS has 184 archived Run Control objects in this window (cap is 100); specify a controller name or substring.",
+  "partition": "ATLAS",
+  "total_controllers": 184,
+  "max_controllers": 100,
+  "sample_controllers": [
+    "RunCtrl.RootController",
+    "RunCtrl.SubSysA_Ctrl",
+    "RunCtrl.SubSysB_Ctrl"
+  ],
+  "time": {
+    "cern_local": "2025-10-20 08:00:00 CEST",
+    "utc": "2025-10-20 06:00:00 UTC"
+  },
+  "basis": "pbeast_archive_catalog",
+  "source": "https://example-host-01.invalid/tdaq/pbeast/getObjectNames",
+  "caveats": [
+    {
+      "kind": "cap_exceeded",
+      "why": "Refused fan-out over 184 controllers (read-heavy cap is 100)."
+    }
+  ],
+  "not_answered": [
+    {
+      "question": "all controller states in ATLAS at 2025-10-20 08:00:00 CEST",
+      "why": "184 controllers exceed the 100-controller cap; narrow by controller substring."
+    }
+  ]
+}

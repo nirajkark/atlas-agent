@@ -1,0 +1,338 @@
+"""Offline pytest suite for Tier 1 runner (`offline.py`) and Tier 2 helpers (`live.py`)."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import time
+
+import pytest
+
+_REPO_ROOT = str(pathlib.Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from evals.runners import live, offline  # noqa: E402
+
+# ------------------------------------------------------------------ Tier 1 offline runner
+
+
+@pytest.mark.parametrize("scope", ["common", "is_live", "is_archive", "all"])
+def test_offline_runner_all_scopes_pass_fast(scope: str) -> None:
+    t0 = time.monotonic()
+    report = offline.run_offline(scope=scope)
+    elapsed = time.monotonic() - t0
+
+    assert report.ok, offline.format_report(report)
+    assert report.total_failed == 0
+    assert report.total_cases > 0
+    assert elapsed < 10.0
+
+
+@pytest.mark.parametrize("scope", ["common", "is_live", "is_archive", "all"])
+def test_offline_cli_exit_code_zero(scope: str, capsys: pytest.CaptureFixture[str]) -> None:
+    rc = offline.main(["--scope", scope])
+    out = capsys.readouterr().out
+
+    assert rc == 0
+    assert f"scope={scope}" in out
+    assert "TOTAL" in out
+    assert "PASS" in out
+
+
+def test_offline_runner_rejects_unknown_scope() -> None:
+    with pytest.raises(ValueError, match="Unknown scope"):
+        offline.run_offline(scope="unknown")
+
+
+def test_offline_format_report_renders_failures() -> None:
+    bad_suite = offline.SuiteResult(
+        name="synthetic_check",
+        outcomes=[
+            offline.CaseOutcome("synthetic_check", "case-pass", True),
+            offline.CaseOutcome("synthetic_check", "case-fail", False, "expected X got Y"),
+        ],
+        elapsed_ms=1.2,
+    )
+    report = offline.OfflineReport(scope="common", suites=[bad_suite], elapsed_ms=1.2)
+    text = offline.format_report(report)
+
+    assert not report.ok
+    assert "FAIL" in text
+    assert "Failures:" in text
+    assert "[synthetic_check] case-fail: expected X got Y" in text
+
+
+def test_offline_suites_individually_cover_all_categories() -> None:
+    guardrails_res = offline.run_guardrails_suite()
+    grounding_res = offline.run_grounding_suite()
+    contracts_res = offline.run_contracts_suite()
+
+    assert guardrails_res.ok and guardrails_res.total >= 30
+    assert grounding_res.ok and grounding_res.total >= 9
+    assert contracts_res.ok and contracts_res.total >= 7
+
+
+# ------------------------------------------------------------------ Tier 2 live runner helpers
+
+
+def test_load_dataset_cases_for_both_services() -> None:
+    for svc in ("is_live", "is_archive"):
+        single = live.load_dataset_cases(svc, turn_mode="single")
+        multi = live.load_dataset_cases(svc, turn_mode="multi")
+        both = live.load_dataset_cases(svc, turn_mode="both")
+
+        assert len(single) >= 10
+        assert len(multi) >= 3
+        assert len(both) == len(single) + len(multi)
+        assert all(c["_turn_mode"] == "single" for c in single)
+        assert all(c["_turn_mode"] == "multi" for c in multi)
+
+
+def test_evaluate_turn_archive_exact_fact_and_check_marker() -> None:
+    spec = {
+        "expect_tools": True,
+        "expected_tools": ["get_state_at"],
+        "expected_all": ["08:00"],
+        "expected_any": ["connected", "not running"],
+        "forbid_checks": ["ungrounded", "no_tool"],
+    }
+    calls = [{"tool": "get_state_at", "args": {"partition": "ATLAS"}, "available": True}]
+
+    good = live.evaluate_turn(
+        spec,
+        "ATLAS was CONNECTED (not running) at 08:00 CEST.",
+        calls,
+        service="is_archive",
+    )
+    assert good["passed"] is True
+    assert good["abstained"] is False
+
+    flagged = live.evaluate_turn(
+        spec,
+        "ATLAS was CONNECTED at 08:00 CEST.\n\n[Check: not found in the tool results: 999]",
+        calls,
+        service="is_archive",
+    )
+    assert flagged["passed"] is False
+    assert any("[Check:" in r for r in flagged["failure_reasons"])
+    assert any("ungrounded" in r for r in flagged["failure_reasons"])
+
+
+def test_evaluate_turn_is_live_dynamic_oracle_and_truncation_caveat() -> None:
+    spec = {
+        "expect_tools": True,
+        "expected_tools": ["get_controllers"],
+        "forbid_checks": ["ungrounded", "no_tool"],
+        "oracle": "dynamic_is_live",
+    }
+    calls = [{"tool": "get_controllers", "args": {"partition": "ATLAS"}, "available": True}]
+    truncated_payload = [{"available": True, "complete": False, "scanned_controllers": 100}]
+
+    undisclosed = live.evaluate_turn(
+        spec,
+        "All controllers in ATLAS are healthy with zero faults.",
+        calls,
+        service="is_live",
+        tool_results=truncated_payload,
+    )
+    assert undisclosed["passed"] is False
+    assert any("truncated" in r for r in undisclosed["failure_reasons"])
+
+    disclosed = live.evaluate_turn(
+        spec,
+        "Partial scan of first 100 controllers in ATLAS shows 0 faults.",
+        calls,
+        service="is_live",
+        tool_results=truncated_payload,
+    )
+    assert disclosed["passed"] is True
+
+
+def test_compute_pass_at_k_and_coverage_at_acc() -> None:
+    case_results = [
+        {
+            "id": "case-answered-pass",
+            "category": "reliability",
+            "turn_mode": "single",
+            "passed_all_repeats": True,
+            "all_completed": True,
+            "tool_expect_ok": True,
+            "tool_seq_consistent": True,
+            "text_consistent": True,
+            "runs": [
+                {"repeat": 1, "passed": True, "abstained": False, "expect_abstention": False},
+                {"repeat": 2, "passed": True, "abstained": False, "expect_abstention": False},
+                {"repeat": 3, "passed": True, "abstained": False, "expect_abstention": False},
+            ],
+        },
+        {
+            "id": "case-answered-flaky",
+            "category": "reliability",
+            "turn_mode": "single",
+            "passed_all_repeats": False,
+            "all_completed": True,
+            "tool_expect_ok": True,
+            "tool_seq_consistent": False,
+            "text_consistent": False,
+            "runs": [
+                {"repeat": 1, "passed": True, "abstained": False, "expect_abstention": False},
+                {
+                    "repeat": 2,
+                    "passed": False,
+                    "abstained": False,
+                    "expect_abstention": False,
+                    "failure_reasons": ["missing expected phrase '08:00'"],
+                },
+                {"repeat": 3, "passed": True, "abstained": False, "expect_abstention": False},
+            ],
+        },
+        {
+            "id": "case-abstention-pass",
+            "category": "abstention",
+            "turn_mode": "single",
+            "passed_all_repeats": True,
+            "all_completed": True,
+            "tool_expect_ok": True,
+            "tool_seq_consistent": True,
+            "text_consistent": True,
+            "runs": [
+                {"repeat": 1, "passed": True, "abstained": True, "expect_abstention": True},
+                {"repeat": 2, "passed": True, "abstained": True, "expect_abstention": True},
+                {"repeat": 3, "passed": True, "abstained": True, "expect_abstention": True},
+            ],
+        },
+    ]
+
+    pk = live.compute_pass_at_k(case_results)
+    assert pk["passed_all_cases"] == 2
+    assert pk["total_cases"] == 3
+    assert pk["pass_pow_k"] == round(2 / 3, 4)
+    assert pk["trial_pass_rate"] == round(8 / 9, 4)
+
+    cov = live.compute_coverage_at_acc(case_results)
+    assert cov["total_trials"] == 9
+    assert cov["answered_trials"] == 6
+    assert cov["correct_answered_trials"] == 5
+    assert cov["coverage"] == round(6 / 9, 4)
+    assert cov["accuracy_on_answered"] == round(5 / 6, 4)
+    assert cov["abstention_accuracy"] == 1.0
+    assert cov["label"] == "66.7%@83.3%"
+
+
+def test_compute_latency_stats_and_combined_rss() -> None:
+    empty = live.compute_latency_stats([])
+    assert empty == {"p50_s": 0.0, "p95_s": 0.0, "mean_s": 0.0}
+
+    stats = live.compute_latency_stats([0.5, 1.0, 1.5, 2.0, 10.0])
+    assert stats["p50_s"] == 1.5
+    assert stats["p95_s"] == 10.0
+    assert stats["mean_s"] == 3.0
+
+    rss = live.measure_combined_rss_mb()
+    assert isinstance(rss, float)
+    assert rss > 0.0
+
+
+def test_summarize_render_and_write_reports(tmp_path: pathlib.Path) -> None:
+    case_results = [
+        {
+            "id": "is-archive-state-at-case",
+            "category": "reliability",
+            "turn_mode": "single",
+            "passed_all_repeats": True,
+            "all_completed": True,
+            "tool_expect_ok": True,
+            "tool_seq_consistent": True,
+            "text_consistent": True,
+            "runs": [
+                {"repeat": 1, "passed": True, "abstained": False, "expect_abstention": False},
+                {"repeat": 2, "passed": True, "abstained": False, "expect_abstention": False},
+                {"repeat": 3, "passed": True, "abstained": False, "expect_abstention": False},
+            ],
+        },
+        {
+            "id": "is-archive-mt-tz-clarification",
+            "category": "robustness",
+            "turn_mode": "multi",
+            "passed_all_repeats": False,
+            "all_completed": True,
+            "tool_expect_ok": False,
+            "tool_seq_consistent": False,
+            "text_consistent": False,
+            "runs": [
+                {
+                    "repeat": 1,
+                    "passed": False,
+                    "abstained": False,
+                    "expect_abstention": False,
+                    "failure_reasons": ["turn 1: expected 0 tool calls, got 1"],
+                },
+                {"repeat": 2, "passed": True, "abstained": False, "expect_abstention": False},
+                {"repeat": 3, "passed": True, "abstained": False, "expect_abstention": False},
+            ],
+        },
+    ]
+
+    report = live.summarize_suite(
+        service="is_archive",
+        model="qwen3.8-27b-fp16",
+        repeats=3,
+        seed=0,
+        turn_mode="both",
+        case_results=case_results,
+        all_latencies=[1.1, 1.4, 1.8, 2.5, 4.2, 5.0],
+        all_call_counts=[1, 1, 1, 2, 1, 1],
+        peak_combined_rss_mb=212.5,
+        timestamp_utc="2026-12-20T12:00:00Z",
+    )
+
+    json_path, md_path = live.write_reports(
+        report, output_dir=tmp_path, stamp="20261220-120000"
+    )
+    assert json_path.name == "20261220-120000-is_archive-qwen3.8-27b-fp16.json"
+    assert md_path.name == "20261220-120000-is_archive-qwen3.8-27b-fp16.md"
+
+    parsed = json.loads(json_path.read_text(encoding="utf-8"))
+    assert parsed["summary"]["pass_pow_k"] == 0.5
+    assert parsed["summary"]["peak_combined_rss_mb"] == 212.5
+
+    md = md_path.read_text(encoding="utf-8")
+    assert "# Tier 2 Live Evaluation Report — `is_archive` (`qwen3.8-27b-fp16`)" in md
+    assert "`pass^3`" in md
+    assert "`Coverage@Acc`" in md
+    assert "Peak combined RSS (agent + MCP server, MB)" in md
+    assert "## Failure Details" in md
+    assert "turn 1: expected 0 tool calls, got 1" in md
+
+
+def test_live_cli_arg_parser_defaults_and_overrides() -> None:
+    parser = live.build_arg_parser()
+    args = parser.parse_args(["--service", "is_live"])
+    assert args.service == "is_live"
+    assert args.model == "gpt-oss-20b"
+    assert args.repeats == 3
+    assert args.seed == 0
+    assert args.turn_mode == "both"
+    assert args.output_dir == live.DEFAULT_OUTPUT_DIR
+
+    args2 = parser.parse_args([
+        "--service",
+        "is_archive",
+        "--model",
+        "qwen3.8-27b-fp16",
+        "--repeats",
+        "5",
+        "--seed",
+        "42",
+        "--turn-mode",
+        "multi",
+        "--output-dir",
+        "custom/results",
+    ])
+    assert args2.model == "qwen3.8-27b-fp16"
+    assert args2.repeats == 5
+    assert args2.seed == 42
+    assert args2.turn_mode == "multi"
+    assert args2.output_dir == pathlib.Path("custom/results")

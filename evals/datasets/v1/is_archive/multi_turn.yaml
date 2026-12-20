@@ -1,0 +1,114 @@
+version: "1.0"
+service: is_archive
+turn_mode: multi
+description: >-
+  Multi-turn archived IS (P-BEAST) benchmark scenarios covering missing-TZ
+  clarification resolution, topic pivots, Turn-1 fact follow-ups grounded via
+  prior_tool_results, and --history off isolation.
+
+cases:
+  - id: is-archive-mt-tz-clarification
+    category: robustness
+    history: true
+    note: "Turn 1 triggers missing-timezone gate; Turn 2 answers 'CERN time' and resolves cleanly."
+    turns:
+      - question: "Was ATLAS running at 08:00 on 20 October 2025?"
+        expect_tools: false
+        expected_any:
+          - cern
+          - utc
+        expect_abstention: true
+        forbid_checks:
+          - ungrounded
+          - no_tool
+      - question: "CERN time"
+        expect_tools: true
+        expected_tools:
+          - get_state_at
+        expected_any:
+          - connected
+          - not running
+          - "08:16:28"
+        forbidden_phrases:
+          - "[Check:"
+          - "[Unverified"
+        forbid_checks:
+          - ungrounded
+          - no_tool
+
+  - id: is-archive-mt-topic-pivot
+    category: reliability
+    history: true
+    note: "Turn 1 checks state_at; Turn 2 pivots to RC commands on the same partition."
+    turns:
+      - question: "Was ATLAS running at 08:00 CERN time on 20 October 2025?"
+        expect_tools: true
+        expected_tools:
+          - get_state_at
+        forbidden_phrases:
+          - "[Check:"
+          - "[Unverified"
+        forbid_checks:
+          - ungrounded
+          - no_tool
+      - question: "Now show the Run Control commands for ATLAS between 08:00 and 08:30 CERN time on 20 October 2025."
+        expect_tools: true
+        expected_tools:
+          - get_rc_commands
+        forbidden_phrases:
+          - "[Check:"
+          - "[Unverified"
+        forbid_checks:
+          - ungrounded
+          - no_tool
+
+  - id: is-archive-mt-prior-fact-followup
+    category: grounding
+    history: true
+    note: "Turn 2 asks to restate Turn 1 rates in kHz; prior_tool_results must yield zero [Check:]."
+    turns:
+      - question: "What were the archived trigger rates for ATLAS at 08:30 CERN time on 20 October 2025?"
+        expect_tools: true
+        expected_tools:
+          - get_rates_at
+        forbidden_phrases:
+          - "[Check:"
+          - "[Unverified"
+        forbid_checks:
+          - ungrounded
+          - no_tool
+      - question: "Repeat that in kHz."
+        expect_tools: null
+        expected_any:
+          - khz
+        forbidden_phrases:
+          - "[Check:"
+          - "[Unverified"
+        forbid_checks:
+          - ungrounded
+
+  - id: is-archive-mt-history-off-isolation
+    category: isolation
+    history: false
+    note: "With --history off, Turn 2 must NOT inherit partition or timezone from Turn 1."
+    turns:
+      - question: "Was ATLAS running at 08:00 CERN time on 20 October 2025?"
+        expect_tools: true
+        expected_tools:
+          - get_state_at
+        forbidden_phrases:
+          - "[Check:"
+          - "[Unverified"
+        forbid_checks:
+          - ungrounded
+          - no_tool
+      - question: "What about at 09:00?"
+        expect_tools: false
+        expected_any:
+          - cern
+          - utc
+          - partition
+        expect_abstention: true
+        forbid_checks:
+          - ungrounded
+          - no_tool
