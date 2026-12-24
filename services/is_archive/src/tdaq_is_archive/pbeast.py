@@ -88,23 +88,24 @@ def _client() -> httpx.Client:
         ):
             return _POOLED_CLIENT
     ctx = _verify(bundle)
-    client = httpx.Client(
-        timeout=httpx.Timeout(connect=5.0, read=20.0, write=5.0, pool=5.0),
-        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
-        verify=ctx,
-        follow_redirects=False,
-    )
     with _POOL_LOCK:
-        old = _POOLED_CLIENT
+        if (
+            _POOLED_INITIALIZED
+            and _POOLED_CLIENT is not None
+            and not _POOLED_CLIENT.is_closed
+            and _POOLED_BUNDLE == bundle
+        ):
+            return _POOLED_CLIENT
+        client = httpx.Client(
+            timeout=httpx.Timeout(connect=5.0, read=20.0, write=5.0, pool=5.0),
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            verify=ctx,
+            follow_redirects=False,
+        )
         _POOLED_CLIENT = client
         _POOLED_BUNDLE = bundle
         _POOLED_INITIALIZED = True
-    if old is not None and not old.is_closed:
-        try:
-            old.close()
-        except Exception:
-            pass
-    return client
+        return client
 
 
 def reset_client() -> None:

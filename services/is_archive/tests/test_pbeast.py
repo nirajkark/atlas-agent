@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -116,3 +118,23 @@ def test_series_id_rejects_semicolon_whitespace_and_control_chars():
         with pytest.raises(PBeastError) as exc:
             pbeast.series_id("ATLAS", "RCStateInfo", "state", bad_obj)
         assert exc.value.code == "bad_name"
+
+
+def test_client_pool_is_thread_safe_and_never_closes_in_use_client(monkeypatch):
+    pbeast.reset_client()
+    barrier = threading.Barrier(4)
+    real_verify = pbeast._verify
+
+    def synchronized_verify(bundle):
+        ctx = real_verify(bundle)
+        barrier.wait(timeout=5)
+        return ctx
+
+    monkeypatch.setattr(pbeast, "_verify", synchronized_verify)
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            clients = list(pool.map(lambda _: pbeast._client(), range(4)))
+        assert len({id(c) for c in clients}) == 1
+        assert all(not c.is_closed for c in clients)
+    finally:
+        pbeast.reset_client()
