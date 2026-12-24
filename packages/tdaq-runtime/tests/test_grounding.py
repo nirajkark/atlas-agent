@@ -281,3 +281,11 @@ def test_prior_tool_results_scopes_archive_followups():
 def test_ungrounded_accepts_legacy_raw_string_sources():
     assert ungrounded("Rate was 1400 Hz.", "rate 1400") == []
     assert ungrounded("Rate was 1000 Hz.", "rate 1400") == ["1000"]
+
+
+def test_a_time_range_with_a_dash_reads_both_times():
+    """Live answer: '10:15:54–10:15:58 CEST' flagged '15:58 CEST' although 10:15:58 was in data."""
+    src = '["2025-08-13 10:15:54 CEST", "2025-08-13 10:15:58 CEST"]'
+    assert ungrounded("around 10:15:54\u201310:15:58 CEST", src) == []
+    assert ungrounded("around 10:15:54-10:15:58 CEST", src) == []
+    assert ungrounded("around 10:15:54\u201310:16:30 CEST", src) == ["10:16:30 CEST"]

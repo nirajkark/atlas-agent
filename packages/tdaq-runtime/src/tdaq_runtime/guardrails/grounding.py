@@ -95,9 +95,11 @@ _BOOL_KEYS = frozenset({
     "ready4physics",
 })
 
-# Negative lookbehind excludes ISO-8601 UTC offsets like +01:00 or -02:00.
+# The lookbehinds exclude ISO-8601 UTC offsets like +01:00 or -02:00. After a dash, a time with
+# seconds is still read: it ends a range such as "10:15:54-10:15:58" (an offset has no seconds).
 TIME = re.compile(
-    r"(?<![\d.+-])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?![\d])"
+    r"(?<![\d.+])(?:(?<!-)|(?=\d{1,2}:\d{2}:\d{2}))"
+    r"(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?![\d])"
     r"(?:\s*\(?\s*(CEST|CET|UTC|GMT|Z)\b)?"
 )
 # A source time: "08:00:00 CEST", "2025-10-20 06:00:00 UTC", "...T06:00:00+00:00".

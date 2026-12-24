@@ -311,7 +311,7 @@ def test_live_cli_arg_parser_defaults_and_overrides() -> None:
     parser = live.build_arg_parser()
     args = parser.parse_args(["--service", "is_live"])
     assert args.service == "is_live"
-    assert args.model == "gpt-oss-20b"
+    assert args.model == "qwen3.8-27b-fp16"
     assert args.repeats == 3
     assert args.seed == 0
     assert args.turn_mode == "both"

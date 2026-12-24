@@ -706,8 +706,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "-m",
         "--model",
-        default="gpt-oss-20b",
-        help="CERN AI Gateway model (e.g. gpt-oss-20b, qwen3.8-27b-fp16)",
+        default="qwen3.8-27b-fp16",
+        help="CERN AI Gateway model (e.g. qwen3.8-27b-fp16, gpt-oss-20b)",
     )
     ap.add_argument("-n", "--repeats", type=int, default=3, help="Repeats per case (default: 3)")
     ap.add_argument("--seed", type=int, default=0, help="Gateway random seed (default: 0)")

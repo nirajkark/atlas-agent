@@ -26,7 +26,7 @@ try:
 except (ImportError, OSError, AttributeError):
     pass
 
-DEFAULT_MODEL = "gpt-oss-20b"
+DEFAULT_MODEL = "qwen3.8-27b-fp16"
 MAX_HISTORY_TURNS = 6
 
 

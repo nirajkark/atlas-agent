@@ -19,6 +19,7 @@ def test_build_arg_parser_flags_and_env_default(monkeypatch):
     monkeypatch.delenv("TDAQ_HISTORY", raising=False)
     parser = cli.build_arg_parser("Test agent")
     a1 = parser.parse_args([])
+    assert a1.model == "qwen3.8-27b-fp16"
     assert a1.history == "on" and a1.no_history is False and a1.seed == 0
     assert cli.history_enabled(a1) is True
 
