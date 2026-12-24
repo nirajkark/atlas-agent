@@ -29,7 +29,7 @@ from tdaq_runtime.agent.cli import (
 from tdaq_runtime.agent.cli import build_arg_parser as _build_base_arg_parser
 from tdaq_runtime.agent.keys import default_env_files
 from tdaq_runtime.agent.keys import load_key as _load_key
-from tdaq_runtime.agent.loop import Policy, VerboseLLMCallback, recursion_limit, run
+from tdaq_runtime.agent.loop import Policy, Result, VerboseLLMCallback, recursion_limit, run
 from tdaq_runtime.agent.trace import Trace
 
 from . import config
@@ -121,17 +121,26 @@ def build(
     )
 
 
+async def answer_result(
+    agent,
+    question: str,
+    trace: Trace | None = None,
+    history: list[dict] | None = None,
+) -> Result:
+    trace = trace or TRACE
+    trace.start()
+    res = await run(agent, question, POLICY, history=history)
+    trace.write(question, res)
+    return res
+
+
 async def answer(
     agent,
     question: str,
     trace: Trace | None = None,
     history: list[dict] | None = None,
 ) -> str:
-    trace = trace or TRACE
-    trace.start()
-    res = await run(agent, question, POLICY, history=history)
-    trace.write(question, res)
-    return res.text
+    return (await answer_result(agent, question, trace=trace, history=history)).text
 
 
 def _add_live_args(ap: argparse.ArgumentParser) -> None:
@@ -200,6 +209,7 @@ __all__ = [
     "TRACE",
     "VOCABULARY",
     "answer",
+    "answer_result",
     "build",
     "build_arg_parser",
     "cli_main",

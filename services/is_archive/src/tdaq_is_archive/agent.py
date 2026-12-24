@@ -85,14 +85,14 @@ def build(model: str, tools, *, verbose: bool = False, seed: int | None = 0):
     )
 
 
-async def answer(
+async def answer_result(
     agent,
     question: str,
     trace: Trace | None = None,
     history: list[dict[str, str]] | None = None,
     *,
     prior_tool_results: Sequence[object] | None = None,
-) -> str:
+) -> loop.Result:
     trace = trace or TRACE
     trace.start()
     res = await loop.run(
@@ -103,7 +103,26 @@ async def answer(
         prior_tool_results=prior_tool_results,
     )
     trace.write(question, res)
-    return res.text
+    return res
+
+
+async def answer(
+    agent,
+    question: str,
+    trace: Trace | None = None,
+    history: list[dict[str, str]] | None = None,
+    *,
+    prior_tool_results: Sequence[object] | None = None,
+) -> str:
+    return (
+        await answer_result(
+            agent,
+            question,
+            trace=trace,
+            history=history,
+            prior_tool_results=prior_tool_results,
+        )
+    ).text
 
 
 def record_history_turn(history: list[dict[str, str]], question: str, reply: str) -> bool:
@@ -172,6 +191,7 @@ __all__ = [
     "TRACE",
     "VOCABULARY",
     "answer",
+    "answer_result",
     "build",
     "build_arg_parser",
     "cli_main",

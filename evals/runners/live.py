@@ -536,11 +536,12 @@ async def _invoke_turn(
     prior_tool_results: Sequence[dict[str, Any]] | None,
 ) -> tuple[str, list[str], list[dict[str, Any]]]:
     """Invoke one turn on either a new `tdaq_is_*` module or legacy `daq*` module."""
-    sig = inspect.signature(mod.answer)
+    fn = getattr(mod, "answer_result", mod.answer)
+    sig = inspect.signature(fn)
     kwargs: dict[str, Any] = {"trace": trace, "history": history}
     if "prior_tool_results" in sig.parameters:
         kwargs["prior_tool_results"] = prior_tool_results
-    raw = await mod.answer(runner, question, **kwargs)
+    raw = await fn(runner, question, **kwargs)
     if isinstance(raw, str):
         return raw, [], []
     text = getattr(raw, "text", str(raw))

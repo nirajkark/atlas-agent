@@ -336,3 +336,61 @@ def test_live_cli_arg_parser_defaults_and_overrides() -> None:
     assert args2.seed == 42
     assert args2.turn_mode == "multi"
     assert args2.output_dir == pathlib.Path("custom/results")
+
+
+def test_invoke_turn_uses_answer_result_to_populate_checks_and_tool_results() -> None:
+    import asyncio
+
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    from tdaq_is_archive import agent as archive_agent
+    from tdaq_is_live import agent as live_agent
+    from tdaq_runtime.agent.trace import Trace
+
+    class ToolUsingAgent:
+        def __init__(self, payload: dict, reply: str) -> None:
+            self._payload = payload
+            self._reply = reply
+
+        async def ainvoke(self, state):
+            return {
+                "messages": [
+                    *state["messages"],
+                    ToolMessage(content=json.dumps(self._payload), tool_call_id="c1"),
+                    AIMessage(self._reply),
+                ]
+            }
+
+    archive_runner = ToolUsingAgent(
+        {"available": False, "reason": "no_data", "run_number": 512345},
+        "No archived data found (run 999999).",
+    )
+    text, checks, tool_results = asyncio.run(
+        live._invoke_turn(
+            archive_agent,
+            archive_runner,
+            "What happened in ATLAS?",
+            Trace(model="test"),
+            history=[],
+            prior_tool_results=None,
+        )
+    )
+    assert "No archived data found" in text
+    assert checks == ["ungrounded"]
+    assert tool_results == [{"available": False, "reason": "no_data", "run_number": 512345}]
+    assert live.is_abstention_reply(text, tool_results=tool_results) is True
+
+    live_runner = ToolUsingAgent({"available": True, "state": "RUNNING"}, "ATLAS is RUNNING.")
+    text_l, checks_l, tr_l = asyncio.run(
+        live._invoke_turn(
+            live_agent,
+            live_runner,
+            "Is ATLAS running?",
+            Trace(model="test"),
+            history=[],
+            prior_tool_results=None,
+        )
+    )
+    assert text_l == "ATLAS is RUNNING."
+    assert checks_l == []
+    assert tr_l == [{"available": True, "state": "RUNNING"}]
