@@ -15,6 +15,7 @@ from ._common import (
     RATE_LOOK_BACK,
     RUN_PREV,
     TIER,
+    VALUE_LOOKBACK_DAYS,
 )
 
 __all__ = [
@@ -31,6 +32,7 @@ __all__ = [
     "RATE_LOOK_BACK",
     "RUN_PREV",
     "TIER",
+    "VALUE_LOOKBACK_DAYS",
     "discovery",
     "metrics",
     "run_control",

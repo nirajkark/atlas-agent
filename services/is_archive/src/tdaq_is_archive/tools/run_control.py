@@ -22,7 +22,9 @@ from ._common import (
     RUN_PREV,
     _collect_last_n_changes,
     _load,
+    _mode_at,
     _newest_point_before,
+    _object_name,
     _parse_past_instant,
     _published,
     _state_at,
@@ -52,7 +54,9 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         timezone: str = "",
         look_ahead_minutes: int = 60,
     ) -> dict:
-        """Archived Run Control state of `partition` at a point in time, plus next RUNNING entry."""
+        """Archived Run Control state of `partition` at a point in time, plus next RUNNING entry and,
+        when RUNNING, the Physics/StandBy mode.
+        """
         part, err = validation.resolve_partition(partition)
         if err is not None:
             return envelope(err, vocabulary="rc.fsm")
@@ -62,13 +66,15 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
             raise PBeastError("bad_window", "look_ahead_minutes must not be negative")
         at, segs, src = _state_at(part, t, timedelta(minutes=look_ahead_minutes))
         nxt = series.next_entry(segs, t, "RUNNING")
+        mode = _mode_at(part, t) if at.known and at.value == "RUNNING" else {}
         r: dict[str, Any] = {
-            "summary": _state_at_summary(part, t, at, nxt, look_ahead_minutes),
+            "summary": _state_at_summary(part, t, at, nxt, look_ahead_minutes, mode.get("mode")),
             "partition": part,
             "available": at.known,
             "time": timeutil.describe(t),
             "state": at.value,
             "running": (at.value == "RUNNING") if at.known else None,
+            **mode,
             "basis": at.reason,
             **_published(at),
             "next_running": timeutil.describe(nxt) if nxt else None,
@@ -86,9 +92,9 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         timezone: str = "",
         last_n: int | None = None,
     ) -> dict:
-        """Run Control state transitions for `partition`: supports BOTH a time interval (`start`,
-        `end`, max 2h) AND the last N transitions (`last_n`, either within `[start, end]` or
-        searching back from `end` or the partition's own newest archived RC state).
+        """Run Control state transitions of `partition`: either all in a time window (`start`,
+        `end`, at most 2 h), or the last N (`last_n`), counted within `[start, end]` if given,
+        otherwise back from `end` or from the partition's newest archived state.
         """
         part, err = validation.resolve_partition(partition)
         if err is not None:
@@ -232,7 +238,8 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         recorded on `partition`'s top controller (`RCStateInfo`), with timestamps.
 
         Supports both an interval (`start`, `end`, max 2h) and the last N commands (`last_n`).
-        Note: `RCStateInfo` does NOT record who sent a command (requires Run Control logs / ERS).
+        `RCStateInfo` does not record who sent a command; the Run Control logs, ERS or the Access
+        Manager may.
         """
         part, err = validation.resolve_partition(partition)
         if err is not None:
@@ -528,8 +535,8 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         `transition_time`, `last_transition`, `current_transition`).
 
         Pass `controller` (an object name such as 'RootController') to read one controller. Without
-        it, all controllers are read in one query, which this assistant refuses above 100
-        controllers.
+        it, all controllers are read in one query; this assistant reads at most 100 controllers at
+        once.
         """
         part, err = validation.resolve_partition(partition)
         if err is not None:
@@ -611,7 +618,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
                 sid = pbeast.series_id(part, "RCStateInfo", attr, r"RunCtrl\..*")
                 out: dict[str, Any] = {}
                 for item in pbeast.read_series(sid, read_s, read_e, prev_seconds=60, regexp=True):
-                    cname = item["target"].split(".", 3)[-1].removeprefix("RunCtrl.")
+                    cname = _object_name(item).removeprefix("RunCtrl.")
                     at = series.value_at(series.segments(series.points([item])), t)
                     if at.known:
                         out[cname] = at.value

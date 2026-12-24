@@ -17,12 +17,33 @@ MAX_CONTROLLERS = 100  # no regex query over more run controllers than this
 MAX_SHOWN_NAMES = 30  # real controller names offered when asking the user to pick one
 MAX_STREAMS = 50
 LAST_N_MAX_CHUNKS = 6  # at most 6 readSeries calls of <= 2 h each for last_n
-LAST_N_LOOKBACK_DAYS = 30  # prevInterval of the newest-point lookup (one call)
+# prevInterval of the newest-point lookup for last_n: ONE call that returns only the last point, so
+# a long reach costs one request. 30 days found nothing for ATLAS on the testbed archive, whose
+# newest ATLAS data was 5 months old ("last 10 transitions" answered "no data").
+LAST_N_LOOKBACK_DAYS = 365
+VALUE_LOOKBACK_DAYS = 30  # value in force for run/LHC values (a run or a fill is far shorter)
 
 LOOK_BACK = timedelta(minutes=15)
 RATE_LOOK_BACK = timedelta(minutes=2)
-RUN_PREV = int(timeutil.MAX_WINDOW.total_seconds())
+# Run and LHC values (run number, stable-beams flag, beam energy) are archived when they change, so
+# the value in force can be hours old (a run or a beam fill lasts many hours). Find it with one
+# prevInterval call.
+RUN_PREV = VALUE_LOOKBACK_DAYS * 86400
 NO_RUN_STATES = ("NONE", "INITIAL", "CONFIGURED", "CONNECTED")
+
+
+def _object_name(item: dict[str, Any]) -> str:
+    """IS object name of one series in a `readSeries` reply.
+
+    P-BEAST names each series in `tags.object` and `label` (e.g. "RunCtrl.RootController");
+    there is no `target` field. Reading `target` crashed every regexp query (KeyError).
+    """
+    raw_tags = item.get("tags")
+    tags = raw_tags if isinstance(raw_tags, dict) else {}
+    name = tags.get("object") or item.get("label")
+    if isinstance(name, str) and name:
+        return name
+    raise PBeastError("bad_response", "readSeries returned a series without an object name")
 
 
 def envelope(
@@ -161,6 +182,7 @@ def _state_at_summary(
     at: series.At,
     nxt: datetime | None,
     look_ahead_minutes: int,
+    mode: str | None = None,
 ) -> str:
     """One plain sentence that answers 'was it running at T?', including the next RUNNING entry."""
     when = timeutil.describe(t)["cern_local"]
@@ -170,7 +192,11 @@ def _state_at_summary(
             f"({at.reason})."
         )
     if at.value == "RUNNING":
-        return f"{part} was RUNNING at {when}."
+        return (
+            f"{part} was RUNNING in {mode} mode at {when}."
+            if mode
+            else f"{part} was RUNNING at {when} (Physics/StandBy mode unknown)."
+        )
     head = f"{part} was not running at {when} (state {at.value})"
     if nxt is not None:
         return f"{head}; it entered RUNNING at {timeutil.describe(nxt)['cern_local']}."
@@ -178,6 +204,32 @@ def _state_at_summary(
         f"{head}; no change to RUNNING is archived in the following "
         f"{look_ahead_minutes} minutes."
     )
+
+
+def _mode_at(part: str, t: datetime) -> dict[str, Any]:
+    """Physics/StandBy mode of a RUNNING partition, as the Run Status page header gives it
+    (`ATLAS.js` printHeader: `RunParams.Ready4Physics.ready4physics` true -> Physics, else StandBy).
+    """
+    try:
+        segs, src = _load(
+            part,
+            *catalog.series("ready4physics", part),
+            t - LOOK_BACK,
+            t + timedelta(seconds=1),
+            prev=RUN_PREV,
+        )
+    except PBeastError as e:
+        return {"mode": None, "mode_note": f"Ready4Physics not read ({e.code}): mode unknown"}
+    at = series.value_at(segs, t)
+    if not at.known:
+        return {"mode": None, "mode_note": f"Ready4Physics: {at.reason}; mode unknown"}
+    physics = at.value in (1, True) or str(at.value).strip().lower() in ("1", "true")
+    return {
+        "mode": "Physics" if physics else "StandBy",
+        "ready4physics": at.value,
+        "ready4physics_published": _published(at),
+        "ready4physics_series": src["series"],
+    }
 
 
 def _newest_point_before(

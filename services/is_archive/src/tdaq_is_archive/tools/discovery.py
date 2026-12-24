@@ -133,9 +133,9 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
         object_name: str = "",
         limit: int = MAX_SEGMENTS,
     ) -> dict:
-        """Raw archived values in `[start, end]` (max 2h; limit up to 500) of either a named
-        series from `list_known_series` (`name`) or any IS attribute (`is_class`, `attribute`,
-        `object_name`).
+        """Raw archived values of one series in `[start, end]` (at most 2 h, up to `limit` = 500
+        points): either a named series from `list_known_series` (`name`) or any IS attribute
+        (`is_class`, `attribute`, `object_name`).
         """
         sname = (name or "").strip()
         if sname:

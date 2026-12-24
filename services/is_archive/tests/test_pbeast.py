@@ -43,7 +43,19 @@ def test_config_root_controller():
 def test_get_json_records_exact_pbeast_query_and_redacts_userinfo(fake_pbeast, monkeypatch):
     fake_pbeast(
         200,
-        body=[{"target": "ATLAS.RCStateInfo.state.RunCtrl.RootController", "datapoints": []}],
+        body=[
+            {
+                "label": "RunCtrl.RootController",
+                "isString": True,
+                "tags": {
+                    "partition": "ATLAS",
+                    "class": "RCStateInfo",
+                    "attribute": "state",
+                    "object": "RunCtrl.RootController",
+                },
+                "datapoints": [],
+            }
+        ],
     )
     monkeypatch.setenv("PBEAST_URL", "https://alice:supersecret@pbeast.example/api")
     tooling._reset_queries()

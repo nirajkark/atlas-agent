@@ -17,6 +17,7 @@ from ._common import (
     RATE_LOOK_BACK,
     RUN_PREV,
     _load,
+    _object_name,
     _parse_past_instant,
     _published,
     _window,
@@ -189,7 +190,7 @@ def register(tool: Callable[..., Any]) -> dict[str, Callable[..., Any]]:
             )
             out: dict[str, Any] = {}
             for item in pbeast.read_series(sid, read_s, read_e, prev_seconds=60, regexp=True):
-                name = item["target"].split(".", 3)[-1].removeprefix(prefix)
+                name = _object_name(item).removeprefix(prefix)
                 at = series.value_at(series.segments(series.points([item])), t)
                 if at.known:
                     out[name] = at.value
