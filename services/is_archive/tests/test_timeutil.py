@@ -14,6 +14,7 @@ def test_parse_requires_timezone_and_rejects_ambiguous_dst():
     with pytest.raises(PBeastError) as e1:
         timeutil.parse("2025-10-20T08:00", "")
     assert e1.value.code == "timezone_required"
+    assert "ask the user" in e1.value.detail
 
     with pytest.raises(PBeastError) as e2:
         timeutil.parse("2025-03-30T02:30", "CERN")

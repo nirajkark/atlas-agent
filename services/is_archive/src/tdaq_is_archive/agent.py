@@ -34,8 +34,8 @@ MAX_HISTORY_TURNS = cli.MAX_HISTORY_TURNS
 POLICY = loop.Policy(
     source="P-BEAST",
     no_tool_hint=(
-        "Every factual claim about archived data must come from a tool. Call the appropriate tool "
-        "with valid arguments (or ask the user if partition or time zone is missing)."
+        "Every fact about archived data must come from a tool. Call the right tool with valid "
+        "arguments, or, if the partition or time zone is missing, ask the user."
     ),
     malformed_hint="Use exact tool names and valid JSON arguments.",
     grounding=os.environ.get("TDAQ_GROUNDING", "mark"),

@@ -112,8 +112,8 @@ def parse(text: str, tz: str | None = None) -> datetime:
         if not tz_clean:
             raise PBeastError(
                 "timezone_required",
-                f"time {text!r} has no time zone; pass timezone='CERN' or 'UTC' "
-                "(they differ by 1-2 hours)",
+                f"time {text!r} has no time zone; ask the user whether it is CERN local time or "
+                "UTC (they differ by 1-2 hours)",
             )
         short = tz_clean.upper()
         if short in FIXED:

@@ -42,8 +42,8 @@ AIGW_URL = "https://aigw.cern.ch/"
 POLICY = Policy(
     source="IS",
     no_tool_hint=(
-        "Every factual claim about IS must come from a tool. Call the appropriate tool with "
-        "valid arguments (or ask the user if a required partition/server is missing)."
+        "Every fact about IS must come from a tool. Call the right tool with valid arguments, "
+        "or, if the partition or server is missing, ask the user."
     ),
     malformed_hint="Use exact tool names and valid JSON arguments.",
     grounding=os.environ.get("TDAQ_GROUNDING", "mark"),

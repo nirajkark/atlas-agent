@@ -25,6 +25,7 @@ class FakeAgent:
 def test_cli_flags_support_history_toggle_seed_and_profile():
     parser = agent.build_arg_parser()
     a1 = parser.parse_args([])
+    assert a1.model == "qwen3.8-27b-fp16"
     assert a1.history == "on" and a1.no_history is False and a1.seed == 0 and a1.profile == "full"
 
     a2 = parser.parse_args(
@@ -97,8 +98,8 @@ def test_pasted_table_greeting_and_tool_meta_skip_dummy_calls():
 def test_prompt_counts_a_bare_partition_name_as_naming_it():
     """"Was ATLAS running ...?" names the partition; the agent must not ask which one."""
     p = prompt.SYSTEM_PROMPT
-    assert "never assume ATLAS" in p
-    assert '"Was ATLAS\n   running ...?" names ATLAS' in p
+    assert "Never assume ATLAS" in p
+    assert '("Was\n   ATLAS running ...?" names ATLAS)' in p
 
 
 def test_prompt_includes_scoped_archive_vocabulary_without_webis_clutter():
