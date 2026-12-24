@@ -93,3 +93,16 @@ def test_missing_timezone_gate_triggers_only_on_bare_clock_times():
         "timezone_gate",
         input_gates.TIMEZONE_GATE_REPLY,
     )
+
+    # Assistant replies always contain CEST/CET/UTC; they must NOT suppress the gate
+    assistant_only_tz_hist = [
+        {"role": "user", "content": "What were the last 5 transitions for ATLAS?"},
+        {
+            "role": "assistant",
+            "content": "The last transition was at 2025-10-20 08:00:00 CEST (06:00:00 UTC).",
+        },
+    ]
+    assert input_gates.missing_timezone_gate("and at 10:00?", assistant_only_tz_hist) == (
+        "timezone_gate",
+        input_gates.TIMEZONE_GATE_REPLY,
+    )

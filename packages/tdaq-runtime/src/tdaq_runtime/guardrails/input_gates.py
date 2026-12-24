@@ -76,6 +76,12 @@ def is_pasted_table(text: str) -> bool:
     return len(table_lines) >= len(other_lines)
 
 
+def _msg_role(msg) -> str:
+    if isinstance(msg, dict):
+        return str(msg.get("role") or "")
+    return str(getattr(msg, "role", "") or getattr(msg, "type", "") or "")
+
+
 def _msg_text(msg) -> str:
     if isinstance(msg, dict):
         return str(msg.get("content") or "")
@@ -101,9 +107,8 @@ def missing_timezone_gate(question: str, history: Sequence[dict]) -> tuple[str, 
     if _has_explicit_timezone(question):
         return None
     for msg in list(history)[-4:]:
-        text = _msg_text(msg)
-        if text == TIMEZONE_GATE_REPLY:
+        if _msg_role(msg) != "user":
             continue
-        if _has_explicit_timezone(text):
+        if _has_explicit_timezone(_msg_text(msg)):
             return None
     return ("timezone_gate", TIMEZONE_GATE_REPLY)
