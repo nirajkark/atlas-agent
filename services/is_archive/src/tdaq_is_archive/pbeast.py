@@ -194,15 +194,24 @@ def get_json(method: str, params: dict | None = None):
     if r.is_redirect:
         loc = r.headers.get("location", "")
         if any(k in loc.lower() for k in ("auth", "login", "sso", "oauth", "signin")) or not loc:
-            raise PBeastError("auth_required", "P-BEAST redirected to a login page", safe_url)
+            raise PBeastError(
+                "auth_required",
+                "P-BEAST redirected to a login page",
+                safe_url,
+                http_status=r.status_code,
+            )
         raise PBeastError(
-            "unavailable", f"P-BEAST redirected unexpectedly ({r.status_code})", safe_url
+            "unavailable",
+            f"P-BEAST redirected unexpectedly ({r.status_code})",
+            safe_url,
+            http_status=r.status_code,
         )
     if r.status_code != 200:
         raise PBeastError(
             _STATUS.get(r.status_code, f"http_{r.status_code}"),
             _message(r.text),
             safe_url,
+            http_status=r.status_code,
         )
     try:
         return r.json()

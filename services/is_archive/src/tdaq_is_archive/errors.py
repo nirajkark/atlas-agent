@@ -40,14 +40,24 @@ class PBeastError(Exception):
     An error is never a state: callers must report it, never turn it into "not running".
     """
 
-    def __init__(self, code: ErrorCode | str, detail: str, source: str | None = None) -> None:
+    def __init__(
+        self,
+        code: ErrorCode | str,
+        detail: str,
+        source: str | None = None,
+        *,
+        http_status: int | None = None,
+    ) -> None:
         super().__init__(f"{code}: {detail}")
         self.code = code
         self.detail = detail
         self.source = source
+        self.http_status = http_status
 
     def as_dict(self) -> dict:
         r: dict = {"available": False, "tier": 2, "reason": self.code, "detail": self.detail}
+        if self.http_status is not None:
+            r["http_status"] = self.http_status
         if self.source:
             r["source"] = self.source
         return r

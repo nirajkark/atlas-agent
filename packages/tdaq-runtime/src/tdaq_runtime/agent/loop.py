@@ -233,6 +233,7 @@ async def run(
         turn_tool_texts = _tool_texts(turn_msgs)
         used = bool(turn_tool_texts)
         content = last.content if isinstance(last.content, str) else str(last.content or "")
+        content = freshness.strip_live_snapshot(content)
 
         if content and not bad and used:
             res.tool_results = _parse_tool_dicts(turn_tool_texts)

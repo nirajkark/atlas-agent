@@ -98,6 +98,8 @@ def test_get_json_retries_transient_503_and_maps_login_redirect(monkeypatch):
     with pytest.raises(PBeastError) as exc:
         pbeast.health()
     assert exc.value.code == "auth_required"
+    assert exc.value.http_status == 302
+    assert exc.value.as_dict()["http_status"] == 302
 
 
 def test_series_id_rejects_semicolon_whitespace_and_control_chars():

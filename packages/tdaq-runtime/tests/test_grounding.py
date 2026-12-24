@@ -289,3 +289,13 @@ def test_a_time_range_with_a_dash_reads_both_times():
     assert ungrounded("around 10:15:54\u201310:15:58 CEST", src) == []
     assert ungrounded("around 10:15:54-10:15:58 CEST", src) == []
     assert ungrounded("around 10:15:54\u201310:16:30 CEST", src) == ["10:16:30 CEST"]
+
+
+def test_http_status_in_error_payload_is_grounded_as_exact_id():
+    src = sources_of(
+        "Is P-BEAST healthy?",
+        [{"available": False, "reason": "unavailable", "http_status": 503, "detail": "503 Service Unavailable"}],
+    )
+    assert 503 in src.exact_ids
+    assert ungrounded("P-BEAST returned 503 Service Unavailable.", src) == []
+    assert ungrounded("P-BEAST returned 504 Gateway Timeout.", src) == ["504"]

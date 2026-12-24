@@ -51,6 +51,7 @@ _EXACT_ID_KEYS = frozenset({
     "lumiblocknumber",
     "lumi_block",
     "pid",
+    "http_status",
 })
 
 # Keys that carry RC/TDAQ state strings.

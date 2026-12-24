@@ -62,3 +62,5 @@ def test_stamp_live_snapshot_formats_cern_local_time():
 
     default_stamped = freshness.stamp_live_snapshot("OK")
     assert default_stamped.startswith("OK\n\n[Live snapshot at ")
+    assert freshness.strip_live_snapshot(stamped) == "ATLAS is RUNNING."
+    assert freshness.strip_live_snapshot("ATLAS is RUNNING.") == "ATLAS is RUNNING."

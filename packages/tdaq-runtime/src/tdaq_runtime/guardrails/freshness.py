@@ -40,6 +40,17 @@ def has_telemetry_claim(text: str) -> bool:
     return bool(_TELEMETRY_CLAIM.search(text))
 
 
+_LIVE_SNAPSHOT_STAMP = re.compile(
+    r"\n*\s*\[Live snapshot at [^\]]*\]",
+    re.IGNORECASE,
+)
+
+
+def strip_live_snapshot(text: str) -> str:
+    """Remove any echoed `[Live snapshot at ...]` history stamp from a model reply."""
+    return _LIVE_SNAPSHOT_STAMP.sub("", text).strip()
+
+
 def stamp_live_snapshot(reply: str, now: datetime | None = None) -> str:
     """Attach a live-snapshot timestamp to an assistant reply stored in conversation history."""
     cern_local = describe(now or datetime.now(UTC))["cern_local"]
