@@ -1,0 +1,36 @@
+[project]
+name = "tdaq-is-archive"
+version = "0.1.0"
+description = "Read-only MCP server and CLI agent for archived ATLAS TDAQ Information Service data (P-BEAST)."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "tdaq-contracts",
+    "tdaq-runtime",
+    "fastmcp>=4.2.6",
+    "httpx>=0.29.0",
+]
+
+[project.optional-dependencies]
+cli = [
+    "tdaq-runtime[agent]",
+]
+
+[project.scripts]
+tdaq-is-archive-server = "tdaq_is_archive.server:main"
+tdaq-is-archive = "tdaq_is_archive.agent:cli_main"
+
+# Note: root pyproject.toml declares [tool.uv.sources] for workspace members
+# (`tdaq-contracts = { workspace = true }`, `tdaq-runtime = { workspace = true }`).
+# Keeping [tool.uv.sources] at the workspace root allows both standalone `--with-editable`
+# testing before Wave 3 workspace registration and clean `uv lock` after registration.
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tdaq_is_archive"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"certs/cern-ca.pem" = "tdaq_is_archive/certs/cern-ca.pem"

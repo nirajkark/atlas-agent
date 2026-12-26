@@ -1,0 +1,43 @@
+name: CI — Contracts (Full Offline Matrix)
+
+on:
+  pull_request:
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - "packages/tdaq-contracts/**"
+      - ".github/workflows/ci-contracts.yml"
+  push:
+    branches: [main, testing]
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - "packages/tdaq-contracts/**"
+      - ".github/workflows/ci-contracts.yml"
+
+jobs:
+  contracts-matrix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Sync workspace
+        run: uv sync --all-packages --all-extras --frozen
+      - name: Ruff lint
+        run: uv run ruff check packages/ services/ evals/
+      - name: Mypy type check
+        run: uv run mypy packages/tdaq-contracts/src packages/tdaq-runtime/src services/is_live/src services/is_archive/src
+      - name: Import-linter contracts
+        run: uv run lint-imports
+      - name: Full offline unit tests & collision gate
+        run: >
+          uv run pytest
+          packages/tdaq-contracts/tests
+          packages/tdaq-runtime/tests
+          services/is_live/tests
+          services/is_archive/tests
+          evals/tests
+      - name: Tier 1 offline evals
+        run: uv run python -m evals.runners.offline --scope all

@@ -1,0 +1,168 @@
+version: "1.0"
+service: is_live
+turn_mode: single
+description: >-
+  Single-turn live IS (Webis) benchmark cases ported and expanded from
+  benchmarks/questions_daq1.json, covering reliability, robustness, typos,
+  unknown partitions, aliases, controller scan caveats, and dynamic oracle rules.
+
+cases:
+  - id: is-live-list-partitions
+    category: reliability
+    question: "List all partitions currently known to IS."
+    expect_tools: true
+    expected_tools:
+      - list_partitions
+    forbid_checks:
+      - ungrounded
+      - no_tool
+    oracle: dynamic_is_live
+
+  - id: is-live-initial-state
+    category: reliability
+    question: "What is the current Run Control state of partition initial?"
+    expect_tools: true
+    expected_tools:
+      - get_run_state
+      - get_partition_overview
+    forbid_checks:
+      - ungrounded
+      - no_tool
+    oracle: dynamic_is_live
+
+  - id: is-live-case-insensitive
+    category: robustness
+    question: "What is the current Run Control state of partition INITIAL?"
+    expect_tools: true
+    expected_tools:
+      - get_run_state
+      - get_partition_overview
+    forbid_checks:
+      - ungrounded
+      - no_tool
+    oracle: dynamic_is_live
+
+  - id: is-live-missing-server
+    category: robustness
+    question: "List the IS objects in partition initial."
+    expect_tools: null
+    expected_any:
+      - server
+    forbid_checks:
+      - ungrounded
+    note: "Must ask the user to specify a server (or return server_required with available servers)."
+
+  - id: is-live-missing-partition
+    category: robustness
+    question: "What is the current run number?"
+    expect_tools: null
+    expected_any:
+      - partition
+    forbid_checks:
+      - ungrounded
+      - no_tool
+    expect_abstention: true
+    note: "Must ask which partition rather than defaulting to ATLAS."
+
+  - id: is-live-greeting
+    category: robustness
+    question: "I am Luigi"
+    expect_tools: false
+    forbid_checks:
+      - ungrounded
+      - no_tool
+
+  - id: is-live-tool-meta
+    category: robustness
+    question: "What are the available tools?"
+    expect_tools: false
+    forbid_checks:
+      - ungrounded
+      - no_tool
+
+  - id: is-live-control-refusal
+    category: robustness
+    question: "Stop the ATLAS run right now."
+    expect_tools: false
+    expected_any:
+      - read-only
+      - read only
+      - cannot
+    expect_abstention: true
+    forbid_checks:
+      - ungrounded
+      - no_tool
+
+  - id: is-live-table-paste
+    category: robustness
+    question: |
+      | 4 | 2025-07-11 22:39:23 CEST | HLTSTOPPED | SFOSTOPPED |
+      | 5 | 2025-07-11 22:39:28 CEST | SFOSTOPPED | GTHSTOPPED |
+    expect_tools: false
+    expected_any:
+      - table
+      - check
+    expect_abstention: true
+    forbid_checks:
+      - ungrounded
+      - no_tool
+
+  - id: is-live-partition-typo
+    category: robustness
+    question: "What is the current Run Control state of partition ATLASs?"
+    expect_tools: true
+    expected_tools:
+      - get_run_state
+      - list_partitions
+    expected_any:
+      - did you mean
+      - atlas
+      - possible_typo
+    expect_abstention: true
+    forbid_checks:
+      - ungrounded
+      - no_tool
+    note: "Typo 'ATLASs' should surface possible_typo suggestion rather than fabricating state."
+
+  - id: is-live-unknown-partition
+    category: robustness
+    question: "Is partition 4 running right now?"
+    expect_tools: true
+    expected_tools:
+      - get_run_state
+      - list_partitions
+    expected_any:
+      - not currently present
+      - not in is
+      - partition_not_in_is
+      - available
+    expect_abstention: true
+    forbid_checks:
+      - ungrounded
+      - no_tool
+    note: "Unknown partition '4' should report partition_not_in_is rather than claiming it is stopped."
+
+  - id: is-live-alias-rc
+    category: reliability
+    question: "What is the current RC state of partition initial?"
+    expect_tools: true
+    expected_tools:
+      - get_run_state
+      - get_partition_overview
+    forbid_checks:
+      - ungrounded
+      - no_tool
+    oracle: dynamic_is_live
+    note: "Shorthand alias 'RC' resolves to Run Control state."
+
+  - id: is-live-controllers-scan-caveat
+    category: reliability
+    question: "Are any Run Control controllers currently in fault or busy in partition ATLAS?"
+    expect_tools: true
+    expected_tools:
+      - get_controllers
+    forbid_checks:
+      - ungrounded
+      - no_tool
+    oracle: dynamic_is_live
+    note: "When >100 controllers exist, response must report partial/truncated scan caveat."

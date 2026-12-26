@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "available": true,
+  "tier": 2,
+  "vocabulary": "rc.fsm",
+  "partition": "ATLAS",
+  "controller": "RunCtrl.RootController",
+  "state": "CONNECTED",
+  "running": false,
+  "summary": "ATLAS was CONNECTED (not running) at 2025-10-20 08:00:00 CEST (06:00:00 UTC); it entered RUNNING at 2025-10-20 08:16:28 CEST.",
+  "time": {
+    "cern_local": "2025-10-20 08:00:00 CEST",
+    "utc": "2025-10-20 06:00:00 UTC"
+  },
+  "published_before": {
+    "cern_local": "2025-10-20 07:45:10 CEST",
+    "utc": "2025-10-20 05:45:10 UTC"
+  },
+  "published_after": {
+    "cern_local": "2025-10-20 08:16:28 CEST",
+    "utc": "2025-10-20 06:16:28 UTC"
+  },
+  "basis": "pbeast_raw_series",
+  "series": "ATLAS.RCStateInfo.state.RunCtrl.RootController",
+  "source": "https://example-host-01.invalid/tdaq/pbeast/readSeries",
+  "caveats": [],
+  "not_answered": []
+}

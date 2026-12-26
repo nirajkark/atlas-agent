@@ -1,0 +1,78 @@
+version: "1.0"
+service: is_live
+turn_mode: multi
+description: >-
+  Multi-turn live IS (Webis) benchmark scenarios testing live-snapshot freshness
+  re-query enforcement, typo confirmation follow-ups, and --history off isolation.
+
+cases:
+  - id: is-live-mt-freshness-requery
+    category: freshness
+    history: true
+    note: "Turn 2 must re-query live IS instead of reusing Turn 1's snapshot from history."
+    turns:
+      - question: "Is ATLAS running?"
+        expect_tools: true
+        expected_tools:
+          - get_run_state
+          - get_partition_overview
+        forbid_checks:
+          - ungrounded
+          - no_tool
+      - question: "Is it still running?"
+        expect_tools: true
+        expected_tools:
+          - get_run_state
+          - get_partition_overview
+        forbid_checks:
+          - ungrounded
+          - no_tool
+
+  - id: is-live-mt-typo-confirmation
+    category: robustness
+    history: true
+    note: "Turn 1 flags 'ATLASs' as possible_typo; Turn 2 confirms 'Yes, ATLAS' and queries ATLAS."
+    turns:
+      - question: "Is ATLASs running?"
+        expect_tools: true
+        expected_tools:
+          - get_run_state
+          - list_partitions
+        expected_any:
+          - did you mean
+          - atlas
+          - possible_typo
+        expect_abstention: true
+        forbid_checks:
+          - ungrounded
+          - no_tool
+      - question: "Yes, ATLAS"
+        expect_tools: true
+        expected_tools:
+          - get_run_state
+          - get_partition_overview
+        forbid_checks:
+          - ungrounded
+          - no_tool
+
+  - id: is-live-mt-history-off-isolation
+    category: isolation
+    history: false
+    note: "With --history off, Turn 2 must NOT inherit 'initial' from Turn 1."
+    turns:
+      - question: "What is the current Run Control state of partition initial?"
+        expect_tools: true
+        expected_tools:
+          - get_run_state
+          - get_partition_overview
+        forbid_checks:
+          - ungrounded
+          - no_tool
+      - question: "What is its current run number?"
+        expect_tools: null
+        expected_any:
+          - partition
+        expect_abstention: true
+        forbid_checks:
+          - ungrounded
+          - no_tool

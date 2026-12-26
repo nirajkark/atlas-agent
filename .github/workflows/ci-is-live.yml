@@ -1,0 +1,37 @@
+name: CI — Service is_live
+
+on:
+  pull_request:
+    paths:
+      - "services/is_live/**"
+      - "evals/datasets/v1/is_live/**"
+      - "evals/fixtures/is_live/**"
+      - ".github/workflows/ci-is-live.yml"
+  push:
+    branches: [main, testing]
+    paths:
+      - "services/is_live/**"
+      - "evals/datasets/v1/is_live/**"
+      - "evals/fixtures/is_live/**"
+      - ".github/workflows/ci-is-live.yml"
+
+jobs:
+  is-live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Sync workspace
+        run: uv sync --all-packages --all-extras --frozen
+      - name: Ruff lint
+        run: uv run ruff check services/is_live/
+      - name: Mypy type check
+        run: uv run mypy services/is_live/src
+      - name: Import-linter contracts
+        run: uv run lint-imports
+      - name: Unit & protocol-surface tests
+        run: uv run pytest services/is_live/tests
+      - name: Tier 1 offline eval (is_live)
+        run: uv run python -m evals.runners.offline --scope is_live

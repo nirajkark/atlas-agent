@@ -1,0 +1,37 @@
+name: CI — Service is_archive
+
+on:
+  pull_request:
+    paths:
+      - "services/is_archive/**"
+      - "evals/datasets/v1/is_archive/**"
+      - "evals/fixtures/is_archive/**"
+      - ".github/workflows/ci-is-archive.yml"
+  push:
+    branches: [main, testing]
+    paths:
+      - "services/is_archive/**"
+      - "evals/datasets/v1/is_archive/**"
+      - "evals/fixtures/is_archive/**"
+      - ".github/workflows/ci-is-archive.yml"
+
+jobs:
+  is-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Sync workspace
+        run: uv sync --all-packages --all-extras --frozen
+      - name: Ruff lint
+        run: uv run ruff check services/is_archive/
+      - name: Mypy type check
+        run: uv run mypy services/is_archive/src
+      - name: Import-linter contracts
+        run: uv run lint-imports
+      - name: Unit & protocol-surface tests
+        run: uv run pytest services/is_archive/tests
+      - name: Tier 1 offline eval (is_archive)
+        run: uv run python -m evals.runners.offline --scope is_archive

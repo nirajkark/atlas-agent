@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "available": false,
+  "tier": 1,
+  "vocabulary": "is.generic",
+  "reason": "partition_not_in_is",
+  "detail": "Partition '4' is not currently present in live IS.",
+  "requested_partition": "4",
+  "available_partitions": [
+    "ATLAS",
+    "initial",
+    "test_part_01"
+  ],
+  "time": {
+    "cern_local": "2025-10-20 08:16:35 CEST",
+    "utc": "2025-10-20 06:16:35 UTC"
+  },
+  "basis": "live_is_snapshot",
+  "source": "http://example-host-01:8080/info/current?format=json",
+  "caveats": [],
+  "not_answered": [
+    {
+      "question": "Run Control state of partition '4'",
+      "why": "Partition '4' is not present in IS; choose from available_partitions."
+    }
+  ]
+}

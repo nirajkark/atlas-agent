@@ -32,6 +32,8 @@ __pycache__/
 .venv/
 .env
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
 # CERN-internal reference material (shared via Mattermost) - keep local, never publish
 ref/
@@ -48,6 +50,7 @@ AGENTS.md
 
 # Local personal notes/docs and college project report
 mydoc/
+my learning/
 Report-BE-Project(1)/
 
 # Combined assistant runs (answers can hold archive names)
@@ -55,3 +58,5 @@ assistant/bench/results/raw/
 
 # Webis recordings of our partition (hostnames, application names): keep local
 daq1/bench/cassettes/
+benchmarks/results/
+evals/results/

@@ -1,0 +1,210 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" 
+	"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html>
+<head>
+<meta http-equiv="content-type" content="text/html; charset=UTF-8">
+<title>ATLAS Run Status</title>
+
+<script src="https://ajax.googleapis.com/ajax/libs/jquery/1.11.3/jquery.min.js"></script>
+
+<!-- Latest compiled and minified CSS -->
+<link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.5/css/bootstrap.min.css">
+
+<!-- Optional theme -->
+<link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.5/css/bootstrap-theme.min.css">
+
+<!-- Latest compiled and minified JavaScript -->
+<script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.5/js/bootstrap.js"></script>
+
+<script type="text/javascript" src="ATLAS.js"></script>
+<link rel="stylesheet" type="text/css" href="ATLAS.css" />
+
+</head>
+<body onload="setup()">
+
+<span class="data-holder" id="initial.LHC.StableBeamsFlag.value"></span>
+<span class="data-holder" id="ATLAS.RunCtrl.RootController.state"></span>
+<span class="data-holder" id="initial.LHC.BeamEnergy.value"></span>
+<span class="data-holder" id="ATLAS.RunParams.Ready4Physics.ready4physics"></span>
+
+<nav class="navbar navbar-default navbar-fixed-top">
+  <div class="container-fluid">
+  <p>
+    <a class=navbar-link" href="/twiki/bin/view/Main/PlanOfTheDay" target="_blank">[Today's program]</a>
+    <a class=navbar-link" href="https://atlasdaq.cern.ch/daq_eff/" target="_blank">[DAQ efficiency]</a>
+    <a class=navbar-link" href="https://atlasop.cern.ch/tdaq/pbeastDashboard/d/iItbciwWk/full-trp-dashboard?orgId=1&from=now-6h&to=now&refresh=30s" target="_blank">[Trigger info]</a>
+    <a class=navbar-link" href="/tdaq/web_is/daq/runstatus.html" target="_blank">[Active partitions]</a>
+    <a class=navbar-link" href="/tdaq/ers/en-US/static/app/ers/ers.html" target="_blank">[Online Messages]</a>
+    <a class=navbar-link" href="/tdaq/pbeast_dashboard/#/dashboard/file/Dashboard_ATLAS" target="_blank">[Operations History]</a>
+  </p>
+  </div><!-- /.container-fluid -->
+</nav>
+
+<div class="col-md-12">
+  <div class="alert alert-info" role="alert">
+  <h2 id="Header" class="page-header"></h2>
+  <table style="width: 100%; margin-top: 10px;">
+    <th>Run Number <span class="label label-primary" id="ATLAS.RunParams.LumiBlock.RunNumber"></span></th>
+    <th>Run Type <span class="label label-primary"  id="ATLAS.RunParams.RunParams.run_type"></span></th>
+    <th>Project Tag <span class="label label-primary"  id="ATLAS.RunParams.RunParams.T0_project_tag"></span></th>
+    <th>Recording <span class="label label-primary"  id="ATLAS.RunParams.RunParams.recording_enabled"></span></th>
+    <th>Max Events <span class="label label-primary"  id="ATLAS.RunParams.RunParams.max_events"></span></th>
+  </table>
+  </div>
+</div>
+
+<div class="container-fluid">
+<div class="row">
+<div class="col-md-3">
+<div class="panel panel-primary">
+  <div class="panel-heading">
+    <p>Beam Status</p>
+  </div>
+  <div class="progress">
+    <div class="progress-bar" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="6500" style="width: 0%;">
+      <span id="beam">Beam Status</span>
+    </div>
+  </div>
+</div>
+
+<div class="panel panel-primary">
+  <div class="panel-heading">
+    <p>Data Quality</p>
+  </div>
+  <span class="data-holder" id="ATLAS.DQM.ATLAS.status"></span>
+  <span class="data-holder" id="ATLAS.DQM.IDBCM.status"></span>
+  <span class="data-holder" id="ATLAS.DQM.LCD.status"></span>
+  <div id="DataQuality" class="btn-group btn-group-justified" role="group" aria-label="Data Quality">
+    <a target="_blank" class="btn btn-primary" type="button" data-ref="ATLAS.DQM.ATLAS.status" href="/wmi/current/Data%20Quality%20Monitoring_wmi/ATLAS/ATLAS.html">
+    	ATLAS</a>
+    <a target="_blank" class="btn btn-primary" type="button" data-ref="ATLAS.DQM.IDBCM.status" href="/wmi/current/Data%20Quality%20Monitoring_wmi/ATLAS/IDBCM.html">
+    	IDBCM</a>
+    <a target="_blank" class="btn btn-primary" type="button" data-ref="ATLAS.DQM.LCD.status" href="/wmi/current/Data%20Quality%20Monitoring_wmi/ATLAS/LCD.html">
+    	LCD</a>
+  </div>
+</div>
+
+</div>
+
+<div class="col-md-3">
+<div class="panel panel-primary">
+  <div class="panel-heading">
+    <p>Run Timing</p>
+  </div>
+    <table class="table">
+    <tr><td class="block">Lumi Block</td><td id="ATLAS.RunParams.LumiBlock.LumiBlockNumber"></td></tr>
+    <tr><td class="block">Active Time</td><td id="ATLAS.RunParams.RunInfo.activeTime"></td></tr>
+    <tr><td class="block">Start Time</td><td id="ATLAS.RunParams.RunParams.timeSOR"></td></tr>
+    </table>
+</div>
+</div>
+
+<div class="col-md-3">
+<div class="panel panel-primary">
+  <div class="panel-heading">
+    <p>Counters</p>
+  </div>
+    <table class="table">
+    <tr><td class="block">L1 triggers</td><td id="ATLAS.DF.HLTSV.Events.LVL1Events"></td></tr>
+    <tr><td class="block">Accepted Events</td><td id="ATLAS.DF.TopMIG-IS:HLT.info.OutputDeliveredEvents"></td></tr>
+    <tr><td class="block">Recorded Events</td><td id="ATLAS.DF.TopMIG-IS:HLT.Counters.Global.WritingTotalEvents"></td></tr>
+    </table>
+</div>
+</div>
+
+<div class="col-md-3">
+<div class="panel panel-primary">
+  <div class="panel-heading">
+    <p>Trigger Configuration</p>
+  </div>
+    <table class="table">
+      <tr>
+	<td class="block">Bunch Group</td>
+	<td><a target="_blank" href="https://atlas-triggertool.web.cern.ch/db/run3/bgs/%0" id="ATLAS.RunParams.TrigConfL1BgKey.L1BunchGroupKey"></a></td>
+      </tr>
+      <tr>
+	<td class="block">HLT Release</td>
+	<td id="ATLAS.RunParams.TrigConfRelease.HLTReleaseVersion"></td>
+      </tr>
+      <tr>
+	<td class="block">Trigger Keys</td>
+	<td>
+	    <a href="https://atlas-triggertool.web.cern.ch/db/run3/comb/smk/%0/l1psk/%1/hltpsk/%2" target="_blank" id="Trigger.Keys">
+		<span id="ATLAS.RunParams.TrigConfSmKey.SuperMasterKey"></span>,
+		<span id="ATLAS.RunParams.TrigConfL1PsKey.L1PrescaleKey"></span>,
+		<span id="ATLAS.RunParams.TrigConfHltPsKey.HltPrescaleKey"></span> 
+	    </a>
+	</td>
+      </tr>
+    </table>
+</div>
+</div>
+
+<!-- End of row -->
+</div>
+
+<div class="row">
+<div class="col-md-8">
+<div class="panel panel-primary">
+  <div class="panel-heading">
+    <p>Trigger Rates</p>
+  </div>
+  <!-- Nav tabs -->
+  <ul class="nav nav-tabs" role="tablist">
+    <li role="presentation" class="active"><a href="#plot1" aria-controls="plot1" role="tab" data-toggle="tab">Stream Rates</a></li>
+    <li role="presentation"><a href="#plot2" aria-controls="plot2" role="tab" data-toggle="tab">L1 Rates</a></li>
+  </ul>
+ <div id="myTabContent" class="tab-content">
+  <div id="plot1" role="tabpanel" class="tab-pane active">
+   <iframe style="width:100%; height:450px" frameborder="0" src="https://atlasop.cern.ch/tdaq/pbeastDashboard/d-solo/iItbciwWk/full-trp-dashboard?orgId=1&from=now-12h&to=now&refresh=30s&panelId=183"></iframe>
+  </div>
+  <div id="plot2" role="tabpanel" class="tab-pane">
+   <iframe style="width:100%; height:450px" frameborder="0" src="https://atlasop.cern.ch/tdaq/pbeastDashboard/d-solo/iItbciwWk/full-trp-dashboard?orgId=1&from=now-12h&to=now&refresh=30s&panelId=187"></iframe>
+  </div>
+ </div>  
+</div>
+</div>
+
+<div class="col-md-2">
+
+<div class="panel panel-primary">
+  <div class="panel-heading">
+    <p>Deadtime Configuration</p>
+  </div>
+    <table class="table">
+      <tr><td>Simple</td><td id="SimpleDeadtime"></td></tr>
+      <tr><td>Complex</td><td id="Complex"></td></tr>
+    </table>
+</div>
+
+<div class="panel panel-primary">
+  <div class="panel-heading">
+    <p>Global Busies</p>
+  </div>
+    <div width="100%" id="GlobalBusyTable"></div>
+</div>
+
+<div class="panel panel-primary">
+  <div class="panel-heading">
+    <p>RoIB XOFFs</p>
+  </div>
+    <div width="100%" id="RoIBBusyTable"></div>
+</div>
+
+</div>
+	
+<div class="col-md-2">
+<div class="panel panel-primary">
+  <div class="panel-heading">
+    <p>Subsystems Busies</p>
+  </div>
+    <div width="100%" id="SubsystemsBusyTable"></div>
+</div>
+</div>
+</div>
+	
+<hr>
+<sub id="lastUpdated" class="generated"></sub>
+
+</body>
+</html>
