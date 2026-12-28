@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from tdaq_is_archive import series
+from tdaq_is_archive.domain import series
 
 T0 = datetime(2025, 10, 20, 6, 0, tzinfo=UTC)
 

@@ -9,7 +9,7 @@ from tdaq_contracts import EffectClass
 from tdaq_server_core.execution import parallel_map
 
 from .. import config, validation, webis
-from ._common import TZ_NOTE, _trim, _with_envelope, is_instant
+from ..helpers import TZ_NOTE, _trim, _with_envelope, is_instant
 
 MAX_PARTITIONS_CHECKED = 50
 

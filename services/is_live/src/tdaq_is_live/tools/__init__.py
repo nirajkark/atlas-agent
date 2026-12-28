@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ._common import (
+from ..helpers import (
     MAX_LIST,
     MAX_STR,
     TZ_NOTE,
@@ -20,6 +20,7 @@ from .discovery import MAX_PARTITIONS_CHECKED
 from .discovery import register as register_discovery
 from .run_control import MAX_CONTROLLERS
 from .run_control import register as register_run_control
+from .run_params import register as register_run_params
 
 __all__ = [
     "MAX_CONTROLLERS",
@@ -38,4 +39,5 @@ __all__ = [
     "register_counters",
     "register_discovery",
     "register_run_control",
+    "register_run_params",
 ]

@@ -12,13 +12,12 @@ import pytest
 from fastmcp import Client
 
 from tdaq_contracts import EffectClass
-from tdaq_is_archive import pbeast, server
-from tdaq_is_archive.tools import (
+from tdaq_is_archive import pbeast, queries, server
+from tdaq_is_archive.limits import (
     LAST_N_LOOKBACK_DAYS,
     LAST_N_MAX_CHUNKS,
     MAX_SHOWN_NAMES,
     RUN_PREV,
-    _common,
 )
 from tdaq_server_core import tooling
 
@@ -523,7 +522,7 @@ def test_newest_point_lookup_reaches_months_back_in_one_call(monkeypatch):
         ]
 
     monkeypatch.setattr(pbeast, "read_series", fake_read)
-    got = _common._newest_point_before(
+    got = queries._newest_point_before(
         "ATLAS.RCStateInfo.state.RunCtrl.RootController",
         datetime(2026, 12, 17, tzinfo=UTC),
     )

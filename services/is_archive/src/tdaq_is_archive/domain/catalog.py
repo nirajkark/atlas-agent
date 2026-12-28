@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from types import MappingProxyType
 
-from . import config
+from .. import config
 
 SERIES = MappingProxyType({
     "rc_state": ("RCStateInfo", "state", "RunCtrl.RootController"),

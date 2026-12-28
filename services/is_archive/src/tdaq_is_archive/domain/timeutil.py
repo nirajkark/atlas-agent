@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from tdaq_contracts import CERN as _CERN
 from tdaq_contracts import describe as _describe
 
-from .errors import PBeastError
+from ..errors import PBeastError
 
 CERN = _CERN
 ALIASES = {
