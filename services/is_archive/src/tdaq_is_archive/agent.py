@@ -18,9 +18,9 @@ from fastmcp.client.transports import StdioTransport
 from langchain.agents import create_agent
 from langchain_openai import ChatOpenAI
 
-from tdaq_runtime.agent import bridge, cli, keys, loop
-from tdaq_runtime.agent.trace import Trace
-from tdaq_runtime.guardrails.input_gates import missing_timezone_gate
+from tdaq_agent import bridge, cli, keys, loop
+from tdaq_agent.trace import Trace
+from tdaq_guardrails.input_gates import missing_timezone_gate
 
 from .prompt import SYSTEM_PROMPT, VOCABULARY
 from .server import PROFILES

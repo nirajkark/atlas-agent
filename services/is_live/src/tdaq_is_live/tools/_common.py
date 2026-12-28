@@ -7,7 +7,8 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from tdaq_runtime.core.formatting import describe, sanitize_text
+from tdaq_contracts import describe
+from tdaq_server_core.formatting import sanitize_text
 
 from .. import config, webis
 

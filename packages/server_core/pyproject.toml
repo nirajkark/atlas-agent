@@ -1,0 +1,18 @@
+[project]
+name = "tdaq-server-core"
+version = "0.1.0"
+description = "Shared pure MCP server core: tool wrapper, execution helpers, validation, normalization, formatting, topology, and config."
+requires-python = ">=3.13"
+dependencies = [
+    "tdaq-contracts",
+]
+
+[tool.uv.sources]
+tdaq-contracts = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tdaq_server_core"]

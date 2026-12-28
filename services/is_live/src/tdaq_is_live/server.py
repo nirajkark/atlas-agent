@@ -11,7 +11,7 @@ from collections.abc import Sequence
 
 from fastmcp import FastMCP
 
-from tdaq_runtime.core.tooling import read_only_tool
+from tdaq_server_core.tooling import read_only_tool
 
 from . import webis
 from .tools import (

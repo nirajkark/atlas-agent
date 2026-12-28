@@ -8,8 +8,8 @@ import sys
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from tdaq_agent import cli, keys
 from tdaq_is_archive import agent, prompt
-from tdaq_runtime.agent import cli, keys
 
 
 class FakeAgent:

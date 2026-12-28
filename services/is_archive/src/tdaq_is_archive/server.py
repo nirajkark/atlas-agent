@@ -11,7 +11,7 @@ from collections.abc import Sequence
 
 from fastmcp import FastMCP
 
-from tdaq_runtime.core import tooling
+from tdaq_server_core import tooling
 
 from .errors import PBeastError
 from .tools import discovery, metrics, run_control

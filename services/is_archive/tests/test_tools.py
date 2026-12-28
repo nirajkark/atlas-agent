@@ -20,7 +20,7 @@ from tdaq_is_archive.tools import (
     RUN_PREV,
     _common,
 )
-from tdaq_runtime.core import tooling
+from tdaq_server_core import tooling
 
 
 def _real_reply(part: str, cls: str, attr: str, obj: str, points: list) -> dict:

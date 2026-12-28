@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from tdaq_is_live import config, webis
-from tdaq_runtime.core import tooling
+from tdaq_server_core import tooling
 
 
 def test_config_is_lazy_and_validates_urls_and_timeouts(monkeypatch):

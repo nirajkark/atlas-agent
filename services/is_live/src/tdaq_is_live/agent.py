@@ -20,17 +20,17 @@ from fastmcp.client.transports import StdioTransport
 from langchain.agents import create_agent
 from langchain_openai import ChatOpenAI
 
-from tdaq_runtime.agent.bridge import mcp_tools
-from tdaq_runtime.agent.cli import (
+from tdaq_agent.bridge import mcp_tools
+from tdaq_agent.cli import (
     DEFAULT_MODEL,
     history_enabled,
     run_repl,
 )
-from tdaq_runtime.agent.cli import build_arg_parser as _build_base_arg_parser
-from tdaq_runtime.agent.keys import default_env_files
-from tdaq_runtime.agent.keys import load_key as _load_key
-from tdaq_runtime.agent.loop import Policy, Result, VerboseLLMCallback, recursion_limit, run
-from tdaq_runtime.agent.trace import Trace
+from tdaq_agent.cli import build_arg_parser as _build_base_arg_parser
+from tdaq_agent.keys import default_env_files
+from tdaq_agent.keys import load_key as _load_key
+from tdaq_agent.loop import Policy, Result, VerboseLLMCallback, recursion_limit, run
+from tdaq_agent.trace import Trace
 
 from . import config
 from .prompt import SYSTEM_PROMPT, VOCABULARY, prompt_with_partitions

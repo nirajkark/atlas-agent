@@ -3,7 +3,7 @@
 Read-only MCP server (`tdaq-is-live-server`) and CLI agent (`tdaq-is-live`) for querying **current** ATLAS Information Service (IS) data through Webis.
 
 - **Scope:** Strictly live IS via Webis (`GET`-only, TDAQ-release agnostic, no PMG).
-- **Zero LLM dependencies in base install:** The MCP server depends only on `tdaq-contracts`, `tdaq-runtime`, `fastmcp`, and `httpx`. The LangGraph CLI agent is behind the `cli` extra (`tdaq-is-live[cli]`).
+- **Zero LLM dependencies in base install:** The MCP server depends only on `tdaq-contracts`, `tdaq-server-core`, `fastmcp`, and `httpx`. The LangGraph CLI agent is behind the `cli` extra (`tdaq-is-live[cli]`).
 - **Tools (10 total):**
   - **Discovery:** `list_partitions`, `list_is_servers`, `list_is_objects`, `read_is_object`
   - **Run Control & RunParams:** `get_run_state`, `get_controllers`, `get_run_info`, `get_run_timing`, `get_partition_overview`

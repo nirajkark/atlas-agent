@@ -2,8 +2,10 @@
 /pyproject.toml                 @platform
 /uv.lock                        @platform
 /.github/workflows/             @platform
-/packages/tdaq-contracts/       @platform
-/packages/tdaq-runtime/         @platform
+/packages/contracts/            @platform
+/packages/server_core/          @platform
+/packages/guardrails/           @platform
+/packages/agent/                @platform
 /evals/datasets/v1/common/      @platform
 /evals/runners/                 @platform
 

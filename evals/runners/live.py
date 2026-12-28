@@ -548,8 +548,8 @@ async def run_live_suite(
     """Execute Tier 2 live benchmark suite against the real MCP server and CERN AI Gateway."""
     from fastmcp import Client
 
-    from tdaq_runtime.agent.cli import ToolResultRingBuffer, record_history_turn
-    from tdaq_runtime.agent.trace import Trace
+    from tdaq_agent.cli import ToolResultRingBuffer, record_history_turn
+    from tdaq_agent.trace import Trace
 
     mod = _load_service_module(service)
     cases = load_dataset_cases(service, turn_mode=turn_mode, dataset_path=dataset_path)

@@ -6,9 +6,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from tdaq_contracts import EffectClass
-from tdaq_runtime.core.formatting import describe
-from tdaq_runtime.core.tooling import parallel_map
+from tdaq_contracts import EffectClass, describe
+from tdaq_server_core.execution import parallel_map
 
 from .. import config, validation, webis
 from ._common import (

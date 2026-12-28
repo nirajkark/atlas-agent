@@ -6,11 +6,12 @@ import re
 from datetime import UTC, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from tdaq_runtime.core import formatting
+from tdaq_contracts import CERN as _CERN
+from tdaq_contracts import describe as _describe
 
 from .errors import PBeastError
 
-CERN = formatting.CERN
+CERN = _CERN
 ALIASES = {
     "cern": "Europe/Zurich",
     "cern_local": "Europe/Zurich",
@@ -148,7 +149,7 @@ def parse(text: str, tz: str | None = None) -> datetime:
     return utc
 
 
-describe = formatting.describe
+describe = _describe
 
 
 # P-BEAST units (bin/server_web.cpp, pbeast/series-data.h): request parameters `from`/`to`

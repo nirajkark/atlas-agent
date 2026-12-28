@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from tdaq_runtime.core.config import (
+from tdaq_server_core.config import (
     env_float,
     env_str,
     redact_url_userinfo,
     validate_http_url,
 )
-from tdaq_runtime.core.formatting import ROOT_CONTROLLER as _RUNTIME_ROOT_CONTROLLER
-from tdaq_runtime.core.formatting import root_controller as _runtime_root_controller
+from tdaq_server_core.topology import ROOT_CONTROLLER as _RUNTIME_ROOT_CONTROLLER
+from tdaq_server_core.topology import root_controller as _runtime_root_controller
 
 DEFAULT_WEBIS_URL = "http://127.0.0.1:8080"
 DEFAULT_WEBIS_TZ = "Europe/Zurich"

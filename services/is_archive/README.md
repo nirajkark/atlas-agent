@@ -2,7 +2,7 @@
 
 Read-only MCP server (`tdaq-is-archive-server`) and optional CLI agent (`tdaq-is-archive`) for querying **archived** ATLAS TDAQ Information Service data via the P-BEAST REST API (Tier 2).
 
-- **Zero LLM dependencies in the server:** The base package depends only on `tdaq-contracts`, `tdaq-runtime`, `fastmcp`, and `httpx`. Install the `cli` extra (`tdaq-is-archive[cli]`) to run the interactive CLI agent.
+- **Zero LLM dependencies in the server:** The base package depends only on `tdaq-contracts`, `tdaq-server-core`, `fastmcp`, and `httpx`. Install the `cli` extra (`tdaq-is-archive[cli]`) to run the interactive CLI agent.
 - **Strictly read-only & factual:** All 18 MCP tools carry `EffectClass.READ` or `EffectClass.READ_HEAVY`, MCP read-only annotations, `tier=2`, and semantic vocabulary tags (`is.generic`, `rc.fsm`).
 - **Strict validation:** Case-insensitive partition and class validation (300 s cache) with no silent `ATLAS` default; strict ISO-8601 + explicit timezone/DST checking (`MAX_WINDOW = 2h`).
 
@@ -49,8 +49,10 @@ tdaq-is-archive --no-history -v -m gpt-oss-20b --seed 0
 ## Offline Tests
 
 ```bash
-uv run --with-editable packages/tdaq-contracts \
-       --with-editable packages/tdaq-runtime[agent] \
+uv run --with-editable packages/contracts \
+       --with-editable packages/server_core \
+       --with-editable packages/guardrails \
+       --with-editable packages/agent \
        --with-editable services/is_archive[cli] \
        pytest services/is_archive/tests
 ```

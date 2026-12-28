@@ -9,9 +9,9 @@ from datetime import UTC, datetime
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
+from tdaq_agent.cli import history_enabled, record_history_turn
+from tdaq_agent.keys import default_env_files
 from tdaq_is_live import agent, prompt
-from tdaq_runtime.agent.cli import history_enabled, record_history_turn
-from tdaq_runtime.agent.keys import default_env_files
 
 
 class FakeAgent:

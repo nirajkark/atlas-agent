@@ -6,14 +6,14 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "tdaq-contracts",
-    "tdaq-runtime",
+    "tdaq-server-core",
     "fastmcp>=4.2.6",
     "httpx>=0.29.0",
 ]
 
 [project.optional-dependencies]
 cli = [
-    "tdaq-runtime[agent]",
+    "tdaq-agent",
 ]
 
 [project.scripts]
@@ -22,7 +22,8 @@ tdaq-is-archive = "tdaq_is_archive.agent:cli_main"
 
 [tool.uv.sources]
 tdaq-contracts = { workspace = true }
-tdaq-runtime = { workspace = true }
+tdaq-server-core = { workspace = true }
+tdaq-agent = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

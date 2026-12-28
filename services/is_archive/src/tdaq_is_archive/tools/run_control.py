@@ -7,7 +7,7 @@ from datetime import timedelta
 from typing import Any
 
 from tdaq_contracts import EffectClass
-from tdaq_runtime.core import tooling
+from tdaq_server_core import tooling
 
 from .. import catalog, config, pbeast, series, timeutil, validation
 from ..errors import PBeastError

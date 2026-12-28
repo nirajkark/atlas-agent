@@ -1,9 +1,9 @@
 """Tier 1 offline PR gate runner (`0` LLM calls, `0` network, `<10s`).
 
 Validates:
-1. Guardrails (`tdaq_runtime.guardrails.input_gates` and `freshness`) against
+1. Guardrails (`tdaq_guardrails.input_gates` and `freshness`) against
    `evals/datasets/v1/common/guardrails.yaml`.
-2. Typed Grounding v2 (`tdaq_runtime.guardrails.grounding`) against
+2. Typed Grounding v2 (`tdaq_guardrails.grounding`) against
    `evals/datasets/v1/common/grounding.yaml`.
 3. Semantic vocabulary collision invariants (`tdaq_contracts.find_collisions()`).
 4. Synthetic fixture `ProvenanceEnvelope` v1.0 conformance (`tdaq_contracts.check_envelope`),
@@ -36,7 +36,7 @@ from tdaq_contracts import (
     find_collisions,
     get_token,
 )
-from tdaq_runtime.guardrails import freshness, grounding, input_gates
+from tdaq_guardrails import freshness, grounding, input_gates
 
 EVALS_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATASETS_V1 = EVALS_ROOT / "datasets" / "v1"

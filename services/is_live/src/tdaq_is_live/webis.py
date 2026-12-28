@@ -8,7 +8,7 @@ URL scheme:
 
 Every GET request uses `?format=json`, is strictly read-only (`follow_redirects=False`),
 redacts any URL userinfo before recording or error reporting, and records its URL via
-`tdaq_runtime.core.tooling.record_query("webis", ...)` so CLI `-v` mode can display it.
+`tdaq_server_core.execution.record_query("webis", ...)` so CLI `-v` mode can display it.
 """
 
 from __future__ import annotations
@@ -19,8 +19,8 @@ from urllib.parse import quote
 
 import httpx
 
-from tdaq_runtime.core.config import redact_url_userinfo
-from tdaq_runtime.core.tooling import record_query
+from tdaq_server_core.config import redact_url_userinfo
+from tdaq_server_core.execution import record_query
 
 from . import config
 
