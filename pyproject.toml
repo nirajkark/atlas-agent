@@ -14,6 +14,7 @@ members = [
     "packages/agent",
     "services/is_live",
     "services/is_archive",
+    "apps/cli",
 ]
 
 [tool.uv.sources]
@@ -23,6 +24,7 @@ tdaq-guardrails = { workspace = true }
 tdaq-agent = { workspace = true }
 tdaq-is-live = { workspace = true }
 tdaq-is-archive = { workspace = true }
+tdaq-cli = { workspace = true }
 
 [tool.ruff]
 target-version = "py313"
@@ -40,6 +42,7 @@ known-first-party = [
     "tdaq_agent",
     "tdaq_is_live",
     "tdaq_is_archive",
+    "tdaq_cli",
 ]
 
 [tool.mypy]
@@ -53,6 +56,7 @@ mypy_path = [
     "packages/agent/src",
     "services/is_live/src",
     "services/is_archive/src",
+    "apps/cli/src",
 ]
 
 [tool.pytest.ini_options]
@@ -66,28 +70,31 @@ root_packages = [
     "tdaq_agent",
     "tdaq_is_live",
     "tdaq_is_archive",
+    "tdaq_cli",
 ]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "tdaq_contracts cannot import server_core, guardrails, agent, or services"
+name = "tdaq_contracts cannot import server_core, guardrails, agent, cli, or services"
 type = "forbidden"
 source_modules = ["tdaq_contracts"]
 forbidden_modules = [
     "tdaq_server_core",
     "tdaq_guardrails",
     "tdaq_agent",
+    "tdaq_cli",
     "tdaq_is_live",
     "tdaq_is_archive",
 ]
 
 [[tool.importlinter.contracts]]
-name = "tdaq_server_core cannot import guardrails, agent, LLM SDKs, fastmcp, or readline"
+name = "tdaq_server_core cannot import guardrails, agent, cli, LLM SDKs, fastmcp, or readline"
 type = "forbidden"
 source_modules = ["tdaq_server_core"]
 forbidden_modules = [
     "tdaq_guardrails",
     "tdaq_agent",
+    "tdaq_cli",
     "fastmcp",
     "langchain",
     "langchain_core",
@@ -98,11 +105,12 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "tdaq_guardrails cannot import agent, server_core, LLM SDKs, fastmcp, or readline"
+name = "tdaq_guardrails cannot import agent, cli, server_core, LLM SDKs, fastmcp, or readline"
 type = "forbidden"
 source_modules = ["tdaq_guardrails"]
 forbidden_modules = [
     "tdaq_agent",
+    "tdaq_cli",
     "tdaq_server_core",
     "fastmcp",
     "langchain",
@@ -111,6 +119,28 @@ forbidden_modules = [
     "langgraph",
     "openai",
     "readline",
+]
+
+[[tool.importlinter.contracts]]
+name = "tdaq_agent cannot import readline, cli, server_core, or services"
+type = "forbidden"
+source_modules = ["tdaq_agent"]
+forbidden_modules = [
+    "readline",
+    "tdaq_cli",
+    "tdaq_server_core",
+    "tdaq_is_live",
+    "tdaq_is_archive",
+]
+
+[[tool.importlinter.contracts]]
+name = "tdaq_cli cannot import server_core or service MCP packages"
+type = "forbidden"
+source_modules = ["tdaq_cli"]
+forbidden_modules = [
+    "tdaq_server_core",
+    "tdaq_is_live",
+    "tdaq_is_archive",
 ]
 
 [[tool.importlinter.contracts]]
@@ -122,28 +152,16 @@ modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Service MCP servers and backends cannot import agent, guardrails, LLM SDKs, or readline"
+name = "Services cannot import agent, guardrails, cli, LLM SDKs, or readline"
 type = "forbidden"
 source_modules = [
-    "tdaq_is_live.server",
-    "tdaq_is_live.tools",
-    "tdaq_is_live.webis",
-    "tdaq_is_live.validation",
-    "tdaq_is_live.aliases",
-    "tdaq_is_live.config",
-    "tdaq_is_archive.server",
-    "tdaq_is_archive.tools",
-    "tdaq_is_archive.pbeast",
-    "tdaq_is_archive.timeutil",
-    "tdaq_is_archive.series",
-    "tdaq_is_archive.catalog",
-    "tdaq_is_archive.validation",
-    "tdaq_is_archive.errors",
-    "tdaq_is_archive.config",
+    "tdaq_is_live",
+    "tdaq_is_archive",
 ]
 forbidden_modules = [
     "tdaq_agent",
     "tdaq_guardrails",
+    "tdaq_cli",
     "langchain",
     "langchain_core",
     "langchain_openai",

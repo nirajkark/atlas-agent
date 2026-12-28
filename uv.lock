@@ -11,6 +11,7 @@ resolution-markers = [
 [manifest]
 members = [
     "tdaq-agent",
+    "tdaq-cli",
     "tdaq-contracts",
     "tdaq-guardrails",
     "tdaq-is-archive",
@@ -2081,6 +2082,23 @@ requires-dist = [
 ]
 
 [[package]]
+name = "tdaq-cli"
+version = "0.1.0"
+source = { editable = "apps/cli" }
+dependencies = [
+    { name = "tdaq-agent" },
+    { name = "tdaq-contracts" },
+    { name = "tdaq-guardrails" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tdaq-agent", editable = "packages/agent" },
+    { name = "tdaq-contracts", editable = "packages/contracts" },
+    { name = "tdaq-guardrails", editable = "packages/guardrails" },
+]
+
+[[package]]
 name = "tdaq-contracts"
 version = "0.1.0"
 source = { editable = "packages/contracts" }
@@ -2125,20 +2143,13 @@ dependencies = [
     { name = "tdaq-server-core" },
 ]
 
-[package.optional-dependencies]
-cli = [
-    { name = "tdaq-agent" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "fastmcp", specifier = ">=4.2.6" },
     { name = "httpx", specifier = ">=0.29.0" },
-    { name = "tdaq-agent", marker = "extra == 'cli'", editable = "packages/agent" },
     { name = "tdaq-contracts", editable = "packages/contracts" },
     { name = "tdaq-server-core", editable = "packages/server_core" },
 ]
-provides-extras = ["cli"]
 
 [[package]]
 name = "tdaq-is-live"
@@ -2151,20 +2162,13 @@ dependencies = [
     { name = "tdaq-server-core" },
 ]
 
-[package.optional-dependencies]
-cli = [
-    { name = "tdaq-agent" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "fastmcp", specifier = ">=4.2.6" },
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "tdaq-agent", marker = "extra == 'cli'", editable = "packages/agent" },
     { name = "tdaq-contracts", editable = "packages/contracts" },
     { name = "tdaq-server-core", editable = "packages/server_core" },
 ]
-provides-extras = ["cli"]
 
 [[package]]
 name = "tdaq-server-core"

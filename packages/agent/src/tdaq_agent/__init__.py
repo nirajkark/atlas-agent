@@ -1,1 +1,1 @@
-"""LangGraph MCP agent runtime: MCP tool bridge, answer loop, CLI REPL, key loader, and traces."""
+"""Headless LangGraph MCP agent runtime: tool bridge, loop, events, sessions, factory, registry, keys, and traces."""

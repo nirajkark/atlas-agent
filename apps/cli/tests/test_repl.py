@@ -1,4 +1,4 @@
-"""Tests for `tdaq_agent.cli`: flags, terminal paste coalescing, history, and REPL."""
+"""Tests for `tdaq_cli.repl`: flags, terminal paste coalescing, history, and REPL."""
 
 from __future__ import annotations
 
@@ -11,30 +11,46 @@ from datetime import UTC, datetime
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from tdaq_agent import cli, loop
+from tdaq_agent import loop
 from tdaq_agent.trace import Trace
+from tdaq_cli import repl
 
 
-def test_build_arg_parser_flags_and_env_default(monkeypatch):
+def test_build_arg_parser_flags_mcp_url_and_env_default(monkeypatch):
     monkeypatch.delenv("TDAQ_HISTORY", raising=False)
-    parser = cli.build_arg_parser("Test agent")
+    parser = repl.build_arg_parser("Test agent")
     a1 = parser.parse_args([])
     assert a1.model == "qwen3.8-27b-fp16"
     assert a1.history == "on" and a1.no_history is False and a1.seed == 0
-    assert cli.history_enabled(a1) is True
+    assert a1.mcp_url is None
+    assert repl.history_enabled(a1) is True
 
-    a2 = parser.parse_args(["--no-history", "-v", "-m", "qwen3-32b", "--seed", "42", "-q", "hi"])
+    a2 = parser.parse_args(
+        [
+            "--no-history",
+            "-v",
+            "-m",
+            "qwen3-32b",
+            "--seed",
+            "42",
+            "--mcp-url",
+            "http://127.0.0.1:8001/mcp",
+            "-q",
+            "hi",
+        ]
+    )
     assert a2.no_history is True and a2.verbose is True and a2.model == "qwen3-32b"
     assert a2.seed == 42 and a2.question == "hi"
-    assert cli.history_enabled(a2) is False
+    assert a2.mcp_url == "http://127.0.0.1:8001/mcp"
+    assert repl.history_enabled(a2) is False
 
     monkeypatch.setenv("TDAQ_HISTORY", "off")
-    parser_off = cli.build_arg_parser(
+    parser_off = repl.build_arg_parser(
         "Test agent",
         extra_args=lambda ap: ap.add_argument("-w", "--webis", default="http://127.0.0.1:8080"),
     )
     a3 = parser_off.parse_args([])
-    assert a3.history == "off" and cli.history_enabled(a3) is False
+    assert a3.history == "off" and repl.history_enabled(a3) is False
     assert a3.webis == "http://127.0.0.1:8080"
 
 
@@ -42,24 +58,30 @@ def test_record_history_turn_bounds_turns_filters_bad_and_stamps_live():
     now = datetime(2026, 12, 20, 9, 15, 0, tzinfo=UTC)
     hist: list[dict[str, str]] = []
 
-    assert cli.record_history_turn(hist, "q", "[No answer: timeout]", stamp_live=True, now=now) is False
-    assert cli.record_history_turn(hist, "q", "Bad [Check: not found: 9]", stamp_live=True, now=now) is False
+    assert (
+        repl.record_history_turn(hist, "q", "[No answer: timeout]", stamp_live=True, now=now)
+        is False
+    )
+    assert (
+        repl.record_history_turn(hist, "q", "Bad [Check: not found: 9]", stamp_live=True, now=now)
+        is False
+    )
     assert hist == []
 
     for i in range(8):
         assert (
-            cli.record_history_turn(hist, f"q{i}", f"reply {i}", stamp_live=True, now=now)
+            repl.record_history_turn(hist, f"q{i}", f"reply {i}", stamp_live=True, now=now)
             is True
         )
 
-    assert len(hist) == 2 * cli.MAX_HISTORY_TURNS
+    assert len(hist) == 2 * repl.MAX_HISTORY_TURNS
     assert hist[0]["content"] == "q2"
     assert hist[-1]["content"].startswith("reply 7")
     assert "[Live snapshot at 2026-12-20 10:15:00 CET" in hist[-1]["content"]
 
 
 def test_tool_result_ring_buffer_caps_at_six_turns():
-    ring = cli.ToolResultRingBuffer(max_turns=6)
+    ring = repl.ToolResultRingBuffer(max_turns=6)
     for i in range(8):
         ring.append([{"turn": i}])
     assert len(ring) == 6
@@ -125,7 +147,7 @@ def test_run_repl_handles_commands_history_toggle_live_stamp_and_archive_ring(tm
     policy = loop.Policy(source="P-BEAST", no_tool_hint="Use a tool.", ground_with_prior=True)
 
     asyncio.run(
-        cli.run_repl(
+        repl.run_repl(
             ScriptedAgent(),
             policy,
             service_name="DAQ-2 agent",
@@ -138,11 +160,8 @@ def test_run_repl_handles_commands_history_toggle_live_stamp_and_archive_ring(tm
         )
     )
 
-    # Turn 1: 0 prior msgs; Turn 2: 2 prior msgs (and grounded via ring buffer!);
-    # Turn 3 (/history off): 0 prior msgs; Turn 4 (after /reset): 0 prior msgs.
     assert seen_history_lengths == [0, 2, 0, 0]
     assert outputs[0].startswith("DAQ-2 agent (gpt-oss-20b, history=ON).")
-    # Turn 2 answer was grounded against Turn 1's raw tool dict — no [Check: ...] suffix!
     assert outputs[2] == "In Run 512345 at 08:00 CEST, ATLAS was RUNNING at 92 kHz."
     assert "(Conversation history disabled.)" in outputs
     assert "(Conversation history enabled.)" in outputs
@@ -163,11 +182,11 @@ def test_read_terminal_input_coalesces_tty_paste_and_handles_non_tty(monkeypatch
 
     monkeypatch.setattr("builtins.input", lambda _prompt: "  first line  ")
     monkeypatch.setattr(sys, "stdin", FakeStdin(tty=False))
-    assert cli.read_terminal_input("> ") == "first line"
+    assert repl.read_terminal_input("> ") == "first line"
 
     monkeypatch.setattr(sys, "stdin", FakeStdin(tty=True))
     reads = [b"second line\r\nthird line\n", b""]
     ready_seq = [([0], [], []), ([], [], [])]
     monkeypatch.setattr(select, "select", lambda *_a, **_kw: ready_seq.pop(0))
     monkeypatch.setattr(os, "read", lambda _fd, _n: reads.pop(0))
-    assert cli.read_terminal_input("> ") == "first line  \nsecond line\nthird line"
+    assert repl.read_terminal_input("> ") == "first line  \nsecond line\nthird line"

@@ -1,0 +1,41 @@
+name: CI — CLI (Process 2 Agents & REPL)
+
+on:
+  pull_request:
+    paths:
+      - "apps/cli/**"
+      - "packages/agent/**"
+      - "packages/guardrails/**"
+      - ".github/workflows/ci-cli.yml"
+  push:
+    branches: [main, testing]
+    paths:
+      - "apps/cli/**"
+      - "packages/agent/**"
+      - "packages/guardrails/**"
+      - ".github/workflows/ci-cli.yml"
+
+jobs:
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Sync workspace
+        run: uv sync --all-packages --all-extras --frozen
+      - name: Ruff lint
+        run: uv run ruff check apps/cli/
+      - name: Mypy type check
+        run: uv run mypy apps/cli/src
+      - name: Import-linter contracts
+        run: uv run lint-imports
+      - name: CLI & REPL unit tests
+        run: uv run pytest apps/cli/tests
+      - name: Verify CLI & MCP entrypoints
+        run: |
+          uv run tdaq-is-live --help
+          uv run tdaq-is-archive --help
+          uv run tdaq-is-live-server --help
+          uv run tdaq-is-archive-server --help

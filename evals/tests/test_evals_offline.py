@@ -344,8 +344,8 @@ def test_invoke_turn_uses_answer_result_to_populate_checks_and_tool_results() ->
     from langchain_core.messages import AIMessage, ToolMessage
 
     from tdaq_agent.trace import Trace
-    from tdaq_is_archive import agent as archive_agent
-    from tdaq_is_live import agent as live_agent
+    from tdaq_cli.is_archive import app as archive_agent
+    from tdaq_cli.is_live import app as live_agent
 
     class ToolUsingAgent:
         def __init__(self, payload: dict, reply: str) -> None:

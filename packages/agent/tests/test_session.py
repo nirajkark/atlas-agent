@@ -7,7 +7,7 @@ import sys
 import threading
 from datetime import UTC, datetime
 
-from tdaq_agent import cli, session
+from tdaq_agent import session
 
 
 def test_record_history_turn_bounds_turns_filters_bad_and_stamps_live():
@@ -101,16 +101,12 @@ def test_in_memory_session_store_protocol_isolation_and_thread_safety():
     assert errors == []
 
 
-def test_cli_reexports_session_symbols_for_backward_compatibility():
-    assert cli.MAX_HISTORY_TURNS == session.MAX_HISTORY_TURNS
-    assert cli.record_history_turn is session.record_history_turn
-    assert cli.ToolResultRingBuffer is session.ToolResultRingBuffer
-
-
-def test_importing_session_does_not_load_readline():
+def test_importing_tdaq_agent_modules_does_not_load_readline():
     code = (
         "import sys; "
-        "import tdaq_agent.session; "
+        "import tdaq_agent.bridge, tdaq_agent.events, tdaq_agent.factory, "
+        "tdaq_agent.keys, tdaq_agent.loop, tdaq_agent.registry, "
+        "tdaq_agent.session, tdaq_agent.trace; "
         "assert 'readline' not in sys.modules, 'readline was imported!'; "
         "print('OK')"
     )

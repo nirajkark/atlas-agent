@@ -1,7 +1,7 @@
 [project]
 name = "tdaq-is-live"
 version = "0.1.0"
-description = "Read-only MCP server and CLI agent for live ATLAS Information Service (IS) data via Webis."
+description = "Read-only Process 1 MCP server for live ATLAS Information Service (IS) data via Webis."
 requires-python = ">=3.13"
 dependencies = [
     "tdaq-contracts",
@@ -10,19 +10,12 @@ dependencies = [
     "httpx>=0.28.1",
 ]
 
-[project.optional-dependencies]
-cli = [
-    "tdaq-agent",
-]
-
 [project.scripts]
 tdaq-is-live-server = "tdaq_is_live.server:main"
-tdaq-is-live = "tdaq_is_live.agent:cli_main"
 
 [tool.uv.sources]
 tdaq-contracts = { workspace = true }
 tdaq-server-core = { workspace = true }
-tdaq-agent = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

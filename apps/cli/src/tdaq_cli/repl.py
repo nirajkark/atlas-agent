@@ -1,7 +1,7 @@
 """Shared CLI argument parser, bracketed-paste terminal reader, and interactive REPL loop.
 
-`readline` is strictly isolated to this module so MCP servers and `tdaq_server_core` remain
-completely free of terminal I/O side effects.
+`readline` is strictly isolated to this module so `tdaq_agent`, `tdaq_guardrails`,
+`tdaq_server_core`, and MCP servers remain completely free of terminal I/O side effects.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import sys
 from collections.abc import Callable
 from datetime import datetime
 
+from tdaq_agent.events import EventSink
 from tdaq_agent.loop import Policy, run
 from tdaq_agent.session import (
     MAX_HISTORY_TURNS,
@@ -110,6 +111,11 @@ def build_arg_parser(
         default=0,
         help="random seed passed to the gateway for reproducibility (default: 0)",
     )
+    ap.add_argument(
+        "--mcp-url",
+        default=None,
+        help="connect to a running Streamable HTTP MCP server URL instead of spawning stdio",
+    )
     if extra_args is not None:
         extra_args(ap)
     return ap
@@ -133,6 +139,7 @@ async def run_repl(
     input_fn: Callable[[str], str] = read_terminal_input,
     output_fn: Callable[[str], None] = print,
     now_fn: Callable[[], datetime] | None = None,
+    on_event: EventSink | None = None,
 ) -> None:
     """Run the shared interactive REPL loop for a TDAQ agent.
 
@@ -181,6 +188,7 @@ async def run_repl(
             policy,
             history=history if use_history else None,
             prior_tool_results=prior_tools,
+            on_event=on_event,
         )
         if trace is not None:
             trace.write(q, res)

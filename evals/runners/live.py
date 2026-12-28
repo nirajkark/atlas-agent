@@ -486,10 +486,10 @@ def write_reports(
 
 
 def _load_service_module(service: str) -> Any:
-    """Import `tdaq_is_live.agent` or `tdaq_is_archive.agent` for `service`."""
+    """Import `tdaq_cli.is_live.app` or `tdaq_cli.is_archive.app` for `service`."""
     preferred = {
-        "is_live": ("tdaq_is_live.agent", "tdaq_is_live"),
-        "is_archive": ("tdaq_is_archive.agent", "tdaq_is_archive"),
+        "is_live": ("tdaq_cli.is_live.app",),
+        "is_archive": ("tdaq_cli.is_archive.app",),
     }[service]
     for mod_name in preferred:
         try:
@@ -500,8 +500,8 @@ def _load_service_module(service: str) -> Any:
             continue
 
     raise RuntimeError(
-        f"Could not import service package `tdaq_{service}` for {service!r}. "
-        "Ensure the service package is installed in the workspace `.venv`."
+        f"Could not import CLI app module `tdaq_cli.{service}.app` for {service!r}. "
+        "Ensure `tdaq-cli` is installed in the workspace `.venv`."
     )
 
 
@@ -548,7 +548,7 @@ async def run_live_suite(
     """Execute Tier 2 live benchmark suite against the real MCP server and CERN AI Gateway."""
     from fastmcp import Client
 
-    from tdaq_agent.cli import ToolResultRingBuffer, record_history_turn
+    from tdaq_agent.session import ToolResultRingBuffer, record_history_turn
     from tdaq_agent.trace import Trace
 
     mod = _load_service_module(service)

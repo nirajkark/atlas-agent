@@ -71,3 +71,5 @@ Rules:
     + "\n"
     + VOCABULARY
 )
+
+__all__ = ["SYSTEM_PROMPT", "VOCABULARY"]

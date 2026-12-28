@@ -6,6 +6,7 @@
 /packages/server_core/          @platform
 /packages/guardrails/           @platform
 /packages/agent/                @platform
+/apps/cli/                      @platform
 /evals/datasets/v1/common/      @platform
 /evals/runners/                 @platform
 

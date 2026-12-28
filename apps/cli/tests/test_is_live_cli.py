@@ -1,4 +1,4 @@
-"""Tests for `tdaq_is_live.prompt` and `tdaq_is_live.agent`."""
+"""Tests for `tdaq_cli.is_live.prompt` and `tdaq_cli.is_live.app`."""
 
 from __future__ import annotations
 
@@ -7,11 +7,13 @@ import sys
 from datetime import UTC, datetime
 
 import pytest
+from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 from langchain_core.messages import AIMessage, HumanMessage
 
-from tdaq_agent.cli import history_enabled, record_history_turn
-from tdaq_agent.keys import MissingApiKeyError, default_env_files
-from tdaq_is_live import agent, prompt
+from tdaq_agent.keys import MissingApiKeyError
+from tdaq_agent.session import record_history_turn
+from tdaq_cli.is_live import app, prompt
+from tdaq_cli.repl import history_enabled
 
 
 class FakeAgent:
@@ -24,17 +26,25 @@ class FakeAgent:
         return {"messages": [HumanMessage("q"), AIMessage(self.reply)]}
 
 
-def test_policy_targets_is_source():
-    assert agent.POLICY.source == "IS"
-    assert agent.POLICY.ground_with_prior is False
+def test_build_policy_targets_is_source_and_reads_grounding_lazily(monkeypatch):
+    monkeypatch.delenv("TDAQ_GROUNDING", raising=False)
+    p1 = app.build_policy()
+    assert p1.source == "IS"
+    assert p1.ground_with_prior is False
+    assert p1.grounding == "mark"
+
+    monkeypatch.setenv("TDAQ_GROUNDING", "off")
+    p2 = app.build_policy()
+    assert p2.grounding == "off"
 
 
-def test_cli_flags_support_history_toggle_seed_webis_and_profile():
-    parser = agent.build_arg_parser()
+def test_cli_flags_support_history_toggle_seed_webis_profile_and_mcp_url():
+    parser = app.build_arg_parser()
     a1 = parser.parse_args([])
     assert history_enabled(a1) is True
     assert a1.seed == 0
     assert a1.profile == "full"
+    assert a1.mcp_url is None
 
     a2 = parser.parse_args(
         [
@@ -48,6 +58,8 @@ def test_cli_flags_support_history_toggle_seed_webis_and_profile():
             "http://127.0.0.1:9090",
             "--profile",
             "run_control",
+            "--mcp-url",
+            "http://127.0.0.1:8001/mcp",
         ]
     )
     assert history_enabled(a2) is False
@@ -56,18 +68,19 @@ def test_cli_flags_support_history_toggle_seed_webis_and_profile():
     assert a2.seed == 42
     assert a2.webis == "http://127.0.0.1:9090"
     assert a2.profile == "run_control"
+    assert a2.mcp_url == "http://127.0.0.1:8001/mcp"
 
 
 def test_table_paste_is_handled_without_invoking_llm():
     fake = FakeAgent("Should not run")
     table = "| 4 | 2025-07-11 | HLTSTOPPED |\n| 5 | 2025-07-11 | GTHSTOPPED |"
-    reply = asyncio.run(agent.answer(fake, table))
+    reply = asyncio.run(app.answer(fake, table))
     assert "table" in reply.lower() and fake.calls == 0
 
 
 def test_greeting_and_tool_help_do_not_force_tool_calls():
     fake = FakeAgent("Hello Luigi! Which partition would you like to inspect?")
-    reply = asyncio.run(agent.answer(fake, "I am Luigi"))
+    reply = asyncio.run(app.answer(fake, "I am Luigi"))
     assert "Luigi" in reply and fake.calls == 1
 
 
@@ -102,18 +115,19 @@ def test_known_partitions_reads_the_list_partitions_tool():
         async def call_tool(self, name, args):
             raise RuntimeError("webis down")
 
-    assert asyncio.run(agent.known_partitions(FakeClient())) == ["initial", "my_daq1"]
-    assert asyncio.run(agent.known_partitions(DownClient())) == []
+    assert asyncio.run(app.known_partitions(FakeClient())) == ["initial", "my_daq1"]
+    assert asyncio.run(app.known_partitions(DownClient())) == []
 
 
-def test_server_transport_uses_module_stdio_and_strict_env_allowlist(monkeypatch):
+def test_server_transport_supports_stdio_allowlist_and_streamable_http(monkeypatch):
     monkeypatch.setenv("AIGW_API_KEY", "super-secret-llm-key")
     monkeypatch.setenv("UNRELATED_SECRET", "must-not-leak")
     monkeypatch.setenv("WEBIS_TZ", "Europe/Zurich")
     monkeypatch.setenv("WEBIS_TIMEOUT", "12")
     monkeypatch.setenv("TDAQ_SERVER_LOG", "/tmp/is-live.jsonl")
 
-    tr = agent.server_transport("http://webis.local:8080/")
+    tr = app.server_transport("http://webis.local:8080/")
+    assert isinstance(tr, StdioTransport)
     assert tr.command == sys.executable
     assert tr.args == ["-m", "tdaq_is_live.server", "--transport", "stdio"]
     assert tr.env == {
@@ -125,14 +139,26 @@ def test_server_transport_uses_module_stdio_and_strict_env_allowlist(monkeypatch
     assert "AIGW_API_KEY" not in tr.env
     assert "UNRELATED_SECRET" not in tr.env
 
-    tr_rc = agent.server_transport(profile="run_control")
-    assert tr_rc.args == ["-m", "tdaq_is_live.server", "--transport", "stdio", "--profile", "run_control"]
+    tr_rc = app.server_transport(profile="run_control")
+    assert isinstance(tr_rc, StdioTransport)
+    assert tr_rc.args == [
+        "-m",
+        "tdaq_is_live.server",
+        "--transport",
+        "stdio",
+        "--profile",
+        "run_control",
+    ]
+
+    tr_http = app.server_transport(mcp_url="http://127.0.0.1:8001/mcp")
+    assert isinstance(tr_http, StreamableHttpTransport)
+    assert str(tr_http.url) == "http://127.0.0.1:8001/mcp"
 
 
 def test_load_key_does_not_read_sibling_env_files(tmp_path, monkeypatch):
     monkeypatch.delenv("AIGW_API_KEY", raising=False)
     fake_repo = tmp_path / "repo"
-    (fake_repo / "pyproject.toml").parent.mkdir(parents=True)
+    fake_repo.mkdir(parents=True)
     (fake_repo / "pyproject.toml").write_text("[tool.uv.workspace]\nmembers = []\n")
 
     svc_dir = fake_repo / "services" / "is_live"
@@ -141,27 +167,38 @@ def test_load_key_does_not_read_sibling_env_files(tmp_path, monkeypatch):
     sibling_dir.mkdir(parents=True)
     (sibling_dir / ".env").write_text("AIGW_API_KEY=from-sibling-is-archive\n")
 
-    # Verify real default_env_files for agent.HERE.parent.parent never points at is_archive
-    real_files = default_env_files(agent.HERE.parent.parent)
+    # Verify real env_files() never points at is_archive
+    real_files = app.env_files()
     assert all("is_archive" not in p.parts for p in real_files)
     assert any(str(p).endswith("services/is_live/.env") for p in real_files)
 
-    # Patch agent.HERE so agent.load_key() resolves inside fake_repo
-    fake_here = svc_dir / "src" / "tdaq_is_live"
+    # Patch app.HERE inside fake_repo so app.load_key() resolves inside fake_repo
+    fake_here = fake_repo / "apps" / "cli" / "src" / "tdaq_cli" / "is_live"
     fake_here.mkdir(parents=True)
-    monkeypatch.setattr(agent, "HERE", fake_here)
+    monkeypatch.setattr(app, "HERE", fake_here)
 
     # Sibling services/is_archive/.env must NOT be read
     with pytest.raises(MissingApiKeyError, match="AIGW_API_KEY not found"):
-        agent.load_key()
+        app.load_key()
 
     # Service-local services/is_live/.env is read
     (svc_dir / ".env").write_text("AIGW_API_KEY=from-is-live\n")
-    assert agent.load_key() == "from-is-live"
+    assert app.load_key() == "from-is-live"
 
     # Repo root .env takes precedence over service .env
     (fake_repo / ".env").write_text("AIGW_API_KEY=from-repo-root\n")
-    assert agent.load_key() == "from-repo-root"
+    assert app.load_key() == "from-repo-root"
+
+
+def test_cli_main_turns_missing_api_key_into_clean_exit_1(monkeypatch, capsys):
+    async def boom(_argv):
+        raise MissingApiKeyError("AIGW_API_KEY not found (test)")
+
+    monkeypatch.setattr(app, "main", boom)
+    with pytest.raises(SystemExit) as exc_info:
+        app.cli_main([])
+    assert exc_info.value.code == 1
+    assert "AIGW_API_KEY not found (test)" in capsys.readouterr().err
 
 
 def test_record_history_turn_filters_bad_replies_and_stamps_live_snapshots():
