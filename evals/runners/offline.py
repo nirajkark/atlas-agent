@@ -399,7 +399,7 @@ def _run_service_fixtures_suite(service: str, expected_tier: int) -> SuiteResult
             env = check_envelope(fix)
             ok = (
                 env.available is False
-                and env.reason == "too_many_controllers"
+                and env.reason == "too_many_objects"
                 and len(env.caveats) >= 1
                 and len(env.not_answered) >= 1
             )
@@ -408,7 +408,7 @@ def _run_service_fixtures_suite(service: str, expected_tier: int) -> SuiteResult
                     suite_name,
                     "unavailable:controllers_over_cap",
                     ok,
-                    "" if ok else "expected available=False, too_many_controllers, caveats",
+                    "" if ok else "expected available=False, too_many_objects, caveats",
                 )
             )
 
@@ -430,7 +430,7 @@ def run_offline(scope: str = "all") -> OfflineReport:
         suites.append(run_grounding_suite())
         suites.append(run_contracts_suite())
     if scope in ("all", "is_live"):
-        suites.append(_run_service_fixtures_suite("is_live", expected_tier=1))
+        suites.append(_run_service_fixtures_suite("is_live", expected_tier=3))
     if scope in ("all", "is_archive"):
         suites.append(_run_service_fixtures_suite("is_archive", expected_tier=2))
 

@@ -137,13 +137,13 @@ def test_load_key_does_not_read_sibling_env_files(tmp_path, monkeypatch):
 
     svc_dir = fake_repo / "services" / "is_live"
     svc_dir.mkdir(parents=True)
-    sibling_dir = fake_repo / "daq2"
+    sibling_dir = fake_repo / "services" / "is_archive"
     sibling_dir.mkdir(parents=True)
-    (sibling_dir / ".env").write_text("AIGW_API_KEY=from-sibling-daq2\n")
+    (sibling_dir / ".env").write_text("AIGW_API_KEY=from-sibling-is-archive\n")
 
-    # Verify real default_env_files for agent.HERE.parent.parent never points at daq2
+    # Verify real default_env_files for agent.HERE.parent.parent never points at is_archive
     real_files = default_env_files(agent.HERE.parent.parent)
-    assert all("daq2" not in str(p) for p in real_files)
+    assert all("is_archive" not in p.parts for p in real_files)
     assert any(str(p).endswith("services/is_live/.env") for p in real_files)
 
     # Patch agent.HERE so agent.load_key() resolves inside fake_repo
@@ -151,7 +151,7 @@ def test_load_key_does_not_read_sibling_env_files(tmp_path, monkeypatch):
     fake_here.mkdir(parents=True)
     monkeypatch.setattr(agent, "HERE", fake_here)
 
-    # Sibling daq2/.env must NOT be read
+    # Sibling services/is_archive/.env must NOT be read
     with pytest.raises(SystemExit, match="AIGW_API_KEY not found"):
         agent.load_key()
 

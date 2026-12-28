@@ -64,12 +64,12 @@ def test_server_transport_uses_module_stdio_and_allowlisted_env(monkeypatch):
     ]
 
 
-def test_default_env_files_excludes_sibling_daq1():
+def test_default_env_files_excludes_sibling_is_live():
     files = keys.default_env_files(agent.SERVICE_DIR)
     assert len(files) == 2
     assert files[0].name == ".env"
     assert files[1] == agent.SERVICE_DIR / ".env"
-    assert all("daq1" not in f.parts for f in files)
+    assert all("is_live" not in f.parts for f in files)
 
 
 def test_policy_enables_ground_with_prior_for_archive_followups():

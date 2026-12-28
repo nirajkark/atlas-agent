@@ -8,6 +8,8 @@ from tdaq_runtime.core.config import (
     redact_url_userinfo,
     validate_http_url,
 )
+from tdaq_runtime.core.formatting import ROOT_CONTROLLER as _RUNTIME_ROOT_CONTROLLER
+from tdaq_runtime.core.formatting import root_controller as _runtime_root_controller
 
 DEFAULT_WEBIS_URL = "http://127.0.0.1:8080"
 DEFAULT_WEBIS_TZ = "Europe/Zurich"
@@ -16,7 +18,7 @@ MIN_LIST_OBJECTS_TIMEOUT = 20.0
 
 # The top run controller is not called RootController everywhere: in partition `initial` it is
 # DefaultRootController (verified against live IS / P-BEAST).
-ROOT_CONTROLLER: dict[str, str] = {"initial": "DefaultRootController"}
+ROOT_CONTROLLER: dict[str, str] = dict(_RUNTIME_ROOT_CONTROLLER)
 
 
 def webis_url() -> str:
@@ -42,7 +44,7 @@ def list_objects_timeout() -> float:
 
 def root_controller(partition: str) -> str:
     """Name of the top run controller for `partition`, without the `RunCtrl.` prefix."""
-    return ROOT_CONTROLLER.get(partition, "RootController")
+    return _runtime_root_controller(partition, overrides=ROOT_CONTROLLER)
 
 
 __all__ = [

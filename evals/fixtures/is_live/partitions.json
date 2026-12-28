@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "available": true,
-  "tier": 1,
+  "tier": 3,
   "vocabulary": "is.generic",
   "time": {
     "cern_local": "2025-10-20 08:16:28 CEST",

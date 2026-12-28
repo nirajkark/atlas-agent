@@ -38,7 +38,6 @@ from typing import Any
 import yaml
 
 EVALS_ROOT = pathlib.Path(__file__).resolve().parent.parent
-REPO_ROOT = EVALS_ROOT.parent
 DATASETS_V1 = EVALS_ROOT / "datasets" / "v1"
 DEFAULT_OUTPUT_DIR = EVALS_ROOT / "results"
 
@@ -487,7 +486,7 @@ def write_reports(
 
 
 def _load_service_module(service: str) -> Any:
-    """Import `tdaq_is_live.agent` / `tdaq_is_archive.agent`, falling back to legacy `daq1`/`daq2`."""
+    """Import `tdaq_is_live.agent` or `tdaq_is_archive.agent` for `service`."""
     preferred = {
         "is_live": ("tdaq_is_live.agent", "tdaq_is_live"),
         "is_archive": ("tdaq_is_archive.agent", "tdaq_is_archive"),
@@ -500,23 +499,9 @@ def _load_service_module(service: str) -> Any:
         except ImportError:
             continue
 
-    # Fallback to pre-Wave-3 legacy modules if present in the repo.
-    legacy_dir = REPO_ROOT / ("daq1" if service == "is_live" else "daq2")
-    if (legacy_dir / "agent.py").is_file():
-        if str(legacy_dir) not in sys.path:
-            sys.path.insert(0, str(legacy_dir))
-        try:
-            return importlib.import_module("agent")
-        except ImportError as exc:
-            raise RuntimeError(
-                f"Service package for {service!r} (`tdaq_{service}`) is not installed yet "
-                f"(expected after Wave 3 merge), and legacy fallback {legacy_dir / 'agent.py'} "
-                f"failed to import: {exc}"
-            ) from exc
-
     raise RuntimeError(
         f"Could not import service package `tdaq_{service}` for {service!r}. "
-        "Ensure the service branch is merged and installed in the workspace `.venv`."
+        "Ensure the service package is installed in the workspace `.venv`."
     )
 
 

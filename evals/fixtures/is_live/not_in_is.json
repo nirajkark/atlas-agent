@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "available": false,
-  "tier": 1,
+  "tier": 3,
   "vocabulary": "is.generic",
   "reason": "partition_not_in_is",
   "detail": "Partition '4' is not currently present in live IS.",

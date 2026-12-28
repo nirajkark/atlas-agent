@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "available": true,
-  "tier": 1,
+  "tier": 3,
   "vocabulary": "rc.fsm",
   "partition": "ATLAS",
   "controller": "RunCtrl.RootController",

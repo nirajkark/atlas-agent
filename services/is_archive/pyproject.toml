@@ -20,10 +20,9 @@ cli = [
 tdaq-is-archive-server = "tdaq_is_archive.server:main"
 tdaq-is-archive = "tdaq_is_archive.agent:cli_main"
 
-# Note: root pyproject.toml declares [tool.uv.sources] for workspace members
-# (`tdaq-contracts = { workspace = true }`, `tdaq-runtime = { workspace = true }`).
-# Keeping [tool.uv.sources] at the workspace root allows both standalone `--with-editable`
-# testing before Wave 3 workspace registration and clean `uv lock` after registration.
+[tool.uv.sources]
+tdaq-contracts = { workspace = true }
+tdaq-runtime = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
