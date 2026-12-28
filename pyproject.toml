@@ -193,3 +193,12 @@ forbidden_modules = [
     "openai",
     "readline",
 ]
+
+[[tool.importlinter.contracts]]
+name = "tdaq_evals cannot import tdaq_cli or readline"
+type = "forbidden"
+source_modules = ["tdaq_evals"]
+forbidden_modules = [
+    "tdaq_cli",
+    "readline",
+]

@@ -14,6 +14,7 @@ from .provenance import (
     check_envelope,
 )
 from .time import CERN, describe
+from .urls import redact_url_userinfo, validate_http_url
 from .vocabularies import (
     DECLARED_COLLISIONS,
     VOCABULARIES,
@@ -40,5 +41,7 @@ __all__ = [
     "describe",
     "find_collisions",
     "get_token",
+    "redact_url_userinfo",
+    "validate_http_url",
     "validate_read_only_effect",
 ]

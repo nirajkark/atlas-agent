@@ -14,16 +14,17 @@ Early prototypes bundled MCP servers, LangGraph agents, prompts, and `readline` 
 ## Decision
 
 1. **Split shared libraries into four single-responsibility packages under `packages/`:**
-   - `tdaq_contracts`: pure wire schemas, effects, vocabularies, and dual-zone time formatting.
+   - `tdaq_contracts`: pure wire schemas, effects, vocabularies, dual-zone time formatting, and HTTP(S) URL validation/redaction.
    - `tdaq_server_core`: Process 1 MCP server toolkit (zero LLM, `fastmcp`, or `readline` imports).
    - `tdaq_guardrails`: pure Process 2 input hygiene, input gates, freshness, and Typed Grounding v2 (zero LLM, HTTP, or `readline` imports).
-   - `tdaq_agent`: headless Process 2 runtime (`bridge`, `loop`, typed `events`, `session` store, `registry` for `stdio`/`http`, stateless `factory`, `MissingApiKeyError`, `trace` — strictly zero `readline` or service imports).
+   - `tdaq_agent`: headless Process 2 runtime **and shared service `profiles/`** (`is_live` and `is_archive` prompts, policies, partition discovery, and MCP transport configs alongside `bridge`, `loop`, typed `events`, `session` store, `registry`, stateless `factory`, `MissingApiKeyError`, and `trace` — strictly zero `readline` or service imports).
 2. **Make `services/is_live` and `services/is_archive` pure Process 1 MCP servers:**
    - Expose only MCP server entrypoints (`tdaq-is-live-server`, `tdaq-is-archive-server`) supporting `--transport stdio|http` and `--profile full|run_control`.
    - Depend only on `tdaq-contracts`, `tdaq-server-core`, `fastmcp`, and `httpx`.
-3. **Extract Process 2 CLI agents, prompts, and `readline` REPL into `apps/cli/` (`tdaq_cli`):**
-   - Communicate with Process 1 servers strictly over MCP (`stdio` subprocess or `--mcp-url` Streamable HTTP), never via Python imports of `tdaq_is_live`, `tdaq_is_archive`, or `tdaq_server_core`.
-4. **Enforce all boundaries mechanically via `import-linter` (8 contracts in `pyproject.toml`).**
+3. **Keep `apps/cli/` (`tdaq_cli`) as a thin Process 2 terminal wrapper & `readline` REPL:**
+   - Delegates prompts, policies, and agent creation to `tdaq_agent.profiles`, owning only CLI argument parsing, `readline` REPL, and exit-code handling.
+   - Communicates with Process 1 servers strictly over MCP (`stdio` subprocess or `--mcp-url` Streamable HTTP), never via Python imports of `tdaq_is_live`, `tdaq_is_archive`, or `tdaq_server_core`.
+4. **Enforce all boundaries mechanically via `import-linter` (9 contracts in `pyproject.toml`, including preventing `tdaq_evals` from importing `tdaq_cli` or `readline`).**
 
 ## Consequences
 

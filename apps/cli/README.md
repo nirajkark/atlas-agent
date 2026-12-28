@@ -4,7 +4,7 @@ Process 2 terminal CLI entrypoints (`tdaq-is-live` and `tdaq-is-archive`) and sh
 
 - **Strict Process 2 isolation:** Depends only on `tdaq-contracts`, `tdaq-guardrails`, and `tdaq-agent`. Never imports `tdaq_is_live`, `tdaq_is_archive`, or `tdaq_server_core` (enforced by `import-linter`).
 - **Dual MCP transport support:** Spawns the corresponding Process 1 MCP server over `stdio` by default, or connects to an already-running Streamable HTTP server via `--mcp-url`.
-- **Built on headless `tdaq_agent` primitives:** Uses `AgentConfig` / `build_agent` / `run_turn`, `McpServerConfig` / `build_transport`, `ConsoleEventSink`, `InMemorySessionStore` / `record_history_turn` / `ToolResultRingBuffer`, and lazy `default_grounding_mode()`.
+- **Built on headless `tdaq_agent` profiles & primitives:** Delegates prompts, policies, partition discovery, and MCP server configs to `tdaq_agent.profiles.{is_live,is_archive}` so future `apps/api` (FastAPI) and `evals` share the exact same behavior with zero CLI or `readline` coupling.
 
 ## Environment Variables
 

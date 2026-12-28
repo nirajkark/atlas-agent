@@ -292,3 +292,20 @@ def test_policy_pre_check_runs_before_llm():
     fake2 = Fake((AIMessage("Which partition?"), False))
     r2 = run(fake2, "List partitions", pol)
     assert r2.text == "Which partition?" and fake2.calls == 1
+
+
+def test_api_connection_error_records_check_and_emits_guardrail_event():
+    from tdaq_agent.events import GuardrailTriggeredEvent, TurnCompletedEvent
+
+    class DownGateway:
+        async def ainvoke(self, state):
+            raise openai.APIConnectionError(request=httpx.Request("POST", "http://aigw"))
+
+    events = []
+    r = asyncio.run(loop.run(DownGateway(), "Is ATLAS running?", POLICY, on_event=events.append))
+    assert r.checks == ["connection_error"]
+    assert "[No answer: cannot reach the LLM gateway" in r.text
+    assert any(
+        isinstance(e, GuardrailTriggeredEvent) and e.check == "connection_error" for e in events
+    )
+    assert isinstance(events[-1], TurnCompletedEvent) and events[-1].checks == ["connection_error"]

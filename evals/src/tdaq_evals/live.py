@@ -65,10 +65,10 @@ def load_dataset_cases(
 
 
 def _load_service_module(service: str) -> Any:
-    """Import `tdaq_cli.is_live.app` or `tdaq_cli.is_archive.app` for `service`."""
+    """Import headless `tdaq_agent.profiles.{is_live,is_archive}` for `service`."""
     preferred = {
-        "is_live": ("tdaq_cli.is_live.app",),
-        "is_archive": ("tdaq_cli.is_archive.app",),
+        "is_live": ("tdaq_agent.profiles.is_live.profile",),
+        "is_archive": ("tdaq_agent.profiles.is_archive.profile",),
     }[service]
     for mod_name in preferred:
         try:
@@ -79,8 +79,8 @@ def _load_service_module(service: str) -> Any:
             continue
 
     raise RuntimeError(
-        f"Could not import CLI app module `tdaq_cli.{service}.app` for {service!r}. "
-        "Ensure `tdaq-cli` is installed in the workspace `.venv`."
+        f"Could not import profile module `tdaq_agent.profiles.{service}.profile` for {service!r}. "
+        "Ensure `tdaq-agent` is installed in the workspace `.venv`."
     )
 
 

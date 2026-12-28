@@ -2,53 +2,13 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
-from urllib.parse import urlsplit, urlunsplit
 
 from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 
-_BAD_URL_CHARS = re.compile(r"[\s\x00-\x1f\x7f]")
-_USERINFO_FALLBACK = re.compile(r"(^[a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s]+@")
-
-
-def _redact_url_userinfo(url: str) -> str:
-    if not isinstance(url, str) or not url:
-        return url
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return _USERINFO_FALLBACK.sub(r"\1", url)
-    if "@" not in parts.netloc:
-        return url
-    _, hostport = parts.netloc.rsplit("@", 1)
-    return urlunsplit((parts.scheme, hostport, parts.path, parts.query, parts.fragment))
-
-
-def _validate_http_url(url: str) -> str:
-    if not isinstance(url, str) or not url.strip():
-        raise ValueError("HTTP MCP server URL must be a non-empty string")
-    cleaned = url.strip()
-    safe_display = _redact_url_userinfo(cleaned)
-    if _BAD_URL_CHARS.search(cleaned):
-        raise ValueError(f"URL contains whitespace or control characters: {safe_display!r}")
-    try:
-        parts = urlsplit(cleaned)
-    except ValueError as exc:
-        raise ValueError(f"Malformed URL {safe_display!r}: {exc}") from exc
-    if parts.scheme.lower() not in ("http", "https"):
-        raise ValueError(
-            f"Unsupported URL scheme {parts.scheme!r} in {safe_display!r} (expected http/https)"
-        )
-    if not parts.netloc or not parts.hostname:
-        raise ValueError(f"URL is missing a hostname: {safe_display!r}")
-    try:
-        _ = parts.port
-    except ValueError as exc:
-        raise ValueError(f"Invalid port in URL {safe_display!r}: {exc}") from exc
-    return cleaned
+from tdaq_contracts.urls import validate_http_url
 
 
 @dataclass(frozen=True)
@@ -75,7 +35,7 @@ class McpServerConfig:
         elif self.transport == "http":
             if self.url is None:
                 raise ValueError("http MCP server config requires 'url'")
-            _validate_http_url(self.url)
+            validate_http_url(self.url)
             if (
                 self.command is not None
                 or bool(self.args)
@@ -105,7 +65,7 @@ def build_transport(cfg: McpServerConfig) -> StdioTransport | StreamableHttpTran
     if cfg.transport == "http":
         if cfg.url is None:
             raise ValueError("http MCP server config requires 'url'")
-        validated_url = _validate_http_url(cfg.url)
+        validated_url = validate_http_url(cfg.url)
         return StreamableHttpTransport(
             url=validated_url,
             headers=dict(cfg.headers) if cfg.headers is not None else None,

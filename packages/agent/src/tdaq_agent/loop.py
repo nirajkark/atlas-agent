@@ -232,7 +232,9 @@ async def run(
             _emit(GuardrailTriggeredEvent(check="timeout", detail=res.text))
             return _finish(res)
         except openai.APIConnectionError:
+            res.checks.append("connection_error")
             res.text = "[No answer: cannot reach the LLM gateway; check the VPN.]"
+            _emit(GuardrailTriggeredEvent(check="connection_error", detail=res.text))
             return _finish(res)
         except GraphRecursionError:
             res.checks.append("step_limit")

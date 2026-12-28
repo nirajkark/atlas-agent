@@ -36,7 +36,7 @@ Every TDAQ data backend is served by an independent **Process 1 MCP Server** (`s
              (Tier 3)                                 (Tier 2)
 ```
 
-All boundaries above are enforced mechanically on every PR by `import-linter` (8 contracts in `pyproject.toml`).
+All boundaries above are enforced mechanically on every PR by `import-linter` (9 contracts in `pyproject.toml`).
 
 ---
 
@@ -44,10 +44,10 @@ All boundaries above are enforced mechanically on every PR by `import-linter` (8
 
 | Package | Responsibility | Enforced Boundaries |
 |---|---|---|
-| **`packages/contracts`** (`tdaq_contracts`) | Zero-I/O wire contract: `ProvenanceEnvelope` v1.0 (`tier`, `vocabulary`, `caveats`, `not_answered`), 4-value `EffectClass` ([ADR-005](adr/ADR-005-four-value-effect-taxonomy.md)), WP2 semantic vocabularies & collision gate ([ADR-004](adr/ADR-004-semantic-vocabularies-and-collision-gate.md)), and dual-zone `describe()` (`Europe/Zurich` + `UTC`). | Cannot import `server_core`, `guardrails`, `agent`, `cli`, or services. |
-| **`packages/server_core`** (`tdaq_server_core`) | Process 1 MCP server toolkit: `read_only_tool` decorator (MCP read-only annotations, `EffectClass` enforcement, 64 KB response cap, `_debug_queries` capture, optional `TDAQ_SERVER_LOG`), `parallel_map` with thread-local query buffer propagation, server-side `validation` / `normalization`, `config` (`validate_http_url`), `topology` (`ROOT_CONTROLLER`), and shared `server_cli` parser. | Cannot import `guardrails`, `agent`, `cli`, LLM SDKs, `fastmcp`, or `readline`. |
+| **`packages/contracts`** (`tdaq_contracts`) | Zero-I/O wire contract: `ProvenanceEnvelope` v1.0 (`tier`, `vocabulary`, `caveats`, `not_answered`), 4-value `EffectClass` ([ADR-005](adr/ADR-005-four-value-effect-taxonomy.md)), WP2 semantic vocabularies & collision gate ([ADR-004](adr/ADR-004-semantic-vocabularies-and-collision-gate.md)), dual-zone `describe()` (`Europe/Zurich` + `UTC`), and shared HTTP(S) `validate_http_url` / `redact_url_userinfo`. | Cannot import `server_core`, `guardrails`, `agent`, `cli`, or services. |
+| **`packages/server_core`** (`tdaq_server_core`) | Process 1 MCP server toolkit: `read_only_tool` decorator (MCP read-only annotations, `EffectClass` enforcement, 64 KB response cap, `_debug_queries` capture, optional `TDAQ_SERVER_LOG`), `parallel_map` with thread-local query buffer propagation, server-side `validation` / `normalization`, `config` (`env_str`, `env_float`), `topology` (`ROOT_CONTROLLER`), and shared `server_cli` parser. | Cannot import `guardrails`, `agent`, `cli`, LLM SDKs, `fastmcp`, or `readline`. |
 | **`packages/guardrails`** (`tdaq_guardrails`) | Pure Process 2 guardrails: client-side `text_hygiene.normalize_user_text()`, pre-LLM `input_gates` (`is_pasted_table`, `missing_timezone_gate`), `freshness` (`has_telemetry_claim`, live-snapshot stamping/stripping), and `grounding/` (Typed Grounding v2: numbers, IDs, dates, times, RC states, booleans, and prior-turn archive grounding). | Cannot import `agent`, `cli`, `server_core`, LLM SDKs, `fastmcp`, or `readline`. |
-| **`packages/agent`** (`tdaq_agent`) | Headless Process 2 runtime: `bridge.mcp_tools` (MCP → LangChain `StructuredTool` + optional `tool_prefix` + `_debug_queries` popping), `loop.run` (text hygiene, pre-checks, retries, grounding), typed `events` (`LlmRequestEvent`, `ToolStartedEvent`, `ToolFinishedEvent`, `GuardrailTriggeredEvent`, `TurnCompletedEvent`, `ConsoleEventSink`), `session` (`SessionState`, `SessionStore`, `InMemorySessionStore`, `ToolResultRingBuffer`), `registry` (`McpServerConfig`, `build_transport` for `stdio`/`http`), stateless `factory` (`AgentConfig`, `build_agent`, `run_turn`, lazy `default_grounding_mode()`), `keys` (`MissingApiKeyError`), and contextvar-safe `trace`. | Cannot import `readline`, `tdaq_cli`, `tdaq_server_core`, or service packages. |
+| **`packages/agent`** (`tdaq_agent`) | Headless Process 2 runtime & shared service `profiles/` (`is_live`, `is_archive` prompts, policies, `known_partitions`, and MCP server configs): `bridge.mcp_tools`, `loop.run`, typed `events`, `session` (`SessionState`, `SessionStore`, `InMemorySessionStore`, `ToolResultRingBuffer`), `registry` (`McpServerConfig`, `build_transport`), stateless `factory` (`AgentConfig`, `build_agent`, `run_turn`, lazy `default_grounding_mode()`), `keys` (`MissingApiKeyError`), and contextvar-safe `trace`. | Cannot import `readline`, `tdaq_cli`, `tdaq_server_core`, or service packages. |
 
 ---
 

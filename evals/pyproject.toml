@@ -9,7 +9,6 @@ dependencies = [
     "tdaq-contracts",
     "tdaq-guardrails",
     "tdaq-agent",
-    "tdaq-cli",
 ]
 
 [project.scripts]
@@ -20,7 +19,6 @@ tdaq-eval-live = "tdaq_evals.live:main"
 tdaq-contracts = { workspace = true }
 tdaq-guardrails = { workspace = true }
 tdaq-agent = { workspace = true }
-tdaq-cli = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
