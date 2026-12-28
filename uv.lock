@@ -13,6 +13,7 @@ members = [
     "tdaq-agent",
     "tdaq-cli",
     "tdaq-contracts",
+    "tdaq-evals",
     "tdaq-guardrails",
     "tdaq-is-archive",
     "tdaq-is-live",
@@ -2120,6 +2121,27 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8.0" }]
+
+[[package]]
+name = "tdaq-evals"
+version = "0.1.0"
+source = { editable = "evals" }
+dependencies = [
+    { name = "pyyaml" },
+    { name = "tdaq-agent" },
+    { name = "tdaq-cli" },
+    { name = "tdaq-contracts" },
+    { name = "tdaq-guardrails" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "tdaq-agent", editable = "packages/agent" },
+    { name = "tdaq-cli", editable = "apps/cli" },
+    { name = "tdaq-contracts", editable = "packages/contracts" },
+    { name = "tdaq-guardrails", editable = "packages/guardrails" },
+]
 
 [[package]]
 name = "tdaq-guardrails"

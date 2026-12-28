@@ -8,7 +8,7 @@
 /packages/agent/                @platform
 /apps/cli/                      @platform
 /evals/datasets/v1/common/      @platform
-/evals/runners/                 @platform
+/evals/src/tdaq_evals/          @platform
 
 /services/is_live/              @is-live
 /evals/datasets/v1/is_live/     @is-live

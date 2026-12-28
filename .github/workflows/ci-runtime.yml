@@ -30,7 +30,7 @@ jobs:
       - name: Ruff lint
         run: uv run ruff check packages/ services/ apps/ evals/
       - name: Mypy type check
-        run: uv run mypy packages/contracts/src packages/server_core/src packages/guardrails/src packages/agent/src services/is_live/src services/is_archive/src apps/cli/src
+        run: uv run mypy packages/contracts/src packages/server_core/src packages/guardrails/src packages/agent/src services/is_live/src services/is_archive/src apps/cli/src evals/src
       - name: Import-linter contracts
         run: uv run lint-imports
       - name: Full offline unit tests
@@ -45,4 +45,4 @@ jobs:
           apps/cli/tests
           evals/tests
       - name: Tier 1 offline evals
-        run: uv run python -m evals.runners.offline --scope all
+        run: uv run tdaq-eval-offline --scope all

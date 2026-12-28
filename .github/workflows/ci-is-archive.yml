@@ -34,4 +34,4 @@ jobs:
       - name: Unit & protocol-surface tests
         run: uv run pytest services/is_archive/tests
       - name: Tier 1 offline eval (is_archive)
-        run: uv run python -m evals.runners.offline --scope is_archive
+        run: uv run tdaq-eval-offline --scope is_archive

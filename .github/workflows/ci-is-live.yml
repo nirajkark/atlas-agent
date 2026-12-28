@@ -34,4 +34,4 @@ jobs:
       - name: Unit & protocol-surface tests
         run: uv run pytest services/is_live/tests
       - name: Tier 1 offline eval (is_live)
-        run: uv run python -m evals.runners.offline --scope is_live
+        run: uv run tdaq-eval-offline --scope is_live

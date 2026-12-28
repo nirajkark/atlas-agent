@@ -15,6 +15,7 @@ members = [
     "services/is_live",
     "services/is_archive",
     "apps/cli",
+    "evals",
 ]
 
 [tool.uv.sources]
@@ -25,6 +26,7 @@ tdaq-agent = { workspace = true }
 tdaq-is-live = { workspace = true }
 tdaq-is-archive = { workspace = true }
 tdaq-cli = { workspace = true }
+tdaq-evals = { workspace = true }
 
 [tool.ruff]
 target-version = "py313"
@@ -43,6 +45,7 @@ known-first-party = [
     "tdaq_is_live",
     "tdaq_is_archive",
     "tdaq_cli",
+    "tdaq_evals",
 ]
 
 [tool.mypy]
@@ -57,6 +60,7 @@ mypy_path = [
     "services/is_live/src",
     "services/is_archive/src",
     "apps/cli/src",
+    "evals/src",
 ]
 
 [tool.pytest.ini_options]
@@ -71,6 +75,7 @@ root_packages = [
     "tdaq_is_live",
     "tdaq_is_archive",
     "tdaq_cli",
+    "tdaq_evals",
 ]
 include_external_packages = true
 
@@ -162,6 +167,25 @@ forbidden_modules = [
     "tdaq_agent",
     "tdaq_guardrails",
     "tdaq_cli",
+    "langchain",
+    "langchain_core",
+    "langchain_openai",
+    "langgraph",
+    "openai",
+    "readline",
+]
+
+[[tool.importlinter.contracts]]
+name = "tdaq_evals.offline cannot import agent, cli, services, server_core, LLM SDKs, fastmcp, or readline"
+type = "forbidden"
+source_modules = ["tdaq_evals.offline"]
+forbidden_modules = [
+    "tdaq_agent",
+    "tdaq_cli",
+    "tdaq_server_core",
+    "tdaq_is_live",
+    "tdaq_is_archive",
+    "fastmcp",
     "langchain",
     "langchain_core",
     "langchain_openai",

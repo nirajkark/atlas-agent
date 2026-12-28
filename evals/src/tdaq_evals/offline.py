@@ -11,10 +11,10 @@ Validates:
    schema integrity for `is_live` and `is_archive`.
 
 Usage:
-    uv run python -m evals.runners.offline --scope all
-    uv run python -m evals.runners.offline --scope common
-    uv run python -m evals.runners.offline --scope is_live
-    uv run python -m evals.runners.offline --scope is_archive
+    uv run tdaq-eval-offline --scope all
+    uv run tdaq-eval-offline --scope common
+    uv run tdaq-eval-offline --scope is_live
+    uv run tdaq-eval-offline --scope is_archive
 """
 
 from __future__ import annotations
@@ -38,9 +38,7 @@ from tdaq_contracts import (
 )
 from tdaq_guardrails import freshness, grounding, input_gates
 
-EVALS_ROOT = pathlib.Path(__file__).resolve().parent.parent
-DATASETS_V1 = EVALS_ROOT / "datasets" / "v1"
-FIXTURES_DIR = EVALS_ROOT / "fixtures"
+from .paths import DATASETS_V1, EVALS_ROOT, FIXTURES_DIR
 
 VALID_SCOPES = ("all", "common", "is_live", "is_archive")
 
@@ -149,9 +147,9 @@ def run_guardrails_suite() -> SuiteResult:
         cid = str(case["id"])
         text = str(case["text"])
         expect = bool(case["expect_telemetry_claim"])
-        got = freshness.has_telemetry_claim(text)
-        ok = got is expect
-        detail = "" if ok else f"expected telemetry_claim={expect!r}, got {got!r}"
+        got_claim = freshness.has_telemetry_claim(text)
+        ok = got_claim is expect
+        detail = "" if ok else f"expected telemetry_claim={expect!r}, got {got_claim!r}"
         outcomes.append(CaseOutcome("guardrails", cid, ok, detail))
 
     return SuiteResult("guardrails", outcomes, round((time.monotonic() - t0) * 1000, 1))
@@ -434,7 +432,9 @@ def run_offline(scope: str = "all") -> OfflineReport:
     if scope in ("all", "is_archive"):
         suites.append(_run_service_fixtures_suite("is_archive", expected_tier=2))
 
-    return OfflineReport(scope=scope, suites=suites, elapsed_ms=round((time.monotonic() - t0) * 1000, 1))
+    return OfflineReport(
+        scope=scope, suites=suites, elapsed_ms=round((time.monotonic() - t0) * 1000, 1)
+    )
 
 
 def format_report(report: OfflineReport) -> str:
@@ -484,6 +484,24 @@ def main(argv: list[str] | None = None) -> int:
     report = run_offline(scope=args.scope)
     print(format_report(report))
     return 0 if report.ok else 1
+
+
+__all__ = [
+    "CaseOutcome",
+    "DATASETS_V1",
+    "EVALS_ROOT",
+    "FIXTURES_DIR",
+    "OfflineReport",
+    "SuiteResult",
+    "VALID_SCOPES",
+    "build_arg_parser",
+    "format_report",
+    "main",
+    "run_contracts_suite",
+    "run_grounding_suite",
+    "run_guardrails_suite",
+    "run_offline",
+]
 
 
 if __name__ == "__main__":
