@@ -1,7 +1,7 @@
 [project]
 name = "tdaq-agent"
 version = "0.1.0"
-description = "Shared LangGraph MCP agent runtime: tool bridge, answer loop, CLI REPL, key loader, and traces."
+description = "Headless Process 2 LangGraph MCP agent runtime: tool bridge, answer loop, events, session store, registry, factory, key loader, and traces."
 requires-python = ">=3.13"
 dependencies = [
     "tdaq-contracts",

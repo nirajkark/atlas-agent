@@ -1,4 +1,4 @@
-name: CI — Runtime & Evals (Full Offline Matrix)
+name: CI — Packages & Evals (Full Offline Matrix)
 
 on:
   pull_request:
@@ -7,7 +7,7 @@ on:
       - "packages/guardrails/**"
       - "packages/agent/**"
       - "evals/**"
-      - ".github/workflows/ci-runtime.yml"
+      - ".github/workflows/ci-packages.yml"
   push:
     branches: [main, testing]
     paths:
@@ -15,10 +15,10 @@ on:
       - "packages/guardrails/**"
       - "packages/agent/**"
       - "evals/**"
-      - ".github/workflows/ci-runtime.yml"
+      - ".github/workflows/ci-packages.yml"
 
 jobs:
-  runtime-matrix:
+  packages-matrix:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

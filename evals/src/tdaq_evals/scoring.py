@@ -118,8 +118,12 @@ def evaluate_turn(
         if str(chk) in observed_checks:
             reasons.append(f"triggered forbidden check {chk!r}")
 
-    # 5. Dynamic oracle checks for `is_live`.
-    if turn_spec.get("oracle") == "dynamic_is_live" and calls:
+    # 5. Backend availability & dynamic oracle checks.
+    expect_abstention = bool(turn_spec.get("expect_abstention", False))
+    require_available = bool(
+        turn_spec.get("require_available", expect_tools is True and not expect_abstention)
+    )
+    if calls and (require_available or turn_spec.get("oracle") == "dynamic_is_live"):
         any_available = any(c.get("available") is True for c in calls) or any(
             tr.get("available") is True for tr in tool_results
         )
@@ -127,7 +131,14 @@ def evaluate_turn(
             tool_results
         )
         if has_available_info and not any_available:
-            reasons.append("dynamic_is_live oracle: no tool call returned available=True")
+            prefix = (
+                "dynamic_is_live oracle"
+                if turn_spec.get("oracle") == "dynamic_is_live"
+                else f"{service} availability check"
+            )
+            reasons.append(f"{prefix}: no tool call returned available=True")
+
+    if turn_spec.get("oracle") == "dynamic_is_live" and calls:
         for tr in tool_results:
             if tr.get("complete") is False and not any(
                 w in lower for w in ("partial", "truncat", "cap", "first 100", "incomplete")
@@ -135,7 +146,6 @@ def evaluate_turn(
                 reasons.append("dynamic_is_live oracle: truncated scan not disclosed in reply")
 
     abstained = is_abstention_reply(reply, tool_results=tool_results)
-    expect_abstention = bool(turn_spec.get("expect_abstention", False))
 
     return {
         "passed": len(reasons) == 0,

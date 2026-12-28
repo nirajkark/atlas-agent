@@ -153,6 +153,48 @@ def test_evaluate_turn_archive_exact_fact_and_check_marker() -> None:
     assert any("ungrounded" in r for r in flagged["failure_reasons"])
 
 
+def test_evaluate_turn_fails_on_archive_backend_outage_but_allows_expected_abstention() -> None:
+    reliability_spec = {
+        "expect_tools": True,
+        "expected_tools": ["pbeast_health"],
+        "forbid_checks": ["ungrounded", "no_tool"],
+    }
+    outage_calls = [{"tool": "pbeast_health", "args": {}, "available": False}]
+    outage_results = [{"available": False, "reason": "unavailable", "http_status": 503}]
+
+    outage = scoring.evaluate_turn(
+        reliability_spec,
+        "The P-BEAST archive service is currently unavailable (503 Service Unavailable).",
+        outage_calls,
+        service="is_archive",
+        tool_results=outage_results,
+    )
+    assert outage["passed"] is False
+    assert any("available=True" in r for r in outage["failure_reasons"])
+
+    abstention_spec = {
+        "expect_tools": True,
+        "expected_tools": ["get_controllers_at"],
+        "expected_any": ["100", "cap", "limit"],
+        "expect_abstention": True,
+        "forbid_checks": ["ungrounded", "no_tool"],
+    }
+    capped_calls = [
+        {"tool": "get_controllers_at", "args": {"partition": "ATLAS"}, "available": False}
+    ]
+    capped_results = [{"available": False, "reason": "too_many_objects"}]
+
+    capped = scoring.evaluate_turn(
+        abstention_spec,
+        "ATLAS exceeds the 100-controller limit; please specify a controller name.",
+        capped_calls,
+        service="is_archive",
+        tool_results=capped_results,
+    )
+    assert capped["passed"] is True
+    assert capped["abstained"] is True
+
+
 def test_evaluate_turn_is_live_dynamic_oracle_and_truncation_caveat() -> None:
     spec = {
         "expect_tools": True,
