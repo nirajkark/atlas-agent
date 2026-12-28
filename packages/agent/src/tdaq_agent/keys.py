@@ -9,6 +9,11 @@ import os
 import pathlib
 
 
+class MissingApiKeyError(RuntimeError):
+    """Raised when `AIGW_API_KEY` is missing from environment and candidate `.env` files."""
+
+
+
 def parse_env_file(text: str) -> dict[str, str]:
     """Parse a standard `.env` file line-by-line (ignores comments, strips matching quotes)."""
     env: dict[str, str] = {}
@@ -85,8 +90,16 @@ def load_key(
             env = parse_env_file(f.read_text())
             if env.get("AIGW_API_KEY"):
                 return env["AIGW_API_KEY"]
-    raise SystemExit(
+    raise MissingApiKeyError(
         "AIGW_API_KEY not found (environment or "
         + ", ".join(str(f) for f in candidates)
         + ")"
     )
+
+
+__all__ = [
+    "MissingApiKeyError",
+    "default_env_files",
+    "load_key",
+    "parse_env_file",
+]

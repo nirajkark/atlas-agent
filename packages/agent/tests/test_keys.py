@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tdaq_agent.keys import default_env_files, load_key, parse_env_file
+from tdaq_agent.keys import MissingApiKeyError, default_env_files, load_key, parse_env_file
 
 
 def test_parse_env_ignores_comments_and_strips_quotes():
@@ -36,8 +36,10 @@ def test_load_key_only_commented_raises(tmp_path, monkeypatch):
     monkeypatch.delenv("AIGW_API_KEY", raising=False)
     env_file = tmp_path / ".env"
     env_file.write_text("# AIGW_API_KEY=sk-commented\n")
-    with pytest.raises(SystemExit):
+    with pytest.raises(MissingApiKeyError, match="AIGW_API_KEY not found") as exc_info:
         load_key(env_file)
+    assert isinstance(exc_info.value, RuntimeError)
+    assert not isinstance(exc_info.value, SystemExit)
 
 
 def test_default_env_files_checks_repo_root_then_service_dir_never_sibling(tmp_path, monkeypatch):
@@ -54,7 +56,7 @@ def test_default_env_files_checks_repo_root_then_service_dir_never_sibling(tmp_p
     files = default_env_files(service_dir=svc_a)
     assert files == (tmp_path / ".env", svc_a / ".env")
 
-    with pytest.raises(SystemExit):
+    with pytest.raises(MissingApiKeyError):
         load_key(service_dir=svc_a)
 
     (svc_a / ".env").write_text("AIGW_API_KEY=sk-service-a\n")

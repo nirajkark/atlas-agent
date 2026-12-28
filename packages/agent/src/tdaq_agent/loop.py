@@ -25,8 +25,16 @@ import openai
 from langchain_core.callbacks import BaseCallbackHandler
 from langgraph.errors import GraphRecursionError
 
+from tdaq_agent.events import (
+    ConsoleEventSink,
+    EventSink,
+    GuardrailTriggeredEvent,
+    LlmRequestEvent,
+    TurnCompletedEvent,
+    TurnEvent,
+)
 from tdaq_contracts import describe
-from tdaq_guardrails import freshness, grounding, input_gates
+from tdaq_guardrails import freshness, grounding, input_gates, text_hygiene
 
 MAX_RETRIES = 2
 MAX_STEPS = 12
@@ -43,16 +51,23 @@ def should_save_to_history(reply: str) -> bool:
 
 
 class VerboseLLMCallback(BaseCallbackHandler):
-    """Print the exact UTC + CERN timestamp of every LLM request for AI Gateway log matching."""
+    """Emit an `LlmRequestEvent` on every LLM request (defaults to `ConsoleEventSink`)."""
 
-    def __init__(self, model: str):
+    def __init__(self, model: str, on_event: EventSink | None = None):
         self.model = model
+        self._on_event: EventSink = on_event if on_event is not None else ConsoleEventSink()
 
     def on_chat_model_start(self, serialized, messages, **kwargs):
         now_utc = datetime.now(UTC)
         desc = describe(now_utc)
         iso_utc = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
-        print(f"   [llm] {iso_utc} ({desc['cern_local']}) request -> model={self.model}")
+        self._on_event(
+            LlmRequestEvent(
+                timestamp_utc=iso_utc,
+                cern_local=desc["cern_local"],
+                model=self.model,
+            )
+        )
 
 
 @dataclass
@@ -113,6 +128,7 @@ def _ground(
     res: Result,
     *,
     prior_tool_results: Sequence[object] | None = None,
+    on_event: EventSink | None = None,
 ) -> str:
     if policy.grounding == "off":
         return text
@@ -126,10 +142,10 @@ def _ground(
         return text
     res.ungrounded = bad
     res.checks.append("ungrounded")
-    return (
-        f"{text}\n\n{CHECK_PREFIX} not found in the tool results, verify before use: "
-        f"{', '.join(dict.fromkeys(bad))}]"
-    )
+    detail = ", ".join(dict.fromkeys(bad))
+    if on_event is not None:
+        on_event(GuardrailTriggeredEvent(check="ungrounded", detail=detail))
+    return f"{text}\n\n{CHECK_PREFIX} not found in the tool results, verify before use: {detail}]"
 
 
 def _is_tool_msg(msg) -> bool:
@@ -165,13 +181,30 @@ async def run(
     history: list[dict] | None = None,
     *,
     prior_tool_results: Sequence[object] | None = None,
+    on_event: EventSink | None = None,
 ) -> Result:
     """Execute one guarded agent turn with retries, freshness checks, and Typed Grounding v2."""
+
+    def _emit(event: TurnEvent) -> None:
+        if on_event is not None:
+            on_event(event)
+
+    def _finish(result: Result) -> Result:
+        _emit(
+            TurnCompletedEvent(
+                checks=list(result.checks),
+                ungrounded=list(result.ungrounded),
+            )
+        )
+        return result
+
+    question = text_hygiene.normalize_user_text(question)
     res = Result("")
     if input_gates.is_pasted_table(question):
         res.checks.append("table_paste")
         res.text = input_gates.TABLE_PASTE_REPLY
-        return res
+        _emit(GuardrailTriggeredEvent(check="table_paste", detail=res.text))
+        return _finish(res)
 
     prior = list(history or [])
     if policy.pre_check is not None:
@@ -180,7 +213,8 @@ async def run(
             check_name, reply_text = hit
             res.checks.append(check_name)
             res.text = reply_text
-            return res
+            _emit(GuardrailTriggeredEvent(check=check_name, detail=reply_text))
+            return _finish(res)
 
     messages: list[Any] = [*prior, {"role": "user", "content": question}]
     problem = "empty reply"
@@ -195,23 +229,26 @@ async def run(
             res.text = (
                 "[No answer: the LLM gateway timed out; please retry or ask a narrower question.]"
             )
-            return res
+            _emit(GuardrailTriggeredEvent(check="timeout", detail=res.text))
+            return _finish(res)
         except openai.APIConnectionError:
             res.text = "[No answer: cannot reach the LLM gateway; check the VPN.]"
-            return res
+            return _finish(res)
         except GraphRecursionError:
             res.checks.append("step_limit")
             res.text = (
                 f"[No answer: the step limit ({MAX_STEPS} tool calls) was reached. "
                 "Ask a narrower question.]"
             )
-            return res
+            _emit(GuardrailTriggeredEvent(check="step_limit", detail=res.text))
+            return _finish(res)
         except Exception as e:
             if not _server_error(e):
                 raise
             res.checks.append("gateway_error")
             problem = "the model's reply could not be read (gateway error)"
             last_kind = "failed"
+            _emit(GuardrailTriggeredEvent(check="gateway_error", detail=problem))
             messages = [
                 *prior,
                 {
@@ -229,7 +266,7 @@ async def run(
         last = msgs[-1]
         bad = getattr(last, "invalid_tool_calls", None) or []
         # Tool calls made during THIS turn (after any prior history messages).
-        turn_msgs = msgs[len(prior):]
+        turn_msgs = msgs[len(prior) :]
         turn_tool_texts = _tool_texts(turn_msgs)
         used = bool(turn_tool_texts)
         content = last.content if isinstance(last.content, str) else str(last.content or "")
@@ -244,16 +281,18 @@ async def run(
                 policy,
                 res,
                 prior_tool_results=prior_tool_results,
+                on_event=on_event,
             )
-            return res
+            return _finish(res)
 
         if content and not bad:
             if not freshness.has_telemetry_claim(content):
                 res.text = content  # needs no data: greeting, help, question back, refusal
-                return res
+                return _finish(res)
             last_unverified, problem = content, "stated telemetry without calling any tool"
             last_kind = "unverified"
             res.checks.append("no_tool")
+            _emit(GuardrailTriggeredEvent(check="no_tool", detail=problem))
             hint = policy.no_tool_hint
         else:
             problem = (
@@ -262,7 +301,9 @@ async def run(
                 else "empty reply"
             )
             last_kind = "failed"
-            res.checks.append("malformed" if bad else "empty")
+            check_name = "malformed" if bad else "empty"
+            res.checks.append(check_name)
+            _emit(GuardrailTriggeredEvent(check=check_name, detail=problem))
             hint = policy.malformed_hint
 
         messages = _retry_messages(
@@ -278,4 +319,4 @@ async def run(
             f"[No answer: the model failed {1 + policy.max_retries} times ({problem}). "
             "Please retry.]"
         )
-    return res
+    return _finish(res)

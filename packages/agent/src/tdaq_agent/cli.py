@@ -10,14 +10,16 @@ import argparse
 import os
 import select
 import sys
-from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any
 
-from tdaq_agent.loop import Policy, run, should_save_to_history
+from tdaq_agent.loop import Policy, run
+from tdaq_agent.session import (
+    MAX_HISTORY_TURNS,
+    ToolResultRingBuffer,
+    record_history_turn,
+)
 from tdaq_agent.trace import Trace
-from tdaq_guardrails.freshness import stamp_live_snapshot
 
 try:
     import readline  # enables arrow keys, line editing & bracketed paste on POSIX TTYs
@@ -27,7 +29,6 @@ except (ImportError, OSError, AttributeError):
     pass
 
 DEFAULT_MODEL = "qwen3.8-27b-fp16"
-MAX_HISTORY_TURNS = 6
 
 
 def read_terminal_input(prompt: str = "\n> ", paste_drain_s: float = 0.05) -> str:
@@ -119,49 +120,6 @@ def history_enabled(args: argparse.Namespace) -> bool:
     return getattr(args, "history", "on") == "on" and not getattr(args, "no_history", False)
 
 
-def record_history_turn(
-    history: list[dict[str, str]],
-    question: str,
-    reply: str,
-    *,
-    stamp_live: bool = False,
-    now: datetime | None = None,
-    max_turns: int = MAX_HISTORY_TURNS,
-) -> bool:
-    """Append `(question, reply)` to `history` if safe to retain, capping at `max_turns` turns."""
-    if not should_save_to_history(reply):
-        return False
-    stored_reply = stamp_live_snapshot(reply, now=now) if stamp_live else reply
-    history.extend([
-        {"role": "user", "content": question},
-        {"role": "assistant", "content": stored_reply},
-    ])
-    if len(history) > 2 * max_turns:
-        history[:] = history[-2 * max_turns:]
-    return True
-
-
-class ToolResultRingBuffer:
-    """Bounded per-turn ring buffer of raw tool JSON dicts for archive grounding (`is_archive`)."""
-
-    def __init__(self, max_turns: int = MAX_HISTORY_TURNS) -> None:
-        self._turns: deque[list[dict[str, Any]]] = deque(maxlen=max_turns)
-
-    def append(self, turn_results: Sequence[dict[str, Any]]) -> None:
-        dicts = [r for r in turn_results if isinstance(r, dict)]
-        if dicts:
-            self._turns.append(dicts)
-
-    def flatten(self) -> list[dict[str, Any]]:
-        return [item for turn in self._turns for item in turn]
-
-    def clear(self) -> None:
-        self._turns.clear()
-
-    def __len__(self) -> int:
-        return len(self._turns)
-
-
 async def run_repl(
     agent,
     policy: Policy,
@@ -238,3 +196,15 @@ async def run_repl(
             )
             if saved and policy.ground_with_prior and res.tool_results:
                 tool_ring.append(res.tool_results)
+
+
+__all__ = [
+    "DEFAULT_MODEL",
+    "MAX_HISTORY_TURNS",
+    "ToolResultRingBuffer",
+    "build_arg_parser",
+    "history_enabled",
+    "read_terminal_input",
+    "record_history_turn",
+    "run_repl",
+]

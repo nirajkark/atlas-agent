@@ -10,7 +10,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from tdaq_agent.cli import history_enabled, record_history_turn
-from tdaq_agent.keys import default_env_files
+from tdaq_agent.keys import MissingApiKeyError, default_env_files
 from tdaq_is_live import agent, prompt
 
 
@@ -152,7 +152,7 @@ def test_load_key_does_not_read_sibling_env_files(tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "HERE", fake_here)
 
     # Sibling services/is_archive/.env must NOT be read
-    with pytest.raises(SystemExit, match="AIGW_API_KEY not found"):
+    with pytest.raises(MissingApiKeyError, match="AIGW_API_KEY not found"):
         agent.load_key()
 
     # Service-local services/is_live/.env is read

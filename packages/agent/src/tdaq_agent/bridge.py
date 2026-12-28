@@ -10,30 +10,42 @@ from typing import Any
 from fastmcp import Client
 from langchain_core.tools import StructuredTool
 
+from tdaq_agent.events import (
+    ConsoleEventSink,
+    EventSink,
+    ToolFinishedEvent,
+    ToolStartedEvent,
+)
+
 
 async def mcp_tools(
     client: Client,
     verbose: bool = False,
     record: Callable[[str, dict[str, Any], Any], None] | None = None,
     tool_prefix: str = "",
+    on_event: EventSink | None = None,
 ) -> list[StructuredTool]:
     """Wrap all tools from an MCP client as LangChain `StructuredTool`s.
 
     When `tool_prefix` is non-empty, each tool is exposed as `f"{tool_prefix}__{t.name}"`
     while still invoking the raw tool name on the underlying MCP client.
-    When `verbose=True`, prints each tool invocation, any backend HTTP queries returned in
-    `_debug_queries` (stripped before passing JSON to the LLM), and elapsed time.
+    Structured `ToolStartedEvent` and `ToolFinishedEvent` (including popped `_debug_queries`)
+    are emitted to `on_event`, defaulting to `ConsoleEventSink()` when `verbose=True` and
+    `on_event is None`.
     `record(name, args, result)` is called after every tool call for traces and benchmarks.
     """
+    sink: EventSink | None = (
+        on_event if on_event is not None else (ConsoleEventSink() if verbose else None)
+    )
     out: list[StructuredTool] = []
     for t in await client.list_tools():
         raw_name = t.name
         exposed_name = f"{tool_prefix}__{raw_name}" if tool_prefix else raw_name
 
-        def _make_call(mcp_name: str, display_name: str):
-            async def call(**args):
-                if verbose:
-                    print(f"   [tool] {display_name}({args})")
+        def _make_call(mcp_name: str, display_name: str) -> Callable[..., Any]:
+            async def call(**args: Any) -> str:
+                if sink is not None:
+                    sink(ToolStartedEvent(tool=display_name, args=dict(args)))
                 t0 = time.monotonic()
                 r = await client.call_tool(mcp_name, args, raise_on_error=False)
                 if getattr(r, "is_error", False):
@@ -51,16 +63,29 @@ async def mcp_tools(
                 else:
                     data = {"content": str(r.content)}
 
-                queries = data.pop("_debug_queries", None) if isinstance(data, dict) else None
-                if verbose and queries:
-                    for q in queries:
-                        svc = q.get("service", "http")
-                        url = q.get("url", "")
-                        print(f"   [{svc}] GET {url}")
+                raw_queries = data.pop("_debug_queries", None) if isinstance(data, dict) else None
+                queries: list[dict[str, str]] = (
+                    [
+                        {str(k): str(v) for k, v in q.items()}
+                        for q in raw_queries
+                        if isinstance(q, dict)
+                    ]
+                    if isinstance(raw_queries, list)
+                    else []
+                )
                 if record:
                     record(display_name, args, data)
-                if verbose:
-                    print(f"   [tool] {display_name} answered in {time.monotonic() - t0:.1f} s")
+                if sink is not None:
+                    raw_avail = data.get("available") if isinstance(data, dict) else None
+                    sink(
+                        ToolFinishedEvent(
+                            tool=display_name,
+                            args=dict(args),
+                            seconds=time.monotonic() - t0,
+                            available=raw_avail if isinstance(raw_avail, bool) else None,
+                            queries=queries,
+                        )
+                    )
                 return json.dumps(data, default=str)
 
             return call

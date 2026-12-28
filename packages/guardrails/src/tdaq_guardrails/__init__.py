@@ -4,10 +4,11 @@ May depend only on `tdaq_contracts`; must never import `tdaq_agent`, `tdaq_serve
 `fastmcp`, LLM SDKs, or `readline`.
 """
 
-from . import freshness, grounding, input_gates
+from . import freshness, grounding, input_gates, text_hygiene
 
 __all__ = [
     "freshness",
     "grounding",
     "input_gates",
+    "text_hygiene",
 ]
