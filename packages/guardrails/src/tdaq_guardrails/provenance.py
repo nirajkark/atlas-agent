@@ -226,6 +226,11 @@ def detect_vocabulary_collisions(
     return out
 
 
+_STATIC_UNANSWERED_DISCLAIMERS: frozenset[str] = frozenset({
+    "command_sender",
+})
+
+
 def check_caveat_disclosure(
     draft_reply: str,
     envelopes: Sequence[EnvelopeSummary],
@@ -238,7 +243,15 @@ def check_caveat_disclosure(
             has_truncated = True
         if any(c.get("kind", "").lower() == "truncated" for c in env.caveats):
             has_truncated = True
-        if env.not_answered:
+        substantive_unanswered = [
+            item
+            for item in env.not_answered
+            if not (
+                env.available
+                and item.get("question", "").strip().lower() in _STATIC_UNANSWERED_DISCLAIMERS
+            )
+        ]
+        if substantive_unanswered:
             has_unanswered = True
 
     if not (has_truncated or has_unanswered):

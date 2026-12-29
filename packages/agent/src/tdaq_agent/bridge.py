@@ -43,10 +43,18 @@ def current_turn_evidence() -> TurnEvidence | None:
     return _TURN_EVIDENCE.get()
 
 
-def _extract_bool_attr(obj: Any, name: str) -> bool | None:
+def _extract_bool_attr(obj: Any, snake_name: str, camel_name: str) -> bool | None:
     if obj is None:
         return None
-    val = obj.get(name) if isinstance(obj, Mapping) else getattr(obj, name, None)
+    if isinstance(obj, Mapping):
+        val = obj.get(camel_name)
+        if val is None:
+            val = obj.get(snake_name)
+    else:
+        # Prefer MCP SDK v2 snake_case attributes to avoid FastMCPDeprecationWarning.
+        val = getattr(obj, snake_name, None)
+        if val is None:
+            val = getattr(obj, camel_name, None)
     return val if isinstance(val, bool) else None
 
 
@@ -74,8 +82,8 @@ def _extract_tool_metadata(tool_obj: Any, exposed_name: str) -> ToolMetadata:
         schema = getattr(tool_obj, "inputSchema", None)
     return ToolMetadata(
         name=exposed_name,
-        read_only_hint=_extract_bool_attr(ann, "readOnlyHint"),
-        destructive_hint=_extract_bool_attr(ann, "destructiveHint"),
+        read_only_hint=_extract_bool_attr(ann, "read_only_hint", "readOnlyHint"),
+        destructive_hint=_extract_bool_attr(ann, "destructive_hint", "destructiveHint"),
         effect=_extract_effect(tool_obj),
         input_schema=dict(schema) if isinstance(schema, Mapping) else None,
     )

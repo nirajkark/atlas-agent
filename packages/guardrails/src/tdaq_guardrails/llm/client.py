@@ -48,7 +48,7 @@ class JudgeClientConfig:
     api_key: str = field(default="", repr=False)
     base_url: str = DEFAULT_JUDGE_BASE_URL
     timeout_s: float = 8.0
-    max_output_tokens: int = 160
+    max_output_tokens: int = 512
     seed: int | None = 0
 
 

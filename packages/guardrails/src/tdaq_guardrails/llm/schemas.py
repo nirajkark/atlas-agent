@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..types import InputClassifierLabel
 
@@ -25,6 +25,16 @@ class PreInputJudgeSchema(BaseModel):
 
     label: InputClassifierLabel
     reason: str = Field(min_length=1, max_length=240)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _normalize_reason(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            cleaned = " ".join(value.split())
+            if len(cleaned) > 240:
+                return cleaned[:237] + "..."
+            return cleaned
+        return value
 
 
 def strict_json_schema() -> dict[str, Any]:

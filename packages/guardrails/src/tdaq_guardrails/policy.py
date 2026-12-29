@@ -83,7 +83,7 @@ class GuardrailConfig(BaseModel, frozen=True):
     judge_timeout_s: float = 8.0
     max_judge_calls_per_turn: int = 1
     max_judge_input_tokens: int = 1200
-    max_judge_output_tokens: int = 160
+    max_judge_output_tokens: int = 512
     fail_closed_on_gateway_error: bool = False
     enabled_failure_classes: frozenset[FailureClass] = frozenset(FailureClass)
 
