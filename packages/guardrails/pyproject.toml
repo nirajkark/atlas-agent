@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Pure TDAQ pre-LLM input gates, freshness checks, and Typed Grounding v2 (zero LLM dependencies)."
 requires-python = ">=3.13"
 dependencies = [
+    "pydantic>=2.0",
     "tdaq-contracts",
 ]
 

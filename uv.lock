@@ -2146,11 +2146,15 @@ name = "tdaq-guardrails"
 version = "0.1.0"
 source = { editable = "packages/guardrails" }
 dependencies = [
+    { name = "pydantic" },
     { name = "tdaq-contracts" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tdaq-contracts", editable = "packages/contracts" }]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.0" },
+    { name = "tdaq-contracts", editable = "packages/contracts" },
+]
 
 [[package]]
 name = "tdaq-is-archive"

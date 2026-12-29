@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
-from .extract import GroundingSources, from_raw_str, plain_text
+from .extract import GroundingSources, from_raw_str, plain_text, resolve_grounding_sets
 from .numbers import HYPHEN_IDENT, NUMBER, SMALL, is_close
 from .states import check_states_and_booleans
 from .temporal import (
@@ -20,6 +21,9 @@ from .temporal import (
     zone,
     zones_of,
 )
+
+if TYPE_CHECKING:
+    from ..policy import GroundingSpec
 
 LIST_MARK = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
 # First cell of a markdown table row ("| 3 | ..."); masked only when the column counts 1, 2, 3 ...
@@ -51,9 +55,15 @@ def _counting(rows: list[re.Match[str]]) -> list[tuple[int, int]]:
     return []
 
 
-def ungrounded(answer: str, sources: GroundingSources | str) -> list[str]:
+def ungrounded(
+    answer: str,
+    sources: GroundingSources | str,
+    *,
+    spec: GroundingSpec | None = None,
+) -> list[str]:
     """Numbers, exact IDs, dates, clock times, states, and booleans unsupported by `sources`."""
     src = from_raw_str(sources) if isinstance(sources, str) else sources
+    known_states = resolve_grounding_sets(spec).known_states if spec is not None else None
     text = plain_text(answer)
     src_times = src.times
     src_dates = src.dates
@@ -130,5 +140,5 @@ def ungrounded(answer: str, sources: GroundingSources | str) -> list[str]:
         if not is_close(x, written, values, exact_ids):
             bad.append(m[0])
 
-    bad.extend(check_states_and_booleans(text, src))
+    bad.extend(check_states_and_booleans(text, src, known_states=known_states))
     return bad

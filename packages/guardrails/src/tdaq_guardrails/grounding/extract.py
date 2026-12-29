@@ -6,10 +6,17 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
+from tdaq_contracts import VOCABULARIES, VocabularyId
+
+from ..tool_boundary import unwrap_tool_output
 from .numbers import URL, extract_numbers
 from .states import KNOWN_STATES
 from .temporal import merge_times, parse_dates, source_times
+
+if TYPE_CHECKING:
+    from ..policy import GroundingSpec
 
 # Model typography: non-breaking hyphens and spaces, thin spaces.
 _DASHES = re.compile("[\u2010-\u2015\u2212]")
@@ -57,8 +64,10 @@ _STATE_KEYS = frozenset({
     "after_state",
 })
 
-# Generic value keys that may hold an uppercase canonical RC state string (e.g. get_series).
+# Generic value keys that may hold an uppercase canonical state string (e.g. get_series).
 _VALUE_STATE_KEYS = frozenset({"value", "values", "from", "to", "before", "after"})
+# Structured status/severity keys matched case-insensitively against the active vocabulary.
+_TYPED_STATUS_KEYS = frozenset({"severity", "status"})
 
 # Boolean telemetry flags tracked for consistency checks.
 _BOOL_KEYS = frozenset({
@@ -68,6 +77,39 @@ _BOOL_KEYS = frozenset({
     "running",
     "ready4physics",
 })
+
+
+@dataclass(frozen=True)
+class _ResolvedSets:
+    known_states: frozenset[str]
+    exact_id_keys: frozenset[str]
+    bool_keys: frozenset[str]
+    ignored_keys: frozenset[str]
+
+
+_DEFAULT_SETS = _ResolvedSets(
+    known_states=KNOWN_STATES,
+    exact_id_keys=_EXACT_ID_KEYS,
+    bool_keys=_BOOL_KEYS,
+    ignored_keys=_IGNORED_KEYS,
+)
+
+
+def resolve_grounding_sets(spec: GroundingSpec | None) -> _ResolvedSets:
+    """Resolve active state tokens, exact-ID keys, boolean keys, and ignored keys from `spec`."""
+    if spec is None:
+        return _DEFAULT_SETS
+    states: set[str] = {s.upper() for s in spec.extra_states if s}
+    for vocab in spec.state_vocabularies:
+        states.update(name.upper() for name in VOCABULARIES.get(vocab, {}))
+    if VocabularyId.RC_FSM in spec.state_vocabularies:
+        states.add("STOPPED")
+    return _ResolvedSets(
+        known_states=frozenset(states),
+        exact_id_keys=_EXACT_ID_KEYS | frozenset(k.lower() for k in spec.exact_id_keys),
+        bool_keys=_BOOL_KEYS | frozenset(k.lower() for k in spec.bool_keys),
+        ignored_keys=_IGNORED_KEYS | frozenset(k.lower() for k in spec.ignored_keys),
+    )
 
 
 @dataclass
@@ -82,6 +124,7 @@ class GroundingSources:
     states: set[str] = field(default_factory=set)
     booleans: dict[str, set[bool]] = field(default_factory=dict)
     has_tool_data: bool = False
+    known_states: frozenset[str] | None = None
 
 
 def plain_text(text: str) -> str:
@@ -91,15 +134,16 @@ def plain_text(text: str) -> str:
     return text.replace("*", "").replace("`", "")
 
 
-def _is_ignored_key(key: str) -> bool:
+def _is_ignored_key(key: str, ignored_keys: frozenset[str]) -> bool:
     kl = key.lower()
-    return kl in _IGNORED_KEYS or kl.endswith("_note")
+    return kl in ignored_keys or kl.endswith("_note")
 
 
 def _extract_obj(
     obj: object,
     src: GroundingSources,
     raw_parts: list[str],
+    sets: _ResolvedSets,
     *,
     in_exact_id: bool = False,
     in_state_field: bool = False,
@@ -136,7 +180,7 @@ def _extract_obj(
             return
         if in_state_field and stripped:
             upper = stripped.upper()
-            if upper in KNOWN_STATES or re.fullmatch(r"[A-Z][A-Z0-9_]*", upper):
+            if upper in sets.known_states or re.fullmatch(r"[A-Z][A-Z0-9_]*", upper):
                 src.states.add(upper)
         merge_times(src.times, source_times(plain))
         src.dates.update(parse_dates(plain))
@@ -150,6 +194,7 @@ def _extract_obj(
                 item,
                 src,
                 raw_parts,
+                sets,
                 in_exact_id=in_exact_id,
                 in_state_field=in_state_field,
                 bool_key=None,
@@ -158,18 +203,27 @@ def _extract_obj(
     if isinstance(obj, dict):
         for k, v in obj.items():
             key = str(k)
-            if _is_ignored_key(key):
+            if _is_ignored_key(key, sets.ignored_keys):
                 continue
             kl = key.lower()
-            child_exact = (kl in _EXACT_ID_KEYS) or (in_exact_id and kl in ("value", "values"))
+            child_exact = (kl in sets.exact_id_keys) or (
+                in_exact_id and kl in ("value", "values")
+            )
             child_state = (kl in _STATE_KEYS) or (in_state_field and kl in ("value", "values"))
-            child_bool = kl if kl in _BOOL_KEYS else (bool_key if kl == "value" else None)
-            if kl in _VALUE_STATE_KEYS and isinstance(v, str) and v.strip() in KNOWN_STATES:
+            child_bool = kl if kl in sets.bool_keys else (bool_key if kl == "value" else None)
+            if kl in _VALUE_STATE_KEYS and isinstance(v, str) and v.strip() in sets.known_states:
                 src.states.add(v.strip())
+            elif (
+                kl in _TYPED_STATUS_KEYS
+                and isinstance(v, str)
+                and v.strip().upper() in sets.known_states
+            ):
+                src.states.add(v.strip().upper())
             _extract_obj(
                 v,
                 src,
                 raw_parts,
+                sets,
                 in_exact_id=child_exact,
                 in_state_field=child_state,
                 bool_key=child_bool,
@@ -184,12 +238,18 @@ def _extract_obj(
         raw_parts.append(plain)
 
 
-def _ingest_result(item: object, src: GroundingSources, raw_parts: list[str]) -> None:
+def _ingest_result(
+    item: object,
+    src: GroundingSources,
+    raw_parts: list[str],
+    sets: _ResolvedSets,
+) -> None:
     if isinstance(item, str):
+        unwrapped = unwrap_tool_output(item)
         try:
-            parsed = json.loads(item)
+            parsed = json.loads(unwrapped)
         except (ValueError, TypeError):
-            plain = plain_text(URL.sub(" ", item))
+            plain = plain_text(URL.sub(" ", unwrapped))
             if plain.strip():
                 src.has_tool_data = True
                 merge_times(src.times, source_times(plain))
@@ -199,11 +259,11 @@ def _ingest_result(item: object, src: GroundingSources, raw_parts: list[str]) ->
             return
         if parsed not in (None, "", {}, []):
             src.has_tool_data = True
-        _extract_obj(parsed, src, raw_parts)
+        _extract_obj(parsed, src, raw_parts, sets)
     else:
         if item not in (None, "", {}, []):
             src.has_tool_data = True
-        _extract_obj(item, src, raw_parts)
+        _extract_obj(item, src, raw_parts, sets)
 
 
 def sources_of(
@@ -211,9 +271,11 @@ def sources_of(
     tool_results: Sequence[object],
     *,
     prior_tool_results: Sequence[object] | None = None,
+    spec: GroundingSpec | None = None,
 ) -> GroundingSources:
     """Extract typed grounding facts from `question`, `tool_results`, and `prior_tool_results`."""
-    src = GroundingSources()
+    sets = resolve_grounding_sets(spec)
+    src = GroundingSources(known_states=sets.known_states if spec is not None else None)
     raw_parts: list[str] = []
 
     q_plain = plain_text(URL.sub(" ", question or ""))
@@ -225,11 +287,11 @@ def sources_of(
         q_numbers = extract_numbers(q_plain)
 
     for r in tool_results:
-        _ingest_result(r, src, raw_parts)
+        _ingest_result(r, src, raw_parts, sets)
 
     if prior_tool_results is not None:
         for r in prior_tool_results:
-            _ingest_result(r, src, raw_parts)
+            _ingest_result(r, src, raw_parts, sets)
 
     if q_numbers:
         exact_floats = {float(eid) for eid in src.exact_ids}
