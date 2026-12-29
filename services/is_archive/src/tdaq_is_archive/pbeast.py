@@ -1,7 +1,7 @@
 """Read-only HTTP client for the P-BEAST REST API.
 
 Endpoints and query parameters match `atlas-tdaq-software/pbeast` (`bin/server_web.cpp`).
-Every HTTP GET request is recorded via `tdaq_runtime.core.tooling.record_query("pbeast", ...)`
+Every HTTP GET request is recorded via `tdaq_server_core.execution.record_query("pbeast", ...)`
 so CLI `-v` mode prints the exact P-BEAST query URL and parameters for debugging.
 """
 
@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from tdaq_runtime.core import tooling
+from tdaq_server_core import tooling
 
 from . import config
 from .errors import PBeastError

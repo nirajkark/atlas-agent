@@ -1,79 +1,81 @@
-# DAQ-Agents Architecture (Deliverable 1)
+# ATLAS TDAQ Agents Architecture
 
-This document describes the architecture of the ATLAS DAQ read-only MCP agents on the `testing` branch, aligned with work packages **DAQ-WP2**, **DAQ-WP3**, and **DAQ-WP4** of the Technical Project Description.
+This document describes the architecture of the ATLAS TDAQ read-only MCP platform across work packages **DAQ-WP2**, **DAQ-WP3**, and **DAQ-WP4**, including strict **Process 1 / Process 2 isolation** (see [ADR-009](adr/ADR-009-process-separation-mcp-servers-and-apps.md)) and the runway for future FastAPI, Web UI, and multi-service orchestrator applications.
 
 ---
 
-## 1. High-Level Architecture
+## 1. Two-Process Architecture
 
-Each DAQ online service has its **own independent MCP server and CLI agent**, built on a single reusable MCP framework (`common/tdaq_common/`):
+Every TDAQ data backend is served by an independent **Process 1 MCP Server** (`services/*`) with **zero LLM, guardrail, or terminal dependencies**. User-facing clients (**Process 2 Applications**, starting with `apps/cli/`) communicate with MCP servers exclusively over **MCP (`stdio` or Streamable HTTP)** using shared wire contracts (`packages/contracts/`).
 
+```text
++-----------------------------------------------------------------------+
+|  Process 2 — Applications & Headless Agent Runtime                    |
+|                                                                       |
+|  apps/cli (tdaq-is-live, tdaq-is-archive, readline REPL)              |
+|  [Future: apps/api (FastAPI SSE), apps/web (UI), packages/orchestrator]
+|       |                                                               |
+|       +-- packages/agent       (LangGraph loop, bridge, events,       |
+|       |                         session store, factory, registry,     |
+|       |                         keys, trace — ZERO readline/TTY)      |
+|       +-- packages/guardrails  (text_hygiene, input_gates,            |
+|       |                         freshness, Typed Grounding v2)        |
++-------+-------------------------------+-------------------------------+
+        | MCP (stdio or Streamable HTTP)| MCP (stdio or Streamable HTTP)
+        | JSON-RPC + ProvenanceEnvelope | JSON-RPC + ProvenanceEnvelope
+        v  (packages/contracts)         v  (packages/contracts)
++-----------------------------------+   +-----------------------------------+
+|  Process 1 — services/is_live     |   |  Process 1 — services/is_archive  |
+|  tdaq-is-live-server (10 tools)   |   |  tdaq-is-archive-server (18 tools)|
+|  + packages/server_core           |   |  + packages/server_core           |
+|  (ZERO LLM / guardrails / TTY)    |   |  (ZERO LLM / guardrails / TTY)    |
++-----------------+-----------------+   +-----------------+-----------------+
+                  | HTTP GET (?format=json)               | HTTPS GET (CERN CA)
+                  v                                       v
+        [ Webis -> Live IS ]                    [ P-BEAST REST API ]
+             (Tier 3)                                 (Tier 2)
 ```
-+----------------------------+          +---------------------------------+
-|  DAQ-1 Agent (daq1/agent)  |          |  DAQ-2 Agent (daq2/agent)       |
-|  LangGraph + CERN AI GW    |          |  LangGraph + CERN AI GW         |
-|  --history on/off, -v      |          |  --history on/off, -v           |
-+-------------+--------------+          +---------------+-----------------+
-              | MCP (JSON-RPC over stdio)               | MCP (JSON-RPC over stdio)
-              v                                         v
-+----------------------------+          +---------------------------------+
-|  DAQ-1 MCP Server          |          |  DAQ-2 MCP Server               |
-|  (daq1/server.py)          |          |  (daq2/server.py)               |
-|  Read-only IS via Webis    |          |  Read-only Archive via P-BEAST  |
-+-------------+--------------+          +---------------+-----------------+
-              | HTTP GET (?format=json)                 | HTTPS GET (CERN CA)
-              v                                         v
-+----------------------------+          +---------------------------------+
-|  Webis -> Live IS          |          |  P-BEAST REST API               |
-+----------------------------+          +---------------------------------+
-```
 
-Both agents reuse **`common/tdaq_common/`** (the DAQ-WP2 MCP framework model), so future DAQ-WP4 agents (e.g., Configuration, Error Reporting System, Process Management) can be implemented using the exact same patterns.
+All boundaries above are enforced mechanically on every PR by `import-linter` (9 contracts in `pyproject.toml`).
 
 ---
 
-## 2. Reusable MCP Framework (`common/tdaq_common/` — DAQ-WP2)
+## 2. Shared Workspace Packages (`packages/` — DAQ-WP2)
 
-| Module | Responsibility |
-|--------|----------------|
-| `servers.py` | `@read_only_tool` decorator: attaches MCP `readOnlyHint=True`, converts service exceptions to structured `{available: false, reason, detail}` dicts, enforces string/list/dict/byte size caps (64 KB), captures backend HTTP GET queries (`_debug_queries`) for `-v` debugging, and optionally writes JSONL audit logs (`TDAQ_SERVER_LOG`). |
-| `validation.py` | Reusable input validation: rejects empty/placeholder arguments (`""`, `"dummy"`, `"<partition>"`, etc.), matches partition/server/class names case-insensitively against real backend lists, detects accidental table pastes, greetings, and tool-meta questions. |
-| `bridge.py` | Exposes MCP server tools to LangGraph/LangChain via `StructuredTool`, strips `_debug_queries` before returning JSON to the LLM, and prints tool invocations, exact backend HTTP queries, and latencies when `-v` is enabled. |
-| `checks.py` | Shared orchestration loop: immediate read-only refusal for control verbs, immediate clarification prompt for pasted tables (0 tool calls), `VerboseLLMCallback` for logging exact UTC + CERN timestamps of every LLM request, no forced tool calls on greetings/help/clarifications, retries for malformed tool calls and gateway 5xx errors, and post-answer grounding verification. |
-| `grounding.py` | Verifies that numbers and timestamps cited in the LLM answer actually appear in the raw tool results, warning below the reply if anything is ungrounded. |
-| `tdaq.py`, `keys.py`, `provenance.py`, `trace.py` | Shared dual-zone time formatting (`Europe/Zurich` + `UTC`), API key loading, provenance checks, and structured execution traces. |
+| Package | Responsibility | Enforced Boundaries |
+|---|---|---|
+| **`packages/contracts`** (`tdaq_contracts`) | Zero-I/O wire contract: `ProvenanceEnvelope` v1.0 (`tier`, `vocabulary`, `caveats`, `not_answered`), 4-value `EffectClass` ([ADR-005](adr/ADR-005-four-value-effect-taxonomy.md)), WP2 semantic vocabularies & collision gate ([ADR-004](adr/ADR-004-semantic-vocabularies-and-collision-gate.md)), dual-zone `describe()` (`Europe/Zurich` + `UTC`), and shared HTTP(S) `validate_http_url` / `redact_url_userinfo`. | Cannot import `server_core`, `guardrails`, `agent`, `cli`, or services. |
+| **`packages/server_core`** (`tdaq_server_core`) | Process 1 MCP server toolkit: `read_only_tool` decorator (MCP read-only annotations, `EffectClass` enforcement, 64 KB response cap, `_debug_queries` capture, optional `TDAQ_SERVER_LOG`), `parallel_map` with thread-local query buffer propagation, server-side `validation` / `normalization`, `config` (`env_str`, `env_float`), `topology` (`ROOT_CONTROLLER`), and shared `server_cli` parser. | Cannot import `guardrails`, `agent`, `cli`, LLM SDKs, `fastmcp`, or `readline`. |
+| **`packages/guardrails`** (`tdaq_guardrails`) | Pure Process 2 guardrails: client-side `text_hygiene.normalize_user_text()`, pre-LLM `input_gates` (`is_pasted_table`, `missing_timezone_gate`), `freshness` (`has_telemetry_claim`, live-snapshot stamping/stripping), and `grounding/` (Typed Grounding v2: numbers, IDs, dates, times, RC states, booleans, and prior-turn archive grounding). | Cannot import `agent`, `cli`, `server_core`, LLM SDKs, `fastmcp`, or `readline`. |
+| **`packages/agent`** (`tdaq_agent`) | Headless Process 2 runtime & shared service `profiles/` (`is_live`, `is_archive` prompts, policies, `known_partitions`, and MCP server configs): `bridge.mcp_tools`, `loop.run`, typed `events`, `session` (`SessionState`, `SessionStore`, `InMemorySessionStore`, `ToolResultRingBuffer`), `registry` (`McpServerConfig`, `build_transport`), stateless `factory` (`AgentConfig`, `build_agent`, `run_turn`, lazy `default_grounding_mode()`), `keys` (`MissingApiKeyError`), and contextvar-safe `trace`. | Cannot import `readline`, `tdaq_cli`, `tdaq_server_core`, or service packages. |
 
 ---
 
-## 3. Agent-to-Service Communication Protocols
+## 3. Text Hygiene vs. Server-Side Normalization
 
-### 3.1 DAQ-1 — Live Information Service (`daq1/`)
-- **Transport:** MCP over stdio (`PythonStdioTransport` launching `daq1/server.py`).
-- **Backend protocol:** Read-only HTTP `GET` requests to Webis (`WEBIS_URL`, `?format=json`).
-  - `/info/current` — list active partitions
-  - `/info/current/<partition>/is` — list IS servers in a partition
-  - `/info/current/<partition>/is/<server>` — list objects in one IS server
-  - `/info/current/<partition>/is/<server>/<server>.<object>` — read one IS object
-- **Validation:** Every partition-scoped tool validates `partition` case-insensitively against live Webis partitions. `list_is_objects` and `read_is_object` also require and validate `server` case-insensitively against live IS servers; omitting `server` returns `reason="server_required"` with the list of valid servers.
-- **Scope:** Strictly IS via Webis. TDAQ-release agnostic (depends only on the Webis endpoint). PMG is not involved.
-
-### 3.2 DAQ-2 — Archived Information Service (`daq2/`)
-- **Transport:** MCP over stdio (`PythonStdioTransport` launching `daq2/server.py`).
-- **Backend protocol:** Read-only HTTPS `GET` requests to the P-BEAST REST API (`PBEAST_URL`, verified against bundled CERN CA chain `daq2/certs/cern-ca.pem`):
-  - `health`, `getPartitionNames`, `getClassNames`, `getAttributeNames`, `getObjectNames`, `readSeries` (`readRawData=true`, `isRegexp=false`, `nextInterval=0`, `maxDataPoints=5000`).
-- **Validation:**
-  - Case-insensitive validation of `partition` (`getPartitionNames`) and `is_class` (`getClassNames`) before `readSeries` calls.
-  - Strict ISO-8601 timestamp and timezone validation (`daq2/timeutil.py`): never assumes a timezone, rejects ambiguous DST times and seasonal CET/CEST mismatches, enforces a 2-hour window cap.
-  - No silent `partition="ATLAS"` defaults; missing partitions prompt the user.
-  - `get_state_transitions` supports both explicit time intervals (`start` + `end`) and `last_n` transitions (either within an interval or searching backwards from `end` / newest archive time).
+Input cleaning is split cleanly across the two processes:
+- **Process 2 (`tdaq_guardrails.text_hygiene.normalize_user_text`)** runs at the top of `tdaq_agent.loop.run()` before input gates and LLM prompting. It converts CRLF/CR → LF, non-breaking/thin/zero-width spaces → ASCII space, curly apostrophes → `'`, and Unicode dashes/minus (`−02:00`) → `-` while preserving case, possessives (`'s`), newlines, and Markdown pipes (`|`).
+- **Process 1 (`tdaq_server_core.normalization` + `validation`)** normalizes individual tool arguments (`strip_possessive`, case-insensitive matching against real Webis/P-BEAST partition/server/class lists, and Levenshtein `closest_matches` typo suggestions) while rejecting empty/placeholder values.
 
 ---
 
-## 4. LLM Orchestration & Observability
+## 4. Process 1 MCP Services (`services/`)
 
-- **Client:** `ChatOpenAI` pointed at CERN AI Gateway (`https://aigw.cern.ch/`), configurable via `-m <model>` (e.g., `gpt-oss-20b`, Qwen family), with `temperature=0` and configurable `--seed` (default `0`).
-- **Conversation History:** Toggleable via `--history on|off` or `--no-history` so operators can use follow-up context interactively (carrying over the active partition and explicitly naming it in answers) while testers can run isolated, repeatable single-turn checks.
-- **Verbose Logging (`-v`):** Prints:
-  1. Exact UTC + CERN timestamp of every LLM request (`[llm] ...`) for matching against CERN AI Gateway logs.
-  2. Every MCP tool call with arguments and latency (`[tool] ...`).
-  3. Every raw backend HTTP query (`[webis] GET ...` / `[pbeast] GET ...`) with full query parameters.
+### 4.1 `services/is_live/` (`tdaq_is_live` — Tier 3, DAQ-WP3)
+- **Entrypoint:** `tdaq-is-live-server` (`tdaq_is_live.server`, default HTTP port `8001`).
+- **Profiles:** `full` (10 tools: `discovery`, `run_control`, `run_params`, `counters`) and `run_control` (9 tools, omitting DF counters).
+- **Backend protocol:** Read-only HTTP `GET` to Webis (`WEBIS_URL`, `?format=json`).
+- **Structure:** `config.py`, `webis.py`, `aliases.py`, `validation.py`, `helpers.py`, `server.py`, and `tools/{discovery,run_control,run_params,counters}.py`.
+
+### 4.2 `services/is_archive/` (`tdaq_is_archive` — Tier 2, DAQ-WP4)
+- **Entrypoint:** `tdaq-is-archive-server` (`tdaq_is_archive.server`, default HTTP port `8002`).
+- **Profiles:** `full` (18 tools: `discovery`, `run_control`, `history`, `metrics`) and `run_control` (13 tools, omitting `metrics`).
+- **Backend protocol:** Read-only HTTPS `GET` to P-BEAST (`PBEAST_URL`, verified against bundled `services/is_archive/certs/cern-ca.pem`), enforcing `MAX_WINDOW = 2h` and explicit timezone/DST rules.
+- **Structure:** Pure zero-HTTP domain layer in `domain/{catalog,series,timeutil}.py`; transport & validation in `config.py`, `pbeast.py`, `errors.py`, `validation.py`; shared bounds & query helpers in `limits.py`, `queries.py`; top-level tool handlers in `tools/{discovery,run_control,history,metrics}.py`.
+
+---
+
+## 5. Process 2 Clients & Future Runway
+
+- **Current (`apps/cli/`):** `tdaq-is-live` and `tdaq-is-archive` wrap `tdaq_agent` + `tdaq_cli.repl` (`readline` isolated exclusively to `apps/cli/src/tdaq_cli/repl.py`), supporting both local `stdio` spawning and `--mcp-url http://...` Streamable HTTP connections.
+- **FastAPI / Web UI runway:** Because `tdaq_agent` has zero `readline` imports, uses `MissingApiKeyError(RuntimeError)` instead of `SystemExit`, exposes `InMemorySessionStore` / `SessionStore`, streams structured `TurnEvent`s (including popped `_debug_queries`), builds `StreamableHttpTransport` via `McpServerConfig`, and constructs stateless agents via `AgentConfig` / `build_agent` / `run_turn`, a future `apps/api/` (FastAPI + SSE) and `apps/web/` (browser UI) or `packages/orchestrator/` (multi-MCP routing with `tool_prefix`) can mount directly on top of `tdaq_agent` without modifying Process 1 services.

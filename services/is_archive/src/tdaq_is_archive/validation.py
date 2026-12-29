@@ -11,8 +11,8 @@ from __future__ import annotations
 import threading
 import time
 
-from tdaq_runtime.core import normalization
-from tdaq_runtime.core import validation as runtime_val
+from tdaq_server_core import normalization
+from tdaq_server_core import validation as runtime_val
 
 from . import pbeast
 

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from tdaq_runtime.core.normalization import closest_matches, strip_possessive
-from tdaq_runtime.core.validation import is_placeholder, match_against_list, validate_required_arg
+from tdaq_server_core.normalization import closest_matches, strip_possessive
+from tdaq_server_core.validation import is_placeholder, match_against_list, validate_required_arg
 
 from . import aliases, webis
 

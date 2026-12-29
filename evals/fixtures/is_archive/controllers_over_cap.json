@@ -3,7 +3,7 @@
   "available": false,
   "tier": 2,
   "vocabulary": "rc.fsm",
-  "reason": "too_many_controllers",
+  "reason": "too_many_objects",
   "detail": "Partition ATLAS has 184 archived Run Control objects in this window (cap is 100); specify a controller name or substring.",
   "partition": "ATLAS",
   "total_controllers": 184,

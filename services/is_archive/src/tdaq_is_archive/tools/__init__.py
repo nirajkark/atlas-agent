@@ -1,7 +1,6 @@
 """Tool modules for the `tdaq_is_archive` MCP server."""
 
-from . import discovery, metrics, run_control
-from ._common import (
+from ..limits import (
     LAST_N_LOOKBACK_DAYS,
     LAST_N_MAX_CHUNKS,
     LOOK_BACK,
@@ -17,6 +16,7 @@ from ._common import (
     TIER,
     VALUE_LOOKBACK_DAYS,
 )
+from . import discovery, history, metrics, run_control
 
 __all__ = [
     "LAST_N_LOOKBACK_DAYS",
@@ -34,6 +34,7 @@ __all__ = [
     "TIER",
     "VALUE_LOOKBACK_DAYS",
     "discovery",
+    "history",
     "metrics",
     "run_control",
 ]

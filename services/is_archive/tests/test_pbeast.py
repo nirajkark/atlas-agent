@@ -11,7 +11,7 @@ import pytest
 
 from tdaq_is_archive import config, pbeast
 from tdaq_is_archive.errors import PBeastError
-from tdaq_runtime.core import tooling
+from tdaq_server_core import tooling
 
 
 def test_config_pbeast_url_is_lazy_and_validated(monkeypatch):

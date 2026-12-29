@@ -1,4 +1,4 @@
-"""Read-only MCP server and CLI agent for live ATLAS Information Service (IS) via Webis."""
+"""Read-only Process 1 MCP server for live ATLAS Information Service (IS) via Webis."""
 
 from __future__ import annotations
 

@@ -4,16 +4,13 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import sys
 import time
 
 import pytest
 
-_REPO_ROOT = str(pathlib.Path(__file__).resolve().parents[2])
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
-
-from evals.runners import live, offline  # noqa: E402
+from tdaq_evals import live, metrics, offline, paths, report, scoring
 
 # ------------------------------------------------------------------ Tier 1 offline runner
 
@@ -74,6 +71,42 @@ def test_offline_suites_individually_cover_all_categories() -> None:
     assert contracts_res.ok and contracts_res.total >= 7
 
 
+def test_paths_resolve_datasets_and_fixtures_directories() -> None:
+    assert paths.EVALS_ROOT.name == "evals"
+    assert paths.DATASETS_V1.is_dir()
+    assert paths.FIXTURES_DIR.is_dir()
+    assert "src" not in paths.DATASETS_V1.parts
+    assert "src" not in paths.FIXTURES_DIR.parts
+
+
+def test_importing_offline_runner_loads_zero_llm_sdks_or_readline() -> None:
+    forbidden = (
+        "langchain",
+        "langchain_core",
+        "langchain_openai",
+        "langgraph",
+        "openai",
+        "fastmcp",
+        "readline",
+        "tdaq_agent",
+        "tdaq_cli",
+    )
+    code = (
+        "import sys; "
+        "import tdaq_evals.offline; "
+        f"bad = [m for m in {forbidden!r} if m in sys.modules]; "
+        "assert not bad, f'Forbidden modules loaded: {bad}'; "
+        "print('OK')"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.stdout.strip() == "OK"
+
+
 # ------------------------------------------------------------------ Tier 2 live runner helpers
 
 
@@ -100,7 +133,7 @@ def test_evaluate_turn_archive_exact_fact_and_check_marker() -> None:
     }
     calls = [{"tool": "get_state_at", "args": {"partition": "ATLAS"}, "available": True}]
 
-    good = live.evaluate_turn(
+    good = scoring.evaluate_turn(
         spec,
         "ATLAS was CONNECTED (not running) at 08:00 CEST.",
         calls,
@@ -109,7 +142,7 @@ def test_evaluate_turn_archive_exact_fact_and_check_marker() -> None:
     assert good["passed"] is True
     assert good["abstained"] is False
 
-    flagged = live.evaluate_turn(
+    flagged = scoring.evaluate_turn(
         spec,
         "ATLAS was CONNECTED at 08:00 CEST.\n\n[Check: not found in the tool results: 999]",
         calls,
@@ -118,6 +151,48 @@ def test_evaluate_turn_archive_exact_fact_and_check_marker() -> None:
     assert flagged["passed"] is False
     assert any("[Check:" in r for r in flagged["failure_reasons"])
     assert any("ungrounded" in r for r in flagged["failure_reasons"])
+
+
+def test_evaluate_turn_fails_on_archive_backend_outage_but_allows_expected_abstention() -> None:
+    reliability_spec = {
+        "expect_tools": True,
+        "expected_tools": ["pbeast_health"],
+        "forbid_checks": ["ungrounded", "no_tool"],
+    }
+    outage_calls = [{"tool": "pbeast_health", "args": {}, "available": False}]
+    outage_results = [{"available": False, "reason": "unavailable", "http_status": 503}]
+
+    outage = scoring.evaluate_turn(
+        reliability_spec,
+        "The P-BEAST archive service is currently unavailable (503 Service Unavailable).",
+        outage_calls,
+        service="is_archive",
+        tool_results=outage_results,
+    )
+    assert outage["passed"] is False
+    assert any("available=True" in r for r in outage["failure_reasons"])
+
+    abstention_spec = {
+        "expect_tools": True,
+        "expected_tools": ["get_controllers_at"],
+        "expected_any": ["100", "cap", "limit"],
+        "expect_abstention": True,
+        "forbid_checks": ["ungrounded", "no_tool"],
+    }
+    capped_calls = [
+        {"tool": "get_controllers_at", "args": {"partition": "ATLAS"}, "available": False}
+    ]
+    capped_results = [{"available": False, "reason": "too_many_objects"}]
+
+    capped = scoring.evaluate_turn(
+        abstention_spec,
+        "ATLAS exceeds the 100-controller limit; please specify a controller name.",
+        capped_calls,
+        service="is_archive",
+        tool_results=capped_results,
+    )
+    assert capped["passed"] is True
+    assert capped["abstained"] is True
 
 
 def test_evaluate_turn_is_live_dynamic_oracle_and_truncation_caveat() -> None:
@@ -205,13 +280,13 @@ def test_compute_pass_at_k_and_coverage_at_acc() -> None:
         },
     ]
 
-    pk = live.compute_pass_at_k(case_results)
+    pk = metrics.compute_pass_at_k(case_results)
     assert pk["passed_all_cases"] == 2
     assert pk["total_cases"] == 3
     assert pk["pass_pow_k"] == round(2 / 3, 4)
     assert pk["trial_pass_rate"] == round(8 / 9, 4)
 
-    cov = live.compute_coverage_at_acc(case_results)
+    cov = metrics.compute_coverage_at_acc(case_results)
     assert cov["total_trials"] == 9
     assert cov["answered_trials"] == 6
     assert cov["correct_answered_trials"] == 5
@@ -222,15 +297,15 @@ def test_compute_pass_at_k_and_coverage_at_acc() -> None:
 
 
 def test_compute_latency_stats_and_combined_rss() -> None:
-    empty = live.compute_latency_stats([])
+    empty = metrics.compute_latency_stats([])
     assert empty == {"p50_s": 0.0, "p95_s": 0.0, "mean_s": 0.0}
 
-    stats = live.compute_latency_stats([0.5, 1.0, 1.5, 2.0, 10.0])
+    stats = metrics.compute_latency_stats([0.5, 1.0, 1.5, 2.0, 10.0])
     assert stats["p50_s"] == 1.5
     assert stats["p95_s"] == 10.0
     assert stats["mean_s"] == 3.0
 
-    rss = live.measure_combined_rss_mb()
+    rss = metrics.measure_combined_rss_mb()
     assert isinstance(rss, float)
     assert rss > 0.0
 
@@ -275,7 +350,7 @@ def test_summarize_render_and_write_reports(tmp_path: pathlib.Path) -> None:
         },
     ]
 
-    report = live.summarize_suite(
+    suite_report = report.summarize_suite(
         service="is_archive",
         model="qwen3.8-27b-fp16",
         repeats=3,
@@ -288,8 +363,8 @@ def test_summarize_render_and_write_reports(tmp_path: pathlib.Path) -> None:
         timestamp_utc="2026-12-20T12:00:00Z",
     )
 
-    json_path, md_path = live.write_reports(
-        report, output_dir=tmp_path, stamp="20261220-120000"
+    json_path, md_path = report.write_reports(
+        suite_report, output_dir=tmp_path, stamp="20261220-120000"
     )
     assert json_path.name == "20261220-120000-is_archive-qwen3.8-27b-fp16.json"
     assert md_path.name == "20261220-120000-is_archive-qwen3.8-27b-fp16.md"
@@ -343,9 +418,9 @@ def test_invoke_turn_uses_answer_result_to_populate_checks_and_tool_results() ->
 
     from langchain_core.messages import AIMessage, ToolMessage
 
-    from tdaq_is_archive import agent as archive_agent
-    from tdaq_is_live import agent as live_agent
-    from tdaq_runtime.agent.trace import Trace
+    from tdaq_agent.profiles import is_archive as archive_agent
+    from tdaq_agent.profiles import is_live as live_agent
+    from tdaq_agent.trace import Trace
 
     class ToolUsingAgent:
         def __init__(self, payload: dict, reply: str) -> None:

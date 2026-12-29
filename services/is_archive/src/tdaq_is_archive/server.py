@@ -11,12 +11,13 @@ from collections.abc import Sequence
 
 from fastmcp import FastMCP
 
-from tdaq_runtime.core import tooling
+from tdaq_server_core import tooling
+from tdaq_server_core.server_cli import DEFAULT_PROFILES, build_server_arg_parser
 
 from .errors import PBeastError
-from .tools import discovery, metrics, run_control
+from .tools import discovery, history, metrics, run_control
 
-PROFILES = ("full", "run_control")
+PROFILES: tuple[str, ...] = DEFAULT_PROFILES
 
 
 def create_server(profile: str = "full") -> FastMCP:
@@ -29,6 +30,7 @@ def create_server(profile: str = "full") -> FastMCP:
 
     discovery.register(tool)
     run_control.register(tool)
+    history.register(tool)
     if profile == "full":
         metrics.register(tool)
 
@@ -36,33 +38,12 @@ def create_server(profile: str = "full") -> FastMCP:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(
-        description="Read-only MCP server for archived ATLAS TDAQ IS data (P-BEAST)."
+    return build_server_arg_parser(
+        "Read-only MCP server for archived ATLAS TDAQ IS data (P-BEAST).",
+        default_port=8002,
+        profiles=PROFILES,
+        profile_help="Tool profile to expose: 'full' (all 18 tools) or 'run_control' (default: full)",
     )
-    ap.add_argument(
-        "--transport",
-        choices=("stdio", "http"),
-        default="stdio",
-        help="MCP transport protocol (default: stdio)",
-    )
-    ap.add_argument(
-        "--host",
-        default="127.0.0.1",
-        help="Bind host for HTTP transport (default: 127.0.0.1)",
-    )
-    ap.add_argument(
-        "--port",
-        type=int,
-        default=8002,
-        help="Bind port for HTTP transport (default: 8002)",
-    )
-    ap.add_argument(
-        "--profile",
-        choices=PROFILES,
-        default="full",
-        help="Tool profile to expose: 'full' (all 18 tools) or 'run_control' (default: full)",
-    )
-    return ap
 
 
 def main(argv: Sequence[str] | None = None) -> None:

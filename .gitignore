@@ -34,14 +34,11 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.import_linter_cache/
 
 # CERN-internal reference material (shared via Mattermost) - keep local, never publish
 ref/
 docs/cern_provided_docs/
-
-# Recorded archive data (hostnames, application names): keep local until publication is approved
-daq2/bench/fixtures/
-daq2/bench/results/raw/
 
 # Gravitas runtime session state and local agent config
 .gravitas/
@@ -53,10 +50,5 @@ mydoc/
 my learning/
 Report-BE-Project(1)/
 
-# Combined assistant runs (answers can hold archive names)
-assistant/bench/results/raw/
-
-# Webis recordings of our partition (hostnames, application names): keep local
-daq1/bench/cassettes/
-benchmarks/results/
+# Local evaluation results
 evals/results/

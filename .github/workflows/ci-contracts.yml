@@ -5,14 +5,14 @@ on:
     paths:
       - "pyproject.toml"
       - "uv.lock"
-      - "packages/tdaq-contracts/**"
+      - "packages/contracts/**"
       - ".github/workflows/ci-contracts.yml"
   push:
     branches: [main, testing]
     paths:
       - "pyproject.toml"
       - "uv.lock"
-      - "packages/tdaq-contracts/**"
+      - "packages/contracts/**"
       - ".github/workflows/ci-contracts.yml"
 
 jobs:
@@ -26,18 +26,21 @@ jobs:
       - name: Sync workspace
         run: uv sync --all-packages --all-extras --frozen
       - name: Ruff lint
-        run: uv run ruff check packages/ services/ evals/
+        run: uv run ruff check packages/ services/ apps/ evals/
       - name: Mypy type check
-        run: uv run mypy packages/tdaq-contracts/src packages/tdaq-runtime/src services/is_live/src services/is_archive/src
+        run: uv run mypy packages/contracts/src packages/server_core/src packages/guardrails/src packages/agent/src services/is_live/src services/is_archive/src apps/cli/src evals/src
       - name: Import-linter contracts
         run: uv run lint-imports
       - name: Full offline unit tests & collision gate
         run: >
           uv run pytest
-          packages/tdaq-contracts/tests
-          packages/tdaq-runtime/tests
+          packages/contracts/tests
+          packages/server_core/tests
+          packages/guardrails/tests
+          packages/agent/tests
           services/is_live/tests
           services/is_archive/tests
+          apps/cli/tests
           evals/tests
       - name: Tier 1 offline evals
-        run: uv run python -m evals.runners.offline --scope all
+        run: uv run tdaq-eval-offline --scope all

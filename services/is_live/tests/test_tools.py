@@ -12,7 +12,7 @@ from fastmcp import Client
 from tdaq_contracts import ALLOWED_READ_ONLY_EFFECTS, EffectClass, check_envelope
 from tdaq_is_live import server, webis
 from tdaq_is_live.tools import MAX_CONTROLLERS, MAX_PARTITIONS_CHECKED, is_instant, is_time
-from tdaq_runtime.core import tooling
+from tdaq_server_core import tooling
 
 URL = "http://127.0.0.1:8080/info/current/ATLAS/is/RunCtrl/RunCtrl.RootController"
 

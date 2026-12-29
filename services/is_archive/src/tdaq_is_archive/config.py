@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tdaq_runtime.core.config import env_str, redact_url_userinfo, validate_http_url
-from tdaq_runtime.core.formatting import ROOT_CONTROLLER as _RUNTIME_ROOT_CONTROLLER
-from tdaq_runtime.core.formatting import root_controller as _runtime_root_controller
+from tdaq_server_core.config import env_str, redact_url_userinfo, validate_http_url
+from tdaq_server_core.topology import ROOT_CONTROLLER as _RUNTIME_ROOT_CONTROLLER
+from tdaq_server_core.topology import root_controller as _runtime_root_controller
 
 DEFAULT_PBEAST_URL = "https://vm-atlas-tdaq-cc.cern.ch/tbed/pbeast/api"
 

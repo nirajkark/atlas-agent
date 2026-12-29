@@ -1,0 +1,18 @@
+[project]
+name = "tdaq-guardrails"
+version = "0.1.0"
+description = "Pure TDAQ pre-LLM input gates, freshness checks, and Typed Grounding v2 (zero LLM dependencies)."
+requires-python = ">=3.13"
+dependencies = [
+    "tdaq-contracts",
+]
+
+[tool.uv.sources]
+tdaq-contracts = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tdaq_guardrails"]

@@ -1,0 +1,48 @@
+name: CI — Packages & Evals (Full Offline Matrix)
+
+on:
+  pull_request:
+    paths:
+      - "packages/server_core/**"
+      - "packages/guardrails/**"
+      - "packages/agent/**"
+      - "evals/**"
+      - ".github/workflows/ci-packages.yml"
+  push:
+    branches: [main, testing]
+    paths:
+      - "packages/server_core/**"
+      - "packages/guardrails/**"
+      - "packages/agent/**"
+      - "evals/**"
+      - ".github/workflows/ci-packages.yml"
+
+jobs:
+  packages-matrix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Sync workspace
+        run: uv sync --all-packages --all-extras --frozen
+      - name: Ruff lint
+        run: uv run ruff check packages/ services/ apps/ evals/
+      - name: Mypy type check
+        run: uv run mypy packages/contracts/src packages/server_core/src packages/guardrails/src packages/agent/src services/is_live/src services/is_archive/src apps/cli/src evals/src
+      - name: Import-linter contracts
+        run: uv run lint-imports
+      - name: Full offline unit tests
+        run: >
+          uv run pytest
+          packages/contracts/tests
+          packages/server_core/tests
+          packages/guardrails/tests
+          packages/agent/tests
+          services/is_live/tests
+          services/is_archive/tests
+          apps/cli/tests
+          evals/tests
+      - name: Tier 1 offline evals
+        run: uv run tdaq-eval-offline --scope all
