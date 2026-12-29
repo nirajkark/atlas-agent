@@ -8,6 +8,9 @@ dependencies = [
     "tdaq-contracts",
 ]
 
+[project.optional-dependencies]
+llm = ["openai>=1.0"]
+
 [tool.uv.sources]
 tdaq-contracts = { workspace = true }
 

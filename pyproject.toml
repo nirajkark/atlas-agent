@@ -110,7 +110,7 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "tdaq_guardrails cannot import agent, cli, server_core, LLM SDKs, fastmcp, or readline"
+name = "tdaq_guardrails cannot import agent, cli, server_core, LangChain/LangGraph, fastmcp, or readline"
 type = "forbidden"
 source_modules = ["tdaq_guardrails"]
 forbidden_modules = [
@@ -122,7 +122,6 @@ forbidden_modules = [
     "langchain_core",
     "langchain_openai",
     "langgraph",
-    "openai",
     "readline",
 ]
 
@@ -185,6 +184,7 @@ forbidden_modules = [
     "tdaq_server_core",
     "tdaq_is_live",
     "tdaq_is_archive",
+    "tdaq_guardrails.llm",
     "fastmcp",
     "langchain",
     "langchain_core",
@@ -201,4 +201,27 @@ source_modules = ["tdaq_evals"]
 forbidden_modules = [
     "tdaq_cli",
     "readline",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only tdaq_guardrails.llm.client may import openai inside tdaq_guardrails"
+type = "forbidden"
+source_modules = ["tdaq_guardrails"]
+forbidden_modules = ["openai"]
+ignored_imports = [
+    "tdaq_guardrails.llm.client -> openai",
+]
+
+[[tool.importlinter.contracts]]
+name = "Pure tdaq_guardrails core cannot import tdaq_guardrails.llm"
+type = "layers"
+containers = ["tdaq_guardrails"]
+layers = [
+    "llm",
+    "pipeline",
+    "escalation",
+    "input_gates | provenance | grounding | output_security | freshness | text_hygiene",
+    "tool_boundary",
+    "policy",
+    "types",
 ]

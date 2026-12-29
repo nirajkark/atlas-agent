@@ -2067,7 +2067,7 @@ dependencies = [
     { name = "langgraph" },
     { name = "openai" },
     { name = "tdaq-contracts" },
-    { name = "tdaq-guardrails" },
+    { name = "tdaq-guardrails", extra = ["llm"] },
 ]
 
 [package.metadata]
@@ -2079,7 +2079,7 @@ requires-dist = [
     { name = "langgraph", specifier = ">=1.2.24" },
     { name = "openai", specifier = ">=1.0" },
     { name = "tdaq-contracts", editable = "packages/contracts" },
-    { name = "tdaq-guardrails", editable = "packages/guardrails" },
+    { name = "tdaq-guardrails", extras = ["llm"], editable = "packages/guardrails" },
 ]
 
 [[package]]
@@ -2150,11 +2150,18 @@ dependencies = [
     { name = "tdaq-contracts" },
 ]
 
+[package.optional-dependencies]
+llm = [
+    { name = "openai" },
+]
+
 [package.metadata]
 requires-dist = [
+    { name = "openai", marker = "extra == 'llm'", specifier = ">=1.0" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "tdaq-contracts", editable = "packages/contracts" },
 ]
+provides-extras = ["llm"]
 
 [[package]]
 name = "tdaq-is-archive"

@@ -1,6 +1,6 @@
 # ATLAS TDAQ Agents Architecture
 
-This document describes the architecture of the ATLAS TDAQ read-only MCP platform across work packages **DAQ-WP2**, **DAQ-WP3**, and **DAQ-WP4**, including strict **Process 1 / Process 2 isolation** (see [ADR-009](adr/ADR-009-process-separation-mcp-servers-and-apps.md)) and the runway for future FastAPI, Web UI, and multi-service orchestrator applications.
+This document describes the architecture of the ATLAS TDAQ read-only MCP platform across work packages **DAQ-WP2**, **DAQ-WP3**, and **DAQ-WP4**, including strict **Process 1 / Process 2 isolation** (see [ADR-009](adr/ADR-009-process-separation-mcp-servers-and-apps.md)), the **unified hybrid cost-aware guardrail pipeline** (see [ADR-010](adr/ADR-010-hybrid-cost-aware-guardrails.md)), and the runway for future FastAPI, Web UI, and multi-service orchestrator applications.
 
 ---
 
@@ -18,8 +18,10 @@ Every TDAQ data backend is served by an independent **Process 1 MCP Server** (`s
 |       +-- packages/agent       (LangGraph loop, bridge, events,       |
 |       |                         session store, factory, registry,     |
 |       |                         keys, trace — ZERO readline/TTY)      |
-|       +-- packages/guardrails  (text_hygiene, input_gates,            |
-|       |                         freshness, Typed Grounding v2)        |
+|       +-- packages/guardrails  (PolicySpec, GuardrailPipeline,        |
+|       |                         Stage 1-4 deterministic gates,        |
+|       |                         Typed Grounding v2; optional isolated |
+|       |                         tdaq_guardrails.llm [PRE_INPUT judge])|
 +-------+-------------------------------+-------------------------------+
         | MCP (stdio or Streamable HTTP)| MCP (stdio or Streamable HTTP)
         | JSON-RPC + ProvenanceEnvelope | JSON-RPC + ProvenanceEnvelope
@@ -36,7 +38,7 @@ Every TDAQ data backend is served by an independent **Process 1 MCP Server** (`s
              (Tier 3)                                 (Tier 2)
 ```
 
-All boundaries above are enforced mechanically on every PR by `import-linter` (9 contracts in `pyproject.toml`).
+All boundaries above are enforced mechanically on every PR by `import-linter` (11 contracts in `pyproject.toml`).
 
 ---
 
@@ -45,8 +47,8 @@ All boundaries above are enforced mechanically on every PR by `import-linter` (9
 | Package | Responsibility | Enforced Boundaries |
 |---|---|---|
 | **`packages/contracts`** (`tdaq_contracts`) | Zero-I/O wire contract: `ProvenanceEnvelope` v1.0 (`tier`, `vocabulary`, `caveats`, `not_answered`), 4-value `EffectClass` ([ADR-005](adr/ADR-005-four-value-effect-taxonomy.md)), WP2 semantic vocabularies & collision gate ([ADR-004](adr/ADR-004-semantic-vocabularies-and-collision-gate.md)), dual-zone `describe()` (`Europe/Zurich` + `UTC`), and shared HTTP(S) `validate_http_url` / `redact_url_userinfo`. | Cannot import `server_core`, `guardrails`, `agent`, `cli`, or services. |
-| **`packages/server_core`** (`tdaq_server_core`) | Process 1 MCP server toolkit: `read_only_tool` decorator (MCP read-only annotations, `EffectClass` enforcement, 64 KB response cap, `_debug_queries` capture, optional `TDAQ_SERVER_LOG`), `parallel_map` with thread-local query buffer propagation, server-side `validation` / `normalization`, `config` (`env_str`, `env_float`), `topology` (`ROOT_CONTROLLER`), and shared `server_cli` parser. | Cannot import `guardrails`, `agent`, `cli`, LLM SDKs, `fastmcp`, or `readline`. |
-| **`packages/guardrails`** (`tdaq_guardrails`) | Pure Process 2 guardrails: client-side `text_hygiene.normalize_user_text()`, pre-LLM `input_gates` (`is_pasted_table`, `missing_timezone_gate`), `freshness` (`has_telemetry_claim`, live-snapshot stamping/stripping), and `grounding/` (Typed Grounding v2: numbers, IDs, dates, times, RC states, booleans, and prior-turn archive grounding). | Cannot import `agent`, `cli`, `server_core`, LLM SDKs, `fastmcp`, or `readline`. |
+| **`packages/server_core`** (`tdaq_server_core`) | Process 1 MCP server toolkit: `read_only_tool` decorator (MCP read-only annotations, `EffectClass` enforcement & `meta["tdaq_effect"]` wire propagation, Stage 3A deterministic credential redaction & telemetry Unicode scrubbing in `sanitization.py`, 64 KB response cap, sanitized `_debug_queries` capture, optional `TDAQ_SERVER_LOG`), `parallel_map` with thread-local query buffer propagation, server-side `validation` / `normalization`, `config` (`env_str`, `env_float`), `topology` (`ROOT_CONTROLLER`), and shared `server_cli` parser. | Cannot import `guardrails`, `agent`, `cli`, LLM SDKs, `fastmcp`, or `readline`. |
+| **`packages/guardrails`** (`tdaq_guardrails`) | Pure Process 2 guardrail core (`PolicySpec`, `GuardrailPipeline`, tiered `text_hygiene`, Stage 1 bounds/gates/escalation, Stage 2 schema-aware `tool_boundary`, Stage 3B `DATA_ONLY` spotlighting, `provenance` capture & caveat disclosure, Stage 4 `output_security`, generalized `freshness`, and Typed Grounding v2) plus an isolated optional `tdaq_guardrails.llm` subpackage (`tdaq-guardrails[llm]` extra) for the escalate-only Tier 2 `PRE_INPUT` semantic classifier ([ADR-010](adr/ADR-010-hybrid-cost-aware-guardrails.md); `POST_OUTPUT` Tier 2 judge is deferred to Phase 6). | Pure core cannot import `tdaq_guardrails.llm` or `openai`; only `tdaq_guardrails.llm.client` may import `openai`; entire package forbids `agent`, `cli`, `server_core`, `langchain*`, `langgraph`, `fastmcp`, and `readline`. |
 | **`packages/agent`** (`tdaq_agent`) | Headless Process 2 runtime & shared service `profiles/` (`is_live`, `is_archive` prompts, policies, `known_partitions`, and MCP server configs): `bridge.mcp_tools`, `loop.run`, typed `events`, `session` (`SessionState`, `SessionStore`, `InMemorySessionStore`, `ToolResultRingBuffer`), `registry` (`McpServerConfig`, `build_transport`), stateless `factory` (`AgentConfig`, `build_agent`, `run_turn`, lazy `default_grounding_mode()`), `keys` (`MissingApiKeyError`), and contextvar-safe `trace`. | Cannot import `readline`, `tdaq_cli`, `tdaq_server_core`, or service packages. |
 
 ---
