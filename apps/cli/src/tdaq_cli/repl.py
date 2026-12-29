@@ -14,6 +14,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from tdaq_agent.events import EventSink
+from tdaq_agent.factory import default_guardrail_config
 from tdaq_agent.loop import Policy, run
 from tdaq_agent.session import (
     MAX_HISTORY_TURNS,
@@ -21,6 +22,7 @@ from tdaq_agent.session import (
     record_history_turn,
 )
 from tdaq_agent.trace import Trace
+from tdaq_guardrails.pipeline import GuardrailPipeline
 
 try:
     import readline  # enables arrow keys, line editing & bracketed paste on POSIX TTYs
@@ -80,6 +82,7 @@ def build_arg_parser(
 ) -> argparse.ArgumentParser:
     """Build the standard TDAQ CLI argument parser with optional service-specific flags."""
     history_default = _default_history_mode()
+    guardrail_cfg = default_guardrail_config()
     ap = argparse.ArgumentParser(description=description)
     ap.add_argument("-q", "--question", help="ask one question and exit")
     ap.add_argument(
@@ -116,6 +119,17 @@ def build_arg_parser(
         default=None,
         help="connect to a running Streamable HTTP MCP server URL instead of spawning stdio",
     )
+    ap.add_argument(
+        "--guardrails",
+        choices=("off", "deterministic", "shadow", "hybrid"),
+        default=guardrail_cfg.mode.value,
+        help=f"guardrail rollout mode (default: {guardrail_cfg.mode.value})",
+    )
+    ap.add_argument(
+        "--judge-model",
+        default=guardrail_cfg.judge_model,
+        help=f"Tier 2 PRE_INPUT semantic classifier model (default: {guardrail_cfg.judge_model})",
+    )
     if extra_args is not None:
         extra_args(ap)
     return ap
@@ -140,6 +154,7 @@ async def run_repl(
     output_fn: Callable[[str], None] = print,
     now_fn: Callable[[], datetime] | None = None,
     on_event: EventSink | None = None,
+    guardrails: GuardrailPipeline | None = None,
 ) -> None:
     """Run the shared interactive REPL loop for a TDAQ agent.
 
@@ -189,6 +204,7 @@ async def run_repl(
             history=history if use_history else None,
             prior_tool_results=prior_tools,
             on_event=on_event,
+            guardrails=guardrails,
         )
         if trace is not None:
             trace.write(q, res)
@@ -201,6 +217,7 @@ async def run_repl(
                 stamp_live=stamp_live,
                 now=now_fn() if now_fn is not None else None,
                 max_turns=max_history_turns,
+                blocked=res.blocked,
             )
             if saved and policy.ground_with_prior and res.tool_results:
                 tool_ring.append(res.tool_results)

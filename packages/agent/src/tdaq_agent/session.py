@@ -27,9 +27,10 @@ def record_history_turn(
     stamp_live: bool = False,
     now: datetime | None = None,
     max_turns: int = MAX_HISTORY_TURNS,
+    blocked: bool = False,
 ) -> bool:
     """Append `(question, reply)` to `history` if safe to retain, capping at `max_turns` turns."""
-    if not should_save_to_history(reply):
+    if not should_save_to_history(reply, blocked=blocked):
         return False
     stored_reply = stamp_live_snapshot(reply, now=now) if stamp_live else reply
     history.extend(

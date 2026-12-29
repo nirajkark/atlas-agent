@@ -16,20 +16,25 @@ from fastmcp import Client
 
 from tdaq_agent.bridge import mcp_tools
 from tdaq_agent.events import ConsoleEventSink, EventSink
+from tdaq_agent.factory import build_guardrail_pipeline, default_guardrail_config
 from tdaq_agent.keys import MissingApiKeyError
 from tdaq_agent.profiles.is_live import (
+    AIGW_URL,
     DEFAULT_WEBIS_URL,
     PROFILES,
     answer,
     build,
     build_policy,
+    build_policy_spec,
     known_partitions,
+    load_key,
     prompt_with_partitions,
     server_transport,
 )
 from tdaq_agent.trace import Trace
 from tdaq_cli.repl import DEFAULT_MODEL, history_enabled, run_repl
 from tdaq_cli.repl import build_arg_parser as _build_base_arg_parser
+from tdaq_guardrails.types import GuardrailMode
 
 
 def _add_live_args(ap: argparse.ArgumentParser) -> None:
@@ -59,25 +64,57 @@ async def main(argv: Sequence[str] | None = None) -> None:
     use_history = history_enabled(args)
     sink: EventSink | None = ConsoleEventSink() if args.verbose else None
     trace = Trace(model=args.model)
+    policy_spec = build_policy_spec()
     policy = build_policy()
+    api_key = load_key()
+    guardrail_cfg = default_guardrail_config().model_copy(
+        update={
+            "mode": GuardrailMode(args.guardrails),
+            "judge_model": args.judge_model,
+        }
+    )
 
     transport = server_transport(args.webis, profile=args.profile, mcp_url=args.mcp_url)
     async with Client(transport) as client:
-        tools = await mcp_tools(client, args.verbose, trace.record, on_event=sink)
         partitions = await known_partitions(client)
         if args.verbose:
             print(f"   [setup] partitions given to the model: {', '.join(partitions) or 'none'}")
+        sys_prompt = prompt_with_partitions(partitions)
+        pipeline = build_guardrail_pipeline(
+            policy_spec,
+            guardrail_cfg,
+            api_key=api_key,
+            base_url=AIGW_URL,
+            system_prompt=sys_prompt,
+        )
+        tools = await mcp_tools(
+            client,
+            args.verbose,
+            trace.record,
+            on_event=sink,
+            guardrails=pipeline,
+        )
         agent = build(
             args.model,
             tools,
             verbose=args.verbose,
             seed=args.seed,
-            system_prompt=prompt_with_partitions(partitions),
+            system_prompt=sys_prompt,
+            api_key=api_key,
             on_event=sink,
         )
 
         if args.question:
-            print(await answer(agent, args.question, trace=trace, policy=policy, on_event=sink))
+            print(
+                await answer(
+                    agent,
+                    args.question,
+                    trace=trace,
+                    policy=policy,
+                    on_event=sink,
+                    guardrails=pipeline,
+                )
+            )
             return
 
         await run_repl(
@@ -89,6 +126,7 @@ async def main(argv: Sequence[str] | None = None) -> None:
             stamp_live=True,
             trace=trace,
             on_event=sink,
+            guardrails=pipeline,
         )
 
 

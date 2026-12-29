@@ -16,17 +16,23 @@ from fastmcp import Client
 
 from tdaq_agent.bridge import mcp_tools
 from tdaq_agent.events import ConsoleEventSink, EventSink
+from tdaq_agent.factory import build_guardrail_pipeline, default_guardrail_config
 from tdaq_agent.keys import MissingApiKeyError
 from tdaq_agent.profiles.is_archive import (
+    AIGW_URL,
     MAX_HISTORY_TURNS,
     PROFILES,
+    SYSTEM_PROMPT,
     answer,
     build,
     build_policy,
+    build_policy_spec,
+    load_key,
     server_transport,
 )
 from tdaq_agent.trace import Trace
 from tdaq_cli import repl
+from tdaq_guardrails.types import GuardrailMode
 
 DEFAULT_MODEL = repl.DEFAULT_MODEL
 
@@ -53,21 +59,52 @@ async def main(argv: Sequence[str] | None = None) -> None:
     use_history = repl.history_enabled(args)
     sink: EventSink | None = ConsoleEventSink() if args.verbose else None
     trace = Trace(model=args.model)
+    policy_spec = build_policy_spec()
     policy = build_policy()
+    api_key = load_key()
+    guardrail_cfg = default_guardrail_config().model_copy(
+        update={
+            "mode": GuardrailMode(args.guardrails),
+            "judge_model": args.judge_model,
+        }
+    )
+    pipeline = build_guardrail_pipeline(
+        policy_spec,
+        guardrail_cfg,
+        api_key=api_key,
+        base_url=AIGW_URL,
+        system_prompt=SYSTEM_PROMPT,
+    )
 
     transport = server_transport(profile=args.profile, mcp_url=args.mcp_url)
     async with Client(transport) as client:
-        tools = await mcp_tools(client, args.verbose, trace.record, on_event=sink)
+        tools = await mcp_tools(
+            client,
+            args.verbose,
+            trace.record,
+            on_event=sink,
+            guardrails=pipeline,
+        )
         agent = build(
             args.model,
             tools,
             verbose=args.verbose,
             seed=args.seed,
+            api_key=api_key,
             on_event=sink,
         )
 
         if args.question:
-            print(await answer(agent, args.question, trace=trace, policy=policy, on_event=sink))
+            print(
+                await answer(
+                    agent,
+                    args.question,
+                    trace=trace,
+                    policy=policy,
+                    on_event=sink,
+                    guardrails=pipeline,
+                )
+            )
             return
 
         await repl.run_repl(
@@ -80,6 +117,7 @@ async def main(argv: Sequence[str] | None = None) -> None:
             trace=trace,
             max_history_turns=MAX_HISTORY_TURNS,
             on_event=sink,
+            guardrails=pipeline,
         )
 
 

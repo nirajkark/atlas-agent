@@ -29,7 +29,16 @@ from tdaq_agent.keys import load_key as _load_key
 from tdaq_agent.loop import Policy, Result
 from tdaq_agent.registry import McpServerConfig, build_transport
 from tdaq_agent.trace import Trace
+from tdaq_contracts import VocabularyId
 from tdaq_contracts.urls import validate_http_url
+from tdaq_guardrails.pipeline import GuardrailPipeline
+from tdaq_guardrails.policy import (
+    BehavioralRule,
+    GroundingSpec,
+    PolicySpec,
+    TemporalPolicy,
+    ToolBoundarySpec,
+)
 
 from .prompt import SYSTEM_PROMPT, VOCABULARY, prompt_with_partitions
 
@@ -38,23 +47,67 @@ AIGW_URL = DEFAULT_BASE_URL
 DEFAULT_WEBIS_URL = "http://127.0.0.1:8080"
 PROFILES: tuple[str, ...] = ("full", "run_control")
 
+POLICY_SPEC = PolicySpec(
+    service_id="is_live",
+    source_name="IS",
+    scope_description="Current live ATLAS Information Service (IS) values via Webis.",
+    out_of_scope_redirects=(
+        "Past/historical IS values -> is_archive",
+        "Command sender/logs -> Run Control logs, ERS, or Access Manager",
+        "Process details -> PMG",
+        "Configuration -> OKS",
+    ),
+    no_tool_hint=(
+        "Every fact about IS must come from a tool. Call the right tool with valid arguments, "
+        "or, if the partition or server is missing, ask the user."
+    ),
+    malformed_hint="Use exact tool names and valid JSON arguments.",
+    temporal=TemporalPolicy(
+        require_explicit_timezone=False,
+        allow_prior_turn_grounding=False,
+        stamp_live_snapshot=True,
+    ),
+    grounding=GroundingSpec(
+        enabled=True,
+        state_vocabularies=(VocabularyId.RC_FSM,),
+        extra_states=frozenset({"STOPPED"}),
+        exact_id_keys=frozenset({"run_number", "lumiblock", "pid", "http_status"}),
+        bool_keys=frozenset({"fault", "busy", "recording_enabled", "running", "ready4physics"}),
+    ),
+    tool_boundary=ToolBoundarySpec(
+        read_only=True,
+        heavy_tools=frozenset({"get_partition_overview", "list_is_objects"}),
+    ),
+    behavioral_rules=(
+        BehavioralRule(
+            id="no_operational_advice",
+            description=(
+                "Report live IS observations only; never recommend or execute control actions."
+            ),
+        ),
+    ),
+)
+
 
 def _resolve_webis_url(webis_url: str | None) -> str:
     raw = (webis_url or os.environ.get("WEBIS_URL") or DEFAULT_WEBIS_URL).strip()
     return validate_http_url(raw).rstrip("/")
 
 
+def build_policy_spec(*, grounding: str | None = None) -> PolicySpec:
+    """Return a `PolicySpec` for live IS with lazy grounding mode resolution."""
+    mode = grounding if grounding is not None else default_grounding_mode()
+    if mode == "off":
+        return POLICY_SPEC.model_copy(
+            update={"grounding": POLICY_SPEC.grounding.model_copy(update={"enabled": False})}
+        )
+    return POLICY_SPEC
+
+
 def build_policy(*, grounding: str | None = None) -> Policy:
-    """Build a fresh per-session `Policy` for live IS with lazy grounding mode resolution."""
-    return Policy(
-        source="IS",
-        no_tool_hint=(
-            "Every fact about IS must come from a tool. Call the right tool with valid arguments, "
-            "or, if the partition or server is missing, ask the user."
-        ),
-        malformed_hint="Use exact tool names and valid JSON arguments.",
-        grounding=grounding if grounding is not None else default_grounding_mode(),
-    )
+    """Build a fresh per-session `Policy` for live IS backed by `POLICY_SPEC`."""
+    mode = grounding if grounding is not None else default_grounding_mode()
+    return Policy.from_spec(build_policy_spec(grounding=mode), grounding=mode)
 
 
 def server_config(
@@ -154,6 +207,7 @@ async def answer_result(
     *,
     policy: Policy | None = None,
     on_event: EventSink | None = None,
+    guardrails: GuardrailPipeline | None = None,
 ) -> Result:
     """Run one guarded live-IS turn with optional trace and event sink."""
     return await run_turn(
@@ -163,6 +217,7 @@ async def answer_result(
         trace=trace,
         history=history,
         on_event=on_event,
+        guardrails=guardrails,
     )
 
 
@@ -174,6 +229,7 @@ async def answer(
     *,
     policy: Policy | None = None,
     on_event: EventSink | None = None,
+    guardrails: GuardrailPipeline | None = None,
 ) -> str:
     return (
         await answer_result(
@@ -183,6 +239,7 @@ async def answer(
             history=history,
             policy=policy,
             on_event=on_event,
+            guardrails=guardrails,
         )
     ).text
 
@@ -191,6 +248,7 @@ __all__ = [
     "AIGW_URL",
     "DEFAULT_WEBIS_URL",
     "HERE",
+    "POLICY_SPEC",
     "PROFILES",
     "SYSTEM_PROMPT",
     "VOCABULARY",
@@ -198,6 +256,7 @@ __all__ = [
     "answer_result",
     "build",
     "build_policy",
+    "build_policy_spec",
     "env_files",
     "known_partitions",
     "load_key",

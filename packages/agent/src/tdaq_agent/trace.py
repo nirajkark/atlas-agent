@@ -66,6 +66,7 @@ class Trace:
         t0 = self._ctx_start.get()
         if t0 is None:
             t0 = self._fallback_t
+        judge_telemetry = list(getattr(result, "judge_telemetry", ()) or ())
         line = {
             "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "model": self.model,
@@ -73,6 +74,13 @@ class Trace:
             "answer": result.text,
             "checks": result.checks,
             "ungrounded": result.ungrounded,
+            "blocked": bool(getattr(result, "blocked", False)),
+            "judge_calls": len(judge_telemetry),
+            "judge_tokens": sum(int(getattr(t, "total_tokens", 0) or 0) for t in judge_telemetry),
+            "judge_latency_ms": round(
+                sum(float(getattr(t, "latency_ms", 0.0) or 0.0) for t in judge_telemetry),
+                2,
+            ),
             "calls": list(self.calls),
             "seconds": round(time.monotonic() - t0, 2),
         }
