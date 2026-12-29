@@ -3,14 +3,18 @@
 Every tool registered with `read_only_tool`:
 - validates its `EffectClass` at registration time (`READ` or `READ_HEAVY` only);
 - registers with MCP `READ_ONLY_ANNOTATIONS` (`readOnlyHint=True`, `destructiveHint=False`,
-  `idempotentHint=True`, `openWorldHint=True`);
+  `idempotentHint=True`, `openWorldHint=True`) and `meta={"tdaq_effect": <effect>}`;
 - converts the service's own error type into `available=false` with a machine-readable reason;
+- applies Stage 3A deterministic credential redaction and Unicode scrubbing (`sanitize_payload`)
+  before truncation, byte capping, envelope validation, and logging;
 - caps oversized strings, lists, dicts, and total reply bytes (64 KB cap) so one call cannot
   flood the LLM;
 - validates dicts containing `"available"` against `tdaq_contracts.check_envelope`;
-- attaches backend HTTP queries recorded during the call (`_debug_queries`) so CLI `-v` mode
-  can display the exact Webis or P-BEAST query without polluting the LLM prompt;
-- optionally appends one JSON line per call when `TDAQ_SERVER_LOG` points to a file.
+- attaches backend HTTP queries recorded during the call (`_debug_queries`, with URL userinfo
+  redacted) so CLI `-v` mode can display the exact Webis or P-BEAST query without polluting the
+  LLM prompt;
+- optionally appends one JSON line per call (with sanitized args) when `TDAQ_SERVER_LOG` points
+  to a file.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from tdaq_contracts import (
     READ_ONLY_ANNOTATIONS,
     EffectClass,
     check_envelope,
+    redact_url_userinfo,
     validate_read_only_effect,
 )
 
@@ -49,6 +54,7 @@ from .execution import (
 from .execution import (
     record_query as record_query,
 )
+from .sanitization import sanitize_payload
 
 MAX_TEXT = 600          # characters per string value
 MAX_ITEMS = 200         # items per list
@@ -106,18 +112,29 @@ def _enforce_byte_cap(v, max_bytes: int = MAX_BYTES):
     }
 
 
+def _sanitize_queries(queries: list[dict[str, str]]) -> list[dict[str, str]]:
+    sanitized: list[dict[str, str]] = []
+    for q in queries:
+        entry = dict(q)
+        if isinstance(entry.get("url"), str):
+            entry["url"] = redact_url_userinfo(entry["url"])
+        sanitized.append(sanitize_payload(entry))
+    return sanitized
+
+
 def _log(name: str, args: tuple, kwargs: dict, result, seconds: float) -> None:
     path = os.environ.get("TDAQ_SERVER_LOG")
     if not path:
         return
-    logged_args = {"_pos": list(args), **kwargs} if args else kwargs
+    raw_args = {"_pos": list(args), **kwargs} if args else dict(kwargs)
+    logged_args = sanitize_payload(raw_args)
     line = {
         "time": time.time(),
         "tool": name,
         "args": logged_args,
         "seconds": round(seconds, 3),
         "available": result.get("available") if isinstance(result, dict) else None,
-        "reason": result.get("reason") if isinstance(result, dict) else None,
+        "reason": sanitize_payload(result.get("reason")) if isinstance(result, dict) else None,
         "chars": len(json.dumps(result, default=str)),
     }
     try:
@@ -128,12 +145,13 @@ def _log(name: str, args: tuple, kwargs: dict, result, seconds: float) -> None:
 
 
 def _finish(name: str, args: tuple, kwargs: dict, r, t0: float, queries: list[dict[str, str]]):
+    r = sanitize_payload(r)
     r = _enforce_byte_cap(cut(r))
     if isinstance(r, dict) and "available" in r:
         check_envelope(r)
     _log(name, args, kwargs, r, time.monotonic() - t0)
     if isinstance(r, dict) and queries:
-        r = {**r, "_debug_queries": queries}
+        r = {**r, "_debug_queries": _sanitize_queries(queries)}
     return r
 
 
@@ -167,7 +185,10 @@ def read_only_tool(
                 return _finish(fn.__name__, args, kwargs, r, t0, queries)
 
             safe_async._tdaq_effect = validated  # type: ignore[attr-defined]
-            mcp.tool(annotations=READ_ONLY_ANNOTATIONS)(safe_async)
+            mcp.tool(
+                annotations=READ_ONLY_ANNOTATIONS,
+                meta={"tdaq_effect": validated.value},
+            )(safe_async)
             return safe_async
 
         @functools.wraps(fn)
@@ -183,7 +204,10 @@ def read_only_tool(
             return _finish(fn.__name__, args, kwargs, r, t0, queries)
 
         safe._tdaq_effect = validated  # type: ignore[attr-defined]
-        mcp.tool(annotations=READ_ONLY_ANNOTATIONS)(safe)
+        mcp.tool(
+            annotations=READ_ONLY_ANNOTATIONS,
+            meta={"tdaq_effect": validated.value},
+        )(safe)
         return safe
 
     def tool(fn=None, *, effect: EffectClass | None = None):
