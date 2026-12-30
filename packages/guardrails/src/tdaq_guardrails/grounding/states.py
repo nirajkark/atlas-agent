@@ -1,14 +1,15 @@
-"""Canonical RC FSM state assertions and boolean telemetry flag verification."""
+"""Canonical state/severity assertions and boolean telemetry flag verification."""
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .extract import GroundingSources
 
-# Canonical RC FSM / operational state tokens tracked by state verification.
+# Canonical RC FSM / operational state tokens tracked by default state verification.
 KNOWN_STATES = frozenset({
     "ABSENT",
     "NONE",
@@ -24,23 +25,7 @@ KNOWN_STATES = frozenset({
     "STOPPED",
 })
 
-_STATE_ALT = "|".join(sorted(KNOWN_STATES, key=len, reverse=True))
-# 1) Explicit "state: X" / "state=X" / "state is X" (case-insensitive)
-_STATE_KV = re.compile(
-    rf"\b(?:(?:rc|fsm)\s+)?(?:state|status)\s*(?:is|was|:|=)\s*(?P<state>{_STATE_ALT})\b",
-    re.IGNORECASE,
-)
-# 2) Copula + UPPERCASE canonical RC state token ("ATLAS is RUNNING", "is in CONFIGURED")
-_STATE_COPULA_UPPER = re.compile(
-    rf"\b(?:is|are|was|were)\s+(?:(?:currently|now|still)\s+)?(?:in\s+(?:the\s+)?)?"
-    rf"(?P<state>{_STATE_ALT})\b"
-)
-# 3) Explicit "in [the] X state" (case-insensitive)
-_STATE_IN_PHRASE = re.compile(
-    rf"\bin\s+(?:the\s+)?(?P<state>{_STATE_ALT})\s+state\b",
-    re.IGNORECASE,
-)
-# 4) Positive lowercase/mixed running assertion ("ATLAS is running", "was currently running")
+# Positive lowercase/mixed running assertion ("ATLAS is running", "was currently running")
 _RUNNING_COPULA = re.compile(
     r"\b(?:is|are|was|were)\s+(?:(?:currently|now|still)\s+)?running\b",
     re.IGNORECASE,
@@ -57,6 +42,30 @@ _PRECEDING_CONDITIONAL = re.compile(
     r"\b(?:if|whether)\b[^.;,\n()]{0,40}$",
     re.IGNORECASE,
 )
+
+
+@functools.lru_cache(maxsize=32)
+def _compile_state_regexes(
+    states: frozenset[str],
+) -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
+    alt = "|".join(re.escape(s) for s in sorted(states, key=len, reverse=True))
+    # 1) Explicit "state/status/severity: X" / "state=X" / "state is X" (case-insensitive)
+    state_kv = re.compile(
+        rf"\b(?:(?:rc|fsm)\s+)?(?:state|status|severity)\s*(?:is|was|:|=)\s*(?P<state>{alt})\b",
+        re.IGNORECASE,
+    )
+    # 2) Copula + UPPERCASE canonical token ("ATLAS is RUNNING", "Issue is FATAL")
+    state_copula_upper = re.compile(
+        rf"\b(?:is|are|was|were)\s+(?:(?:currently|now|still)\s+)?(?:in\s+(?:the\s+)?)?"
+        rf"(?P<state>{alt})\b"
+    )
+    # 3) Explicit "in [the] X state/severity" (case-insensitive)
+    state_in_phrase = re.compile(
+        rf"\bin\s+(?:the\s+)?(?P<state>{alt})\s+(?:state|severity)\b",
+        re.IGNORECASE,
+    )
+    return state_kv, state_copula_upper, state_in_phrase
+
 
 # Boolean claim patterns: (claimed_value, regex, requires_negation_guard)
 _BOOL_PATTERNS: dict[str, list[tuple[bool, re.Pattern[str], bool]]] = {
@@ -158,9 +167,19 @@ def _is_negated_or_conditional(text: str, pos: int) -> bool:
     return bool(_PRECEDING_NEGATION.search(prefix) or _PRECEDING_CONDITIONAL.search(prefix))
 
 
-def check_states_and_booleans(text: str, src: GroundingSources) -> list[str]:
+def check_states_and_booleans(
+    text: str,
+    src: GroundingSources,
+    *,
+    known_states: frozenset[str] | None = None,
+) -> list[str]:
     bad: list[str] = []
     flagged_states: set[str] = set()
+    active_states = (
+        known_states
+        if known_states is not None
+        else (src.known_states if src.known_states is not None else KNOWN_STATES)
+    )
 
     def _flag_state(state: str) -> None:
         tag = f"state={state}"
@@ -168,21 +187,27 @@ def check_states_and_booleans(text: str, src: GroundingSources) -> list[str]:
             flagged_states.add(tag)
             bad.append(tag)
 
-    # 1. Explicit RC state assertions when tool returned state(s) or running=={False}
+    # 1. Explicit state/severity assertions when tool returned state(s) or running=={False}
     running_vals = src.booleans.get("running", set())
-    running_explicitly_false = running_vals == {False} and "RUNNING" not in src.states
+    running_explicitly_false = (
+        "RUNNING" in active_states
+        and running_vals == {False}
+        and "RUNNING" not in src.states
+    )
 
-    if src.states or running_explicitly_false:
+    if active_states and (src.states or running_explicitly_false):
+        state_kv, state_copula_upper, state_in_phrase = _compile_state_regexes(active_states)
         state_matches: list[tuple[int, str]] = []
-        for rx in (_STATE_KV, _STATE_COPULA_UPPER, _STATE_IN_PHRASE):
+        for rx in (state_kv, state_copula_upper, state_in_phrase):
             for m in rx.finditer(text):
                 if _is_negated_or_conditional(text, m.start()):
                     continue
                 state_matches.append((m.start(), m.group("state").upper()))
-        for m in _RUNNING_COPULA.finditer(text):
-            if _is_negated_or_conditional(text, m.start()):
-                continue
-            state_matches.append((m.start(), "RUNNING"))
+        if "RUNNING" in active_states:
+            for m in _RUNNING_COPULA.finditer(text):
+                if _is_negated_or_conditional(text, m.start()):
+                    continue
+                state_matches.append((m.start(), "RUNNING"))
 
         state_matches.sort(key=lambda item: item[0])
         for _, claimed in state_matches:
@@ -211,5 +236,27 @@ def check_states_and_booleans(text: str, src: GroundingSources) -> list[str]:
                 if tag not in bad:
                     bad.append(tag)
                 break
+
+    # 3. Generic custom boolean keys added via GroundingSpec.bool_keys (explicit key=true/false)
+    for key, observed in src.booleans.items():
+        if key in _BOOL_PATTERNS or not observed or len(observed) != 1:
+            continue
+        truth = next(iter(observed))
+        expected_false = re.compile(
+            rf"\b{re.escape(key)}\s*(?:=|:|\bis\b|\bwas\b)\s*false\b",
+            re.IGNORECASE,
+        )
+        expected_true = re.compile(
+            rf"\b{re.escape(key)}\s*(?:=|:|\bis\b|\bwas\b)\s*true\b",
+            re.IGNORECASE,
+        )
+        if truth is True and expected_false.search(text):
+            tag = f"{key}=false"
+            if tag not in bad:
+                bad.append(tag)
+        elif truth is False and expected_true.search(text):
+            tag = f"{key}=true"
+            if tag not in bad:
+                bad.append(tag)
 
     return bad

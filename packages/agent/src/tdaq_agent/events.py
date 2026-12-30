@@ -37,10 +37,32 @@ class ToolFinishedEvent:
 
 @dataclass(frozen=True)
 class GuardrailTriggeredEvent:
-    """Emitted whenever a pre-LLM gate, retry check, or post-LLM grounding check fires."""
+    """Emitted whenever a pre-LLM gate, tool check, retry, or post-LLM check fires."""
 
     check: str
     detail: str = ""
+    stage: str = ""
+    tier: int = 1
+    failure_class: str = ""
+    action: str = ""
+    shadow: bool = False
+
+
+@dataclass(frozen=True)
+class GuardrailJudgeEvent:
+    """Emitted whenever a Tier 2 semantic guardrail judge is invoked."""
+
+    stage: str
+    model: str
+    dimensions: tuple[str, ...] = ()
+    latency_ms: float = 0.0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    structured_mode: str = "json_schema"
+    action: str = "allow"
+    shadow: bool = False
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -56,6 +78,7 @@ TurnEvent = (
     | ToolStartedEvent
     | ToolFinishedEvent
     | GuardrailTriggeredEvent
+    | GuardrailJudgeEvent
     | TurnCompletedEvent
 )
 
@@ -88,11 +111,23 @@ class ConsoleEventSink:
                 url = q.get("url", "")
                 self._emit(f"   [{svc}] GET {url}")
             self._emit(f"   [tool] {event.tool} answered in {event.seconds:.1f} s")
+        elif isinstance(event, GuardrailJudgeEvent):
+            suffix = ""
+            if event.shadow:
+                suffix += " [shadow]"
+            if event.error:
+                suffix += f" error={event.error}"
+            self._emit(
+                f"   [guardrail-judge] stage={event.stage} model={event.model} "
+                f"action={event.action} tokens={event.total_tokens} "
+                f"latency={event.latency_ms:.0f}ms{suffix}"
+            )
 
 
 __all__ = [
     "ConsoleEventSink",
     "EventSink",
+    "GuardrailJudgeEvent",
     "GuardrailTriggeredEvent",
     "LlmRequestEvent",
     "ToolFinishedEvent",

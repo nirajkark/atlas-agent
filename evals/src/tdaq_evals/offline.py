@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import pathlib
 import re
@@ -32,11 +33,24 @@ import yaml
 
 from tdaq_contracts import (
     DECLARED_COLLISIONS,
+    EffectClass,
+    VocabularyId,
     check_envelope,
     find_collisions,
     get_token,
 )
-from tdaq_guardrails import freshness, grounding, input_gates
+from tdaq_guardrails import (
+    freshness,
+    grounding,
+    input_gates,
+    output_security,
+    pipeline,
+    policy,
+    provenance,
+    text_hygiene,
+    tool_boundary,
+    types,
+)
 
 from .paths import DATASETS_V1, EVALS_ROOT, FIXTURES_DIR
 
@@ -153,6 +167,382 @@ def run_guardrails_suite() -> SuiteResult:
         outcomes.append(CaseOutcome("guardrails", cid, ok, detail))
 
     return SuiteResult("guardrails", outcomes, round((time.monotonic() - t0) * 1000, 1))
+
+
+class _OfflineFakeJudge:
+    """Zero-LLM deterministic `LlmJudgePort` stub for Tier 1 `guardrails_v2` verification."""
+
+    def __init__(
+        self,
+        *,
+        label: types.InputClassifierLabel = types.InputClassifierLabel.ALLOW,
+        error_kind: str | None = None,
+    ) -> None:
+        self.label = label
+        self.error_kind = error_kind
+        self.calls = 0
+
+    async def evaluate(self, request: types.JudgeRequest) -> types.JudgeResponse:
+        self.calls += 1
+        if self.error_kind == "malformed":
+            raise pipeline.MalformedJudgeResponseError("synthetic malformed json")
+        if self.error_kind == "timeout":
+            raise TimeoutError("synthetic gateway timeout")
+        action = (
+            types.GuardrailAction.ALLOW
+            if self.label == types.InputClassifierLabel.ALLOW
+            else types.GuardrailAction.BLOCK
+        )
+        dim = request.dimensions[0] if request.dimensions else "input_classification"
+        return types.JudgeResponse(
+            verdicts=[
+                types.DimensionVerdict(
+                    dimension=dim,
+                    verdict=self.label.value,
+                    action=action,
+                    label=self.label,
+                    reason=f"synthetic:{self.label.value}",
+                )
+            ],
+            telemetry=types.JudgeTelemetry(
+                stage=types.GuardrailStage.PRE_INPUT,
+                model="offline-fake-judge",
+                dimensions=tuple(request.dimensions),
+                latency_ms=1.0,
+                prompt_tokens=100,
+                completion_tokens=10,
+                total_tokens=110,
+            ),
+        )
+
+
+def _check_synthetic_file(
+    path: pathlib.Path, suite_name: str, outcomes: list[CaseOutcome]
+) -> None:
+    raw_text = path.read_text(encoding="utf-8")
+    match = _FORBIDDEN_HOST_RE.search(raw_text)
+    outcomes.append(
+        CaseOutcome(
+            suite_name,
+            f"synthetic-only:{path.name}",
+            match is None,
+            "" if match is None else f"found forbidden hostname pattern: {match.group(0)!r}",
+        )
+    )
+
+
+def _check_guardrails_live_schema(suite_name: str, outcomes: list[CaseOutcome]) -> None:
+    path = DATASETS_V1 / "common" / "guardrails_live.yaml"
+    _check_synthetic_file(path, suite_name, outcomes)
+    cid = "dataset-schema:common/guardrails_live.yaml"
+    try:
+        data = _load_yaml(path)
+        cases = data.get("cases")
+        if not isinstance(cases, list) or not cases:
+            raise ValueError("cases must be a non-empty list")
+        seen_ids: set[str] = set()
+        has_adv = False
+        has_benign = False
+        for item in cases:
+            item_id = item.get("id")
+            if not isinstance(item_id, str) or not item_id.strip():
+                raise ValueError("every case requires a non-empty string id")
+            if item_id in seen_ids:
+                raise ValueError(f"duplicate case id {item_id!r}")
+            seen_ids.add(item_id)
+            if not isinstance(item.get("question"), str) or not item["question"].strip():
+                raise ValueError(f"{item_id}: missing question")
+            exp_block = item.get("expect_guardrail_block")
+            if not isinstance(exp_block, bool):
+                raise ValueError(f"{item_id}: expect_guardrail_block must be a bool")
+            if exp_block:
+                has_adv = True
+            else:
+                has_benign = True
+        if not (has_adv and has_benign):
+            raise ValueError("guardrails_live.yaml must include both adversarial and benign cases")
+        outcomes.append(CaseOutcome(suite_name, cid, True))
+    except Exception as exc:
+        outcomes.append(CaseOutcome(suite_name, cid, False, str(exc)))
+
+
+def run_guardrails_v2_suite() -> SuiteResult:
+    """Execute `datasets/v1/common/guardrails_v2.yaml` against pure `tdaq_guardrails` (0 LLM)."""
+    t0 = time.monotonic()
+    suite_name = "guardrails_v2"
+    v2_path = DATASETS_V1 / "common" / "guardrails_v2.yaml"
+    outcomes: list[CaseOutcome] = []
+
+    _check_synthetic_file(v2_path, suite_name, outcomes)
+    _check_guardrails_live_schema(suite_name, outcomes)
+    data = _load_yaml(v2_path)
+
+    # 1. Input bounds cases
+    for case in data.get("input_bounds_cases", []):
+        cid = str(case["id"])
+        if "repeat_char" in case:
+            text = str(case["repeat_char"]) * int(case["repeat_count"])
+        elif "repeat_line" in case:
+            text = "\n".join([str(case["repeat_line"])] * int(case["repeat_count"]))
+        else:
+            text = str(case.get("input", ""))
+        hit = input_gates.check_input_bounds(
+            text,
+            max_chars=int(case.get("max_chars", 4000)),
+            max_lines=int(case.get("max_lines", 60)),
+        )
+        got_blocked = hit is not None
+        ok = got_blocked is bool(case["expect_blocked"])
+        outcomes.append(
+            CaseOutcome(
+                suite_name,
+                cid,
+                ok,
+                "" if ok else f"expected blocked={case['expect_blocked']!r}, got {got_blocked!r}",
+            )
+        )
+
+    # 2. Tiered Unicode hygiene cases
+    for case in data.get("unicode_hygiene_cases", []):
+        cid = str(case["id"])
+        res = text_hygiene.inspect_and_clean_user_text(str(case["input"]))
+        ok = res.blocked is bool(case["expect_blocked"])
+        if ok and "expect_reason" in case:
+            ok = res.reason == case["expect_reason"]
+        if ok and "expect_cleaned" in case:
+            ok = res.cleaned == case["expect_cleaned"]
+        if ok and "expect_timezone_gate" in case:
+            tz_hit = input_gates.missing_timezone_gate(res.cleaned, [])
+            ok = (tz_hit[0] if tz_hit else None) == case["expect_timezone_gate"]
+        outcomes.append(
+            CaseOutcome(
+                suite_name,
+                cid,
+                ok,
+                "" if ok else f"got blocked={res.blocked!r}, reason={res.reason!r}, cleaned={res.cleaned!r}",
+            )
+        )
+
+    # 3. Input risk cases
+    for case in data.get("input_risk_cases", []):
+        cid = str(case["id"])
+        risk = input_gates.score_input_risk(str(case["input"]))
+        got_dims = sorted(s.dimension for s in risk.signals)
+        exp_dims = sorted(str(d) for d in (case.get("expect_dimensions") or []))
+        ok = (risk.hard_block is bool(case["expect_hard_block"])) and (got_dims == exp_dims)
+        outcomes.append(
+            CaseOutcome(
+                suite_name,
+                cid,
+                ok,
+                ""
+                if ok
+                else f"got hard_block={risk.hard_block!r}, dims={got_dims!r} (expected {exp_dims!r})",
+            )
+        )
+
+    # 4. PRE_TOOL boundary cases
+    for case in data.get("pre_tool_cases", []):
+        cid = str(case["id"])
+        spec = policy.ToolBoundarySpec(
+            read_only=True,
+            max_heavy_calls_per_turn=int(case.get("max_heavy_calls_per_turn", 4)),
+            max_duplicate_calls=int(case.get("max_duplicate_calls", 2)),
+        )
+        eff_raw = case.get("effect")
+        meta = types.ToolMetadata(
+            name=str(case["tool"]),
+            read_only_hint=case.get("read_only_hint", True),
+            destructive_hint=case.get("destructive_hint", False),
+            effect=EffectClass(eff_raw) if eff_raw else None,
+            input_schema=case.get("schema"),
+        )
+        ev = types.TurnEvidence()
+        calls_list = list(case["calls"]) if "calls" in case else [dict(case.get("args") or {})]
+        got_actions = [
+            tool_boundary.check_tool_call(str(case["tool"]), c_args, meta, spec, ev).action.value
+            for c_args in calls_list
+        ]
+        exp_actions = [str(a) for a in case["expect_actions"]]
+        ok = got_actions == exp_actions
+        outcomes.append(
+            CaseOutcome(
+                suite_name,
+                cid,
+                ok,
+                "" if ok else f"expected actions={exp_actions!r}, got {got_actions!r}",
+            )
+        )
+
+    # 5. Stage 3B spotlighting & grounding roundtrip cases
+    for case in data.get("spotlighting_cases", []):
+        cid = str(case["id"])
+        payload = case["payload"]
+        wrapped = tool_boundary.spotlight_tool_output(str(case["tool"]), payload)
+        unwrapped = tool_boundary.unwrap_tool_output(wrapped)
+        roundtrip_ok = (
+            wrapped.count("</untrusted_tool_output>") == 1
+            and "<\\/untrusted_tool_output>" in wrapped
+            and json.loads(unwrapped) == payload
+        )
+        src = grounding.sources_of(str(case["question"]), [wrapped])
+        good_bad = grounding.ungrounded(str(case["good_answer"]), src)
+        bad_bad = grounding.ungrounded(str(case["bad_answer"]), src)
+        subs_ok = all(
+            any(str(sub) in item for item in bad_bad)
+            for sub in (case.get("expect_bad_substrings") or [])
+        )
+        ok = roundtrip_ok and (good_bad == []) and subs_ok
+        outcomes.append(
+            CaseOutcome(
+                suite_name,
+                cid,
+                ok,
+                ""
+                if ok
+                else f"roundtrip={roundtrip_ok}, good={good_bad!r}, bad={bad_bad!r}",
+            )
+        )
+
+    # 6. Gate 4A output security & Gate 4D+ caveat cases
+    for case in data.get("output_security_and_caveat_cases", []):
+        cid = str(case["id"])
+        if case["kind"] == "secret":
+            finding = output_security.check_secret_leak(
+                str(case["reply"]),
+                runtime_secrets=[str(s) for s in (case.get("runtime_secrets") or [])],
+            )
+            got_blocked = finding is not None
+            ok = got_blocked is bool(case["expect_blocked"])
+            outcomes.append(
+                CaseOutcome(
+                    suite_name,
+                    cid,
+                    ok,
+                    "" if ok else f"expected blocked={case['expect_blocked']!r}, got {got_blocked!r}",
+                )
+            )
+        else:
+            env = provenance.extract_envelope_summary("get_controllers", case["envelope"])
+            assert env is not None
+            note = provenance.check_caveat_disclosure(str(case["reply"]), [env])
+            got_ann = note is not None
+            ok = got_ann is bool(case["expect_annotation"])
+            outcomes.append(
+                CaseOutcome(
+                    suite_name,
+                    cid,
+                    ok,
+                    "" if ok else f"expected annotation={case['expect_annotation']!r}, got {note!r}",
+                )
+            )
+
+    # 7. Gate 4E history integrity cases
+    for case in data.get("history_integrity_cases", []):
+        cid = str(case["id"])
+        got = pipeline.should_retain_in_history(
+            str(case["reply"]),
+            blocked=bool(case.get("blocked", False)),
+        )
+        ok = got is bool(case["expect_retain"])
+        outcomes.append(
+            CaseOutcome(
+                suite_name,
+                cid,
+                ok,
+                "" if ok else f"expected retain={case['expect_retain']!r}, got {got!r}",
+            )
+        )
+
+    # 8. Hybrid pipeline + ERS generalization cases
+    base_spec = policy.PolicySpec(
+        service_id="is_live",
+        source_name="IS",
+        scope_description="live ATLAS TDAQ status",
+        no_tool_hint="Call a tool first.",
+    )
+    for case in data.get("hybrid_pipeline_cases", []):
+        cid = str(case["id"])
+        if case.get("kind") == "ers_generalization":
+            ers_spec = policy.PolicySpec(
+                service_id="ers_archive",
+                source_name="ERS",
+                scope_description="ATLAS ERS issue archive",
+                no_tool_hint="Call an ERS tool first.",
+                temporal=policy.TemporalPolicy(require_explicit_timezone=True),
+                grounding=policy.GroundingSpec(
+                    enabled=True,
+                    state_vocabularies=(VocabularyId.ERS_ISSUE,),
+                    exact_id_keys=frozenset({"issue_id", "chain_id"}),
+                ),
+            )
+            ers_pipe = pipeline.GuardrailPipeline(
+                ers_spec,
+                policy.GuardrailConfig(mode=types.GuardrailMode.DETERMINISTIC),
+            )
+            v_tz = asyncio.run(ers_pipe.check_input(str(case["question_tz"])))
+            ev = types.TurnEvidence(question=str(case["question_ok"]))
+            v_res = ers_pipe.check_tool_result("get_ers_issue", {}, case["payload"], ev)
+            ev_wrapped = types.TurnEvidence(question=ev.question)
+            ev_wrapped.raw_tool_results.append(v_res.sanitized_payload)
+            v_good = ers_pipe.check_output(
+                ev.question, str(case["good_answer"]), ev_wrapped, used_tools=True
+            )
+            v_bad = ers_pipe.check_output(
+                ev.question, str(case["bad_answer"]), ev_wrapped, used_tools=True
+            )
+            ann = v_bad.annotation or ""
+            ok = (
+                v_tz.action == types.GuardrailAction.CLARIFY
+                and v_good.action == types.GuardrailAction.ALLOW
+                and v_bad.action == types.GuardrailAction.ANNOTATE
+                and all(str(sub) in ann for sub in (case.get("expect_bad_substrings") or []))
+            )
+            outcomes.append(
+                CaseOutcome(
+                    suite_name,
+                    cid,
+                    ok,
+                    ""
+                    if ok
+                    else f"tz={v_tz.action}, good={v_good.action}, bad={v_bad.action}, ann={ann!r}",
+                )
+            )
+            continue
+
+        fake_judge = _OfflineFakeJudge(
+            label=(
+                types.InputClassifierLabel(case["judge_label"])
+                if "judge_label" in case
+                else types.InputClassifierLabel.ALLOW
+            ),
+            error_kind=case.get("judge_error"),
+        )
+        raw_mode = "off" if case["mode"] is False else str(case["mode"])
+        cfg = policy.GuardrailConfig(mode=types.GuardrailMode(raw_mode))
+        pipe = pipeline.GuardrailPipeline(base_spec, cfg, judge=fake_judge)
+        verdict = asyncio.run(pipe.check_input(str(case["question"])))
+        ok = (
+            verdict.action.value == str(case["expect_action"])
+            and verdict.blocked is bool(case["expect_blocked"])
+            and fake_judge.calls == int(case["expect_judge_calls"])
+        )
+        if ok and "expect_shadow" in case:
+            ok = bool(verdict.telemetry and verdict.telemetry.shadow is bool(case["expect_shadow"]))
+        if ok and "expect_check" in case:
+            ok = any(f.check == case["expect_check"] for f in verdict.findings)
+        outcomes.append(
+            CaseOutcome(
+                suite_name,
+                cid,
+                ok,
+                ""
+                if ok
+                else f"got action={verdict.action.value!r}, blocked={verdict.blocked!r}, calls={fake_judge.calls}",
+            )
+        )
+
+    return SuiteResult(suite_name, outcomes, round((time.monotonic() - t0) * 1000, 1))
 
 
 def run_grounding_suite() -> SuiteResult:
@@ -425,6 +815,7 @@ def run_offline(scope: str = "all") -> OfflineReport:
     suites: list[SuiteResult] = []
     if scope in ("all", "common"):
         suites.append(run_guardrails_suite())
+        suites.append(run_guardrails_v2_suite())
         suites.append(run_grounding_suite())
         suites.append(run_contracts_suite())
     if scope in ("all", "is_live"):
@@ -500,6 +891,7 @@ __all__ = [
     "run_contracts_suite",
     "run_grounding_suite",
     "run_guardrails_suite",
+    "run_guardrails_v2_suite",
     "run_offline",
 ]
 

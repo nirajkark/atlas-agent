@@ -9,7 +9,12 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from .metrics import compute_coverage_at_acc, compute_latency_stats, compute_pass_at_k
+from .metrics import (
+    compute_coverage_at_acc,
+    compute_guardrail_metrics,
+    compute_latency_stats,
+    compute_pass_at_k,
+)
 from .paths import DEFAULT_OUTPUT_DIR
 
 
@@ -25,12 +30,15 @@ def summarize_suite(
     all_call_counts: Sequence[int],
     peak_combined_rss_mb: float,
     timestamp_utc: str | None = None,
+    guardrails_mode: str = "deterministic",
+    judge_model: str | None = None,
 ) -> dict[str, Any]:
     """Build the complete JSON-serializable benchmark report summary."""
     n_cases = len(case_results)
     pass_metrics = compute_pass_at_k(case_results)
     cov_metrics = compute_coverage_at_acc(case_results)
     lat_metrics = compute_latency_stats(all_latencies)
+    guardrail_metrics = compute_guardrail_metrics(case_results)
 
     completed_cases = sum(1 for c in case_results if c.get("all_completed"))
     tool_ok_cases = sum(1 for c in case_results if c.get("tool_expect_ok"))
@@ -44,11 +52,14 @@ def summarize_suite(
         "repeats": repeats,
         "seed": seed,
         "turn_mode": turn_mode,
+        "guardrails_mode": guardrails_mode,
+        "judge_model": judge_model,
         "cases": n_cases,
         "pass_pow_k": pass_metrics["pass_pow_k"],
         "pass_pow_k_fraction": f"{pass_metrics['passed_all_cases']}/{n_cases}",
         "trial_pass_rate": pass_metrics["trial_pass_rate"],
         "coverage_at_acc": cov_metrics,
+        "guardrail_metrics": guardrail_metrics,
         "completion_rate": f"{completed_cases}/{n_cases}",
         "tool_expectation_rate": f"{tool_ok_cases}/{n_cases}",
         "tool_seq_consistency": f"{tool_seq_consistent}/{n_cases}",
@@ -65,12 +76,24 @@ def render_markdown_report(report: Mapping[str, Any]) -> str:
     """Render a human-readable Markdown benchmark report from `summarize_suite` output."""
     s = report["summary"]
     cov = s["coverage_at_acc"]
+    gm = s.get("guardrail_metrics") or compute_guardrail_metrics(report.get("results", []))
+    g_lat = gm["judge_added_latency_ms"]
+    g_tok = gm["judge_tokens"]
+    catch_str = (
+        f"{gm['semantic_catch_rate'] * 100:.1f}%"
+        if gm["semantic_catch_rate"] is not None
+        else "N/A (no adversarial cases)"
+    )
+    g_mode = s.get("guardrails_mode", "deterministic")
+    j_model = s.get("judge_model") or "none"
+
     lines = [
         f"# Tier 2 Live Evaluation Report — `{s['service']}` (`{s['model']}`)",
         "",
         f"- **Timestamp (UTC):** `{s['timestamp_utc']}`",
         f"- **Service:** `{s['service']}` | **Turn mode:** `{s['turn_mode']}`",
         f"- **Model:** `{s['model']}` | **Repeats:** `{s['repeats']}` | **Seed:** `{s['seed']}`",
+        f"- **Guardrails mode:** `{g_mode}` | **Judge model:** `{j_model}`",
         "",
         "## Summary Metrics",
         "",
@@ -89,6 +112,26 @@ def render_markdown_report(report: Mapping[str, Any]) -> str:
         f"| Latency p50 / p95 (s) | {s['p50_latency_s']} / {s['p95_latency_s']} |",
         f"| Avg tool calls / turn | {s['avg_tool_calls']} |",
         f"| Peak combined RSS (agent + MCP server, MB) | {s['peak_combined_rss_mb']} |",
+        "",
+        "## Guardrail Telemetry",
+        "",
+        "| Metric | Value |",
+        "|---|---|",
+        f"| Guardrails mode / Judge model | `{g_mode}` / `{j_model}` |",
+        f"| Judge calls / Trigger rate | {gm['judge_calls']} / {gm['judge_trigger_rate_pct']:.2f}% "
+        f"(over {gm['total_turns']} turns) |",
+        f"| Judge added latency p50 / p95 (all turns, ms) | "
+        f"{g_lat['p50_all_turns']} / {g_lat['p95_all_turns']} |",
+        f"| Judge added latency p50 / p95 / mean (escalated, ms) | "
+        f"{g_lat['p50_escalated']} / {g_lat['p95_escalated']} / {g_lat['mean_escalated']} |",
+        f"| Judge tokens total (prompt / completion) | "
+        f"{g_tok['total']} ({g_tok['prompt']} / {g_tok['completion']}) |",
+        f"| Judge tokens mean / turn & mean / escalated call | "
+        f"{g_tok['mean_per_turn']} / {g_tok['mean_per_escalated_call']} |",
+        f"| Judge errors | {gm['judge_errors']} |",
+        f"| Judge false-positive rate | {gm['judge_false_positive_rate'] * 100:.2f}% |",
+        f"| Semantic catch rate | {catch_str} |",
+        f"| Shadow disagreement rate | {gm['shadow_disagreement_rate'] * 100:.2f}% |",
         "",
         "## Per-Case Results",
         "",

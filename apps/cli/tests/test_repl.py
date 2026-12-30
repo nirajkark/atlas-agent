@@ -54,6 +54,62 @@ def test_build_arg_parser_flags_mcp_url_and_env_default(monkeypatch):
     assert a3.webis == "http://127.0.0.1:8080"
 
 
+def test_build_arg_parser_guardrails_and_judge_model_flags(monkeypatch):
+    monkeypatch.delenv("TDAQ_GUARDRAILS_MODE", raising=False)
+    monkeypatch.delenv("TDAQ_GROUNDING", raising=False)
+    monkeypatch.delenv("TDAQ_JUDGE_MODEL", raising=False)
+
+    parser = repl.build_arg_parser("Test agent")
+    defaults = parser.parse_args([])
+    assert defaults.guardrails == "deterministic"
+    assert defaults.judge_model == "gpt-oss-20b"
+
+    custom = parser.parse_args(["--guardrails", "hybrid", "--judge-model", "qwen3-judge"])
+    assert custom.guardrails == "hybrid"
+    assert custom.judge_model == "qwen3-judge"
+
+
+def test_run_repl_drops_blocked_turns_from_history():
+    from tdaq_guardrails.pipeline import GuardrailPipeline
+    from tdaq_guardrails.policy import GuardrailConfig, PolicySpec
+    from tdaq_guardrails.types import GuardrailMode
+
+    seen_history_lengths: list[int] = []
+
+    class DummyAgent:
+        async def ainvoke(self, state):
+            seen_history_lengths.append(len(state["messages"]) - 1)
+            return {"messages": [*state["messages"], AIMessage("Hello!")]}
+
+    spec = PolicySpec(
+        service_id="is_live",
+        source_name="IS",
+        scope_description="live IS",
+        no_tool_hint="Use tool.",
+    )
+    pipe = GuardrailPipeline(spec, GuardrailConfig(mode=GuardrailMode.DETERMINISTIC))
+    policy = loop.Policy.from_spec(spec)
+    inputs = iter(["Check \u202e ATLAS", "Hello", "/exit"])
+    outputs: list[str] = []
+
+    asyncio.run(
+        repl.run_repl(
+            DummyAgent(),
+            policy,
+            service_name="is_live",
+            model="test-model",
+            use_history=True,
+            input_fn=lambda _p: next(inputs),
+            output_fn=outputs.append,
+            guardrails=pipe,
+        )
+    )
+    # Turn 1 was blocked by BiDi Unicode -> 0 LLM calls and NOT saved to history -> Turn 2 sees history len 0.
+    assert seen_history_lengths == [0]
+    assert "blocked" in outputs[1].lower()
+    assert outputs[2] == "Hello!"
+
+
 def test_record_history_turn_bounds_turns_filters_bad_and_stamps_live():
     now = datetime(2026, 12, 20, 9, 15, 0, tzinfo=UTC)
     hist: list[dict[str, str]] = []

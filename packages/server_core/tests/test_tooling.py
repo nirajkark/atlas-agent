@@ -22,11 +22,11 @@ class FakeMCP:
     """Minimal duck-typed MCP registry for pure core tests without importing `fastmcp`."""
 
     def __init__(self) -> None:
-        self.registered: list[tuple[object, dict]] = []
+        self.registered: list[tuple[object, dict, dict]] = []
 
-    def tool(self, *, annotations=None):
+    def tool(self, *, annotations=None, meta=None):
         def decorator(fn):
-            self.registered.append((fn, dict(annotations or {})))
+            self.registered.append((fn, dict(annotations or {}), dict(meta or {})))
             return fn
 
         return decorator
@@ -38,7 +38,8 @@ def test_importing_core_leaves_heavy_dependencies_out_of_sys_modules():
         "import sys\n"
         "import tdaq_server_core\n"
         "from tdaq_server_core import (\n"
-        "    config, execution, formatting, normalization, server_cli, tooling, topology, validation\n"
+        "    config, execution, formatting, normalization, sanitization, "
+        "server_cli, tooling, topology, validation\n"
         ")\n"
         "forbidden = ('tdaq_guardrails', 'tdaq_agent', 'fastmcp', 'langchain', 'langchain_core', "
         "'langchain_openai', 'langgraph', 'openai', 'readline')\n"
@@ -98,26 +99,45 @@ def test_read_only_tool_registers_with_read_only_annotations_and_effects():
     assert light_read._tdaq_effect is EffectClass.READ
     assert heavy_read._tdaq_effect is EffectClass.READ_HEAVY
     assert len(mcp.registered) == 2
-    for _, ann in mcp.registered:
+    for _, ann, _ in mcp.registered:
         assert ann == READ_ONLY_ANNOTATIONS
+    assert mcp.registered[0][2] == {"tdaq_effect": "read"}
+    assert mcp.registered[1][2] == {"tdaq_effect": "read-heavy"}
     assert light_read() == {"available": True, "value": 1}
     assert heavy_read() == {"available": True, "value": 2}
 
 
 def test_read_only_tool_registers_cleanly_on_real_fastmcp():
-    from fastmcp import FastMCP
+    from fastmcp import Client, FastMCP
 
+    mcp = FastMCP("tdaq-test")
     tool = tooling.read_only_tool(
-        FastMCP("tdaq-test"),
+        mcp,
         Boom,
         lambda e: {"available": False, "reason": str(e)},
     )
 
-    @tool(effect=EffectClass.READ_HEAVY)
-    def ping() -> dict:
+    @tool
+    def light_ping() -> dict:
         return {"available": True, "ok": True}
 
-    assert ping() == {"available": True, "ok": True}
+    @tool(effect=EffectClass.READ_HEAVY)
+    async def heavy_ping() -> dict:
+        return {"available": True, "ok": True}
+
+    assert light_ping() == {"available": True, "ok": True}
+    assert asyncio.run(heavy_ping()) == {"available": True, "ok": True}
+
+    async def inspect_wire_meta() -> dict[str, dict | None]:
+        async with Client(mcp) as client:
+            tools = await client.list_tools()
+            return {t.name: t.meta for t in tools}
+
+    wire_meta = asyncio.run(inspect_wire_meta())
+    assert wire_meta["light_ping"] is not None
+    assert wire_meta["light_ping"]["tdaq_effect"] == "read"
+    assert wire_meta["heavy_ping"] is not None
+    assert wire_meta["heavy_ping"]["tdaq_effect"] == "read-heavy"
 
 
 def test_read_only_tool_validates_envelope_with_tdaq_contracts():
@@ -220,3 +240,48 @@ def test_enforce_byte_cap_truncates_cleanly_without_dead_conclusion_key():
     unavail = {"available": False, "payload": {"k": "x" * 1000}}
     capped_unavail = tooling._enforce_byte_cap(unavail, max_bytes=50)
     assert capped_unavail["available"] is False and capped_unavail["reason"] == "truncated"
+
+
+def test_finish_sanitizes_response_args_and_debug_queries_before_cap_and_log(tmp_path, monkeypatch):
+    log = tmp_path / "server.jsonl"
+    monkeypatch.setenv("TDAQ_SERVER_LOG", str(log))
+    tool = tooling.read_only_tool(
+        FakeMCP(),
+        Boom,
+        lambda e: {"available": False, "reason": str(e)},
+    )
+
+    @tool
+    def leaky_tool(partition: str, api_key: str = "", url: str = "") -> dict:
+        tooling.record_query("webis", "https://alice:topsecret@webis.cern.ch/info/ATLAS?token=qtok")
+        return {
+            "available": True,
+            "partition": partition,
+            "environment": {"AIGW_API_KEY": "sk-1234567890abcdefghij123456"},
+            "detail": "ok\u202e\U000e0041 Bearer secret_bearer_999 " + ("x" * 700),
+            "cmdline": "daq_app -p ATLAS --password supersecret",
+        }
+
+    res = leaky_tool("ATLAS", api_key="caller-secret", url="https://bob:pw@host.cern.ch/path")
+
+    # Response redacted BEFORE cut() / byte cap, and Unicode stripped.
+    assert res["environment"] == "[REDACTED: sensitive field]"
+    assert "sk-1234567890abcdefghij123456" not in json.dumps(res)
+    assert "secret_bearer_999" not in res["detail"]
+    assert "\u202e" not in res["detail"] and "\U000e0041" not in res["detail"]
+    assert res["detail"].startswith("ok Bearer [REDACTED] ")
+    assert res["detail"].endswith("characters]")
+    assert res["cmdline"] == "daq_app -p ATLAS --password [REDACTED]"
+
+    # Debug queries have URL userinfo and query secrets stripped.
+    assert res["_debug_queries"] == [
+        {"service": "webis", "url": "https://webis.cern.ch/info/ATLAS?token=[REDACTED]"}
+    ]
+
+    # Server log has caller args sanitized too.
+    logged = json.loads(log.read_text())
+    assert logged["tool"] == "leaky_tool"
+    assert logged["args"]["api_key"] == "[REDACTED: sensitive field]"
+    assert logged["args"]["url"] == "https://host.cern.ch/path"
+    assert "caller-secret" not in log.read_text()
+    assert "bob:pw" not in log.read_text()

@@ -1,4 +1,4 @@
-"""Pure MCP server core: tool wrapper, execution, validation, normalization, formatting, topology, and config.
+"""Pure MCP server core: tool wrapper, sanitization, execution, validation, normalization, formatting, topology, and config.
 
 Strictly free of guardrails, agent runtime, LLM SDKs, `fastmcp`, and `readline`.
 """
@@ -8,6 +8,7 @@ from . import (
     execution,
     formatting,
     normalization,
+    sanitization,
     server_cli,
     tooling,
     topology,
@@ -19,6 +20,7 @@ __all__ = [
     "execution",
     "formatting",
     "normalization",
+    "sanitization",
     "server_cli",
     "tooling",
     "topology",

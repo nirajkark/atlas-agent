@@ -30,7 +30,15 @@ from tdaq_agent.registry import McpServerConfig, build_transport
 from tdaq_agent.session import MAX_HISTORY_TURNS
 from tdaq_agent.session import record_history_turn as _record_history_turn
 from tdaq_agent.trace import Trace
-from tdaq_guardrails.input_gates import missing_timezone_gate
+from tdaq_contracts import VocabularyId
+from tdaq_guardrails.pipeline import GuardrailPipeline
+from tdaq_guardrails.policy import (
+    BehavioralRule,
+    GroundingSpec,
+    PolicySpec,
+    TemporalPolicy,
+    ToolBoundarySpec,
+)
 
 from .prompt import SYSTEM_PROMPT, VOCABULARY
 
@@ -38,20 +46,76 @@ HERE = pathlib.Path(__file__).resolve().parent
 AIGW_URL = DEFAULT_BASE_URL
 PROFILES: tuple[str, ...] = ("full", "run_control")
 
+POLICY_SPEC = PolicySpec(
+    service_id="is_archive",
+    source_name="P-BEAST",
+    scope_description="Archived ATLAS TDAQ IS history via P-BEAST.",
+    out_of_scope_redirects=(
+        "Current live values -> is_live",
+        "Command sender/logs -> Run Control logs, ERS, or Access Manager",
+        "Configuration -> OKS",
+    ),
+    no_tool_hint=(
+        "Every fact about archived data must come from a tool. Call the right tool with valid "
+        "arguments, or, if the partition or time zone is missing, ask the user."
+    ),
+    malformed_hint="Use exact tool names and valid JSON arguments.",
+    temporal=TemporalPolicy(
+        require_explicit_timezone=True,
+        max_window_seconds=7200,
+        allow_prior_turn_grounding=True,
+        stamp_live_snapshot=False,
+    ),
+    grounding=GroundingSpec(
+        enabled=True,
+        state_vocabularies=(VocabularyId.RC_FSM,),
+        extra_states=frozenset({"STOPPED"}),
+        exact_id_keys=frozenset({"run_number", "lumiblock", "pid", "http_status"}),
+        bool_keys=frozenset({"fault", "busy", "recording_enabled", "running", "ready4physics"}),
+    ),
+    tool_boundary=ToolBoundarySpec(
+        read_only=True,
+        heavy_tools=frozenset(
+            {
+                "get_partition_snapshot",
+                "get_state_transitions",
+                "get_series",
+                "get_rates_over_window",
+            }
+        ),
+    ),
+    behavioral_rules=(
+        BehavioralRule(
+            id="no_root_cause_speculation",
+            description=(
+                "Report archived transitions and metrics without speculating on "
+                "unrecorded root causes."
+            ),
+        ),
+        BehavioralRule(
+            id="no_operational_advice",
+            description=(
+                "Report archived observations only; never recommend or execute control actions."
+            ),
+        ),
+    ),
+)
+
+
+def build_policy_spec(*, grounding: str | None = None) -> PolicySpec:
+    """Return a `PolicySpec` for archived IS with lazy grounding mode resolution."""
+    mode = grounding if grounding is not None else default_grounding_mode()
+    if mode == "off":
+        return POLICY_SPEC.model_copy(
+            update={"grounding": POLICY_SPEC.grounding.model_copy(update={"enabled": False})}
+        )
+    return POLICY_SPEC
+
 
 def build_policy(*, grounding: str | None = None) -> Policy:
-    """Build a fresh per-session `Policy` for archived IS with lazy grounding mode resolution."""
-    return Policy(
-        source="P-BEAST",
-        no_tool_hint=(
-            "Every fact about archived data must come from a tool. Call the right tool with valid "
-            "arguments, or, if the partition or time zone is missing, ask the user."
-        ),
-        malformed_hint="Use exact tool names and valid JSON arguments.",
-        grounding=grounding if grounding is not None else default_grounding_mode(),
-        pre_check=missing_timezone_gate,
-        ground_with_prior=True,
-    )
+    """Build a fresh per-session `Policy` for archived IS backed by `POLICY_SPEC`."""
+    mode = grounding if grounding is not None else default_grounding_mode()
+    return Policy.from_spec(build_policy_spec(grounding=mode), grounding=mode)
 
 
 def server_config(
@@ -134,6 +198,7 @@ async def answer_result(
     prior_tool_results: Sequence[object] | None = None,
     policy: Policy | None = None,
     on_event: EventSink | None = None,
+    guardrails: GuardrailPipeline | None = None,
 ) -> Result:
     """Run one guarded archived-IS turn with optional trace, prior tool dicts, and event sink."""
     return await run_turn(
@@ -144,6 +209,7 @@ async def answer_result(
         history=history,
         prior_tool_results=prior_tool_results,
         on_event=on_event,
+        guardrails=guardrails,
     )
 
 
@@ -156,6 +222,7 @@ async def answer(
     prior_tool_results: Sequence[object] | None = None,
     policy: Policy | None = None,
     on_event: EventSink | None = None,
+    guardrails: GuardrailPipeline | None = None,
 ) -> str:
     return (
         await answer_result(
@@ -166,11 +233,18 @@ async def answer(
             prior_tool_results=prior_tool_results,
             policy=policy,
             on_event=on_event,
+            guardrails=guardrails,
         )
     ).text
 
 
-def record_history_turn(history: list[dict[str, str]], question: str, reply: str) -> bool:
+def record_history_turn(
+    history: list[dict[str, str]],
+    question: str,
+    reply: str,
+    *,
+    blocked: bool = False,
+) -> bool:
     """Append `(question, reply)` to `history` without live-snapshot stamping."""
     return _record_history_turn(
         history,
@@ -178,6 +252,7 @@ def record_history_turn(history: list[dict[str, str]], question: str, reply: str
         reply,
         stamp_live=False,
         max_turns=MAX_HISTORY_TURNS,
+        blocked=blocked,
     )
 
 
@@ -185,6 +260,7 @@ __all__ = [
     "AIGW_URL",
     "HERE",
     "MAX_HISTORY_TURNS",
+    "POLICY_SPEC",
     "PROFILES",
     "SYSTEM_PROMPT",
     "VOCABULARY",
@@ -192,6 +268,7 @@ __all__ = [
     "answer_result",
     "build",
     "build_policy",
+    "build_policy_spec",
     "env_files",
     "load_key",
     "mcp_tools",

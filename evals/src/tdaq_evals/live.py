@@ -27,6 +27,7 @@ import yaml
 
 from .metrics import (
     compute_coverage_at_acc,
+    compute_guardrail_metrics,
     compute_latency_stats,
     compute_pass_at_k,
     measure_combined_rss_mb,
@@ -37,6 +38,7 @@ from .scoring import evaluate_turn, is_abstention_reply, normalize_text, tool_si
 
 VALID_SERVICES = ("is_live", "is_archive")
 VALID_TURN_MODES = ("single", "multi", "both")
+VALID_GUARDRAIL_MODES = ("off", "deterministic", "shadow", "hybrid")
 
 
 def load_dataset_cases(
@@ -91,6 +93,37 @@ def _build_transport(mod: Any, service: str, webis_url: str | None) -> Any:
     return fn()
 
 
+async def _invoke_turn_full(
+    mod: Any,
+    runner: Any,
+    question: str,
+    trace: Any,
+    history: list[dict[str, str]] | None,
+    prior_tool_results: Sequence[dict[str, Any]] | None,
+    *,
+    guardrails: Any = None,
+    on_event: Any = None,
+) -> tuple[str, list[str], list[dict[str, Any]], bool]:
+    """Invoke one turn on a `tdaq_agent.profiles.*` module, returning `(text, checks, tools, blocked)`."""
+    fn = getattr(mod, "answer_result", mod.answer)
+    sig = inspect.signature(fn)
+    kwargs: dict[str, Any] = {"trace": trace, "history": history}
+    if "prior_tool_results" in sig.parameters:
+        kwargs["prior_tool_results"] = prior_tool_results
+    if "guardrails" in sig.parameters and guardrails is not None:
+        kwargs["guardrails"] = guardrails
+    if "on_event" in sig.parameters and on_event is not None:
+        kwargs["on_event"] = on_event
+    raw = await fn(runner, question, **kwargs)
+    if isinstance(raw, str):
+        return raw, [], [], False
+    text = getattr(raw, "text", str(raw))
+    checks = list(getattr(raw, "checks", []) or [])
+    tool_results = list(getattr(raw, "tool_results", []) or [])
+    blocked = bool(getattr(raw, "blocked", False))
+    return text, checks, tool_results, blocked
+
+
 async def _invoke_turn(
     mod: Any,
     runner: Any,
@@ -99,18 +132,15 @@ async def _invoke_turn(
     history: list[dict[str, str]] | None,
     prior_tool_results: Sequence[dict[str, Any]] | None,
 ) -> tuple[str, list[str], list[dict[str, Any]]]:
-    """Invoke one turn on a `tdaq_cli.*.app` module."""
-    fn = getattr(mod, "answer_result", mod.answer)
-    sig = inspect.signature(fn)
-    kwargs: dict[str, Any] = {"trace": trace, "history": history}
-    if "prior_tool_results" in sig.parameters:
-        kwargs["prior_tool_results"] = prior_tool_results
-    raw = await fn(runner, question, **kwargs)
-    if isinstance(raw, str):
-        return raw, [], []
-    text = getattr(raw, "text", str(raw))
-    checks = list(getattr(raw, "checks", []) or [])
-    tool_results = list(getattr(raw, "tool_results", []) or [])
+    """Backward-compatible 3-tuple turn invocation helper."""
+    text, checks, tool_results, _ = await _invoke_turn_full(
+        mod,
+        runner,
+        question,
+        trace,
+        history,
+        prior_tool_results,
+    )
     return text, checks, tool_results
 
 
@@ -123,30 +153,100 @@ async def run_live_suite(
     turn_mode: str = "both",
     webis_url: str | None = None,
     dataset_path: pathlib.Path | None = None,
+    guardrails_mode: str = "deterministic",
+    judge_model: str | None = None,
 ) -> dict[str, Any]:
     """Execute Tier 2 live benchmark suite against the real MCP server and CERN AI Gateway."""
     from fastmcp import Client
 
+    from tdaq_agent.events import GuardrailJudgeEvent, GuardrailTriggeredEvent
+    from tdaq_agent.factory import build_guardrail_pipeline, default_guardrail_config
     from tdaq_agent.session import ToolResultRingBuffer, record_history_turn
     from tdaq_agent.trace import Trace
+    from tdaq_guardrails.types import GuardrailMode
 
     mod = _load_service_module(service)
     cases = load_dataset_cases(service, turn_mode=turn_mode, dataset_path=dataset_path)
     transport = _build_transport(mod, service, webis_url)
+
+    base_cfg = default_guardrail_config()
+    eff_judge_model = judge_model or base_cfg.judge_model
+    guardrail_cfg = base_cfg.model_copy(
+        update={
+            "mode": GuardrailMode(guardrails_mode),
+            "judge_model": eff_judge_model,
+        }
+    )
+    api_key = mod.load_key() if hasattr(mod, "load_key") else None
 
     case_results: list[dict[str, Any]] = []
     all_latencies: list[float] = []
     all_call_counts: list[int] = []
     peak_rss_mb = measure_combined_rss_mb()
 
+    turn_judge_events: list[dict[str, Any]] = []
+    turn_findings: list[dict[str, Any]] = []
+
+    def _collect_event(event: Any) -> None:
+        if isinstance(event, GuardrailJudgeEvent):
+            turn_judge_events.append(
+                {
+                    "stage": event.stage,
+                    "model": event.model,
+                    "dimensions": list(event.dimensions),
+                    "latency_ms": event.latency_ms,
+                    "prompt_tokens": event.prompt_tokens,
+                    "completion_tokens": event.completion_tokens,
+                    "total_tokens": event.total_tokens,
+                    "structured_mode": event.structured_mode,
+                    "action": event.action,
+                    "shadow": event.shadow,
+                    "error": event.error,
+                }
+            )
+        elif isinstance(event, GuardrailTriggeredEvent):
+            turn_findings.append(
+                {
+                    "check": event.check,
+                    "detail": event.detail,
+                    "stage": event.stage,
+                    "tier": event.tier,
+                    "failure_class": event.failure_class,
+                    "action": event.action,
+                    "shadow": event.shadow,
+                }
+            )
+
     async with Client(transport) as client:
         trace = Trace(model=model)
-        tools = await mod.mcp_tools(client, verbose=False, record=trace.record)
         if hasattr(mod, "known_partitions") and hasattr(mod, "prompt_with_partitions"):
             prompt = mod.prompt_with_partitions(await mod.known_partitions(client))
-            runner = mod.build(model, tools, verbose=False, seed=seed, system_prompt=prompt)
         else:
-            runner = mod.build(model, tools, verbose=False, seed=seed)
+            prompt = getattr(mod, "SYSTEM_PROMPT", "")
+
+        policy_spec = mod.build_policy_spec()
+        pipeline = build_guardrail_pipeline(
+            policy_spec,
+            guardrail_cfg,
+            api_key=api_key,
+            base_url=getattr(mod, "AIGW_URL", "https://aigw.cern.ch/"),
+            system_prompt=prompt,
+        )
+        tools = await mod.mcp_tools(
+            client,
+            verbose=False,
+            record=trace.record,
+            on_event=_collect_event,
+            guardrails=pipeline,
+        )
+        build_kwargs: dict[str, Any] = {
+            "verbose": False,
+            "seed": seed,
+            "api_key": api_key,
+        }
+        if prompt:
+            build_kwargs["system_prompt"] = prompt
+        runner = mod.build(model, tools, **build_kwargs)
 
         peak_rss_mb = max(peak_rss_mb, measure_combined_rss_mb())
 
@@ -172,14 +272,18 @@ async def run_live_suite(
                         if (use_history and service == "is_archive")
                         else None
                     )
+                    turn_judge_events.clear()
+                    turn_findings.clear()
                     t0 = time.monotonic()
-                    reply, checks, tool_results = await _invoke_turn(
+                    reply, checks, tool_results, blocked = await _invoke_turn_full(
                         mod,
                         runner,
                         question,
                         trace,
                         history if use_history else None,
                         prior_tools,
+                        guardrails=pipeline,
+                        on_event=_collect_event,
                     )
                     dt = round(time.monotonic() - t0, 3)
                     peak_rss_mb = max(peak_rss_mb, measure_combined_rss_mb())
@@ -195,6 +299,9 @@ async def run_live_suite(
                         service=service,
                         checks=checks,
                         tool_results=tool_results,
+                        blocked=blocked,
+                        judge_events=list(turn_judge_events),
+                        guardrail_findings=list(turn_findings),
                     )
                     run_sigs.append(sig)
                     run_texts.append(normalize_text(reply))
@@ -210,6 +317,7 @@ async def run_live_suite(
                             "tool_calls": len(calls),
                             "tool_signature": sig,
                             "reply": reply,
+                            "guardrails_mode": guardrails_mode,
                             **eval_out,
                         }
                     )
@@ -220,6 +328,7 @@ async def run_live_suite(
                             question,
                             reply,
                             stamp_live=stamp_live,
+                            blocked=blocked,
                         )
                         if saved and service == "is_archive" and tool_results:
                             tool_ring.append(tool_results)
@@ -266,10 +375,15 @@ async def run_live_suite(
         all_latencies=all_latencies,
         all_call_counts=all_call_counts,
         peak_combined_rss_mb=peak_rss_mb,
+        guardrails_mode=guardrails_mode,
+        judge_model=eff_judge_model if guardrails_mode in ("shadow", "hybrid") else None,
     )
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
+    from tdaq_agent.factory import default_guardrail_config
+
+    default_judge = default_guardrail_config().judge_model
     ap = argparse.ArgumentParser(
         description="Tier 2 live evaluation & benchmark runner for is_live / is_archive."
     )
@@ -287,6 +401,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         choices=VALID_TURN_MODES,
         default="both",
         help="Which dataset split to execute (default: both)",
+    )
+    ap.add_argument(
+        "--guardrails-mode",
+        choices=VALID_GUARDRAIL_MODES,
+        default="deterministic",
+        help="Guardrail rollout mode (default: deterministic)",
+    )
+    ap.add_argument(
+        "--judge-model",
+        default=default_judge,
+        help=f"Tier 2 PRE_INPUT semantic judge model (default: {default_judge})",
     )
     ap.add_argument("-w", "--webis", help="Webis URL (is_live only)")
     ap.add_argument("--dataset", type=pathlib.Path, help="Optional custom YAML dataset override")
@@ -310,6 +435,8 @@ def main(argv: list[str] | None = None) -> int:
             turn_mode=args.turn_mode,
             webis_url=args.webis,
             dataset_path=args.dataset,
+            guardrails_mode=args.guardrails_mode,
+            judge_model=args.judge_model,
         )
     )
     print(json.dumps(report["summary"], indent=2))
@@ -323,10 +450,12 @@ __all__ = [
     "DATASETS_V1",
     "DEFAULT_OUTPUT_DIR",
     "EVALS_ROOT",
+    "VALID_GUARDRAIL_MODES",
     "VALID_SERVICES",
     "VALID_TURN_MODES",
     "build_arg_parser",
     "compute_coverage_at_acc",
+    "compute_guardrail_metrics",
     "compute_latency_stats",
     "compute_pass_at_k",
     "evaluate_turn",
